@@ -1,9 +1,24 @@
 {
   "manifestVersion": 2,
-  "id": "project-history-panel",
-  "name": "项目历史",
-  "version": "0.3.0",
-  "description": "支持多项目标签、按 Bot/项目/待整理三页签、当前工作区联动、置顶速达与批量整理的 Bot 历史聊天管理器。",
+  "id": "chat-history",
+  "name": "Chat History",
+  "version": "0.6.0",
+  "license": "MIT",
+  "description": "Never lose past Orca chats or scattered project history across bots. Browse every active and closed chat in one keyboard-first sidebar, reunite cross-bot project threads with multi-project tags, jump to waiting bots with n, and optionally name chats with your own tool-less AI.",
+  "repository": "https://github.com/poususer/orca-chat-history",
+  "homepage": "https://github.com/poususer/orca-chat-history",
+  "icon": "images/icon.png",
+  "cover": {
+    "path": "images/cover.png",
+    "alt": "Chat History — Every bot. One sidebar. Press n to see who needs you."
+  },
+  "screenshots": [
+    {
+      "path": "images/screenshot-panel.png",
+      "alt": "Chat History light and dark sidebar views showing live bot pulse, n-key relay, and Space Quick Look",
+      "caption": "Group chats by bot or project, jump to waiting bots with n, and preview replies in place with Space"
+    }
+  ],
   "engines": {
     "orca": ">=1.4.246"
   },
@@ -13,17 +28,19 @@
   "contributes": {
     "panels": [
       {
-        "id": "project-history-panel",
-        "title": "项目历史",
+        "id": "chat-history",
+        "title": "Chat History",
         "icon": "book",
-        "entry": "src/panel.tsx",
-        "ui": "components"
+        "entry": "panel.html"
       }
     ]
   },
   "capabilities": [
     {
       "kind": "workspace:read"
+    },
+    {
+      "kind": "agent:read"
     }
   ]
 }

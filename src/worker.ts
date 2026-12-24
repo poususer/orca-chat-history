@@ -1,61 +1,113 @@
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { copyFile, mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { OrcaWorkerApi } from 'orca/worker'
 import {
+  AI_ENGINE_MODES,
+  AiRunError,
+  applyAiSettingsPatch,
+  detectAiClis,
+  listAvailableAiModels,
+  loadAiSettings,
+  parseCodebuddyJsonResult,
+  runConfiguredAi,
+  saveAiSettings,
+  toPublicAiSettings,
+  type AiEngineMode,
+  type AiSettingsPatch,
+  type AiSettingsUpdateResult,
+  type CliAvailability,
+  type ListAiModelsInput,
+  type ListAiModelsResult,
+  type PublicAiSettings,
+  type StoredAiSettings
+} from './ai.ts'
+export { parseCodebuddyJsonResult } from './ai.ts'
+import {
+  aiLabelSystemPromptFor,
+  buildBatchLabelsPrompt,
+  buildSingleLabelPrompt,
   buildSnapshot,
   clipText,
   collectRepoBindings,
+  computeLiveStatus,
+  defaultPanelUiState,
   emptyMap,
+  extractJournalMessageText,
+  extractLabelContext,
+  fallbackLabelForChat,
+  isLowSignalSnippet,
   jointKey,
   mapWithConcurrency,
+  MAX_BATCH_LABEL_CHATS,
   MAX_BATCH_UPDATES,
   MAX_PROJECTS_PER_CHAT,
   normalizeLabel,
   normalizeProjectName,
   normalizeProjects,
+  parseBatchLabelsOutput,
   parseBotList,
   parseChatList,
   parseProjectChatMapText,
   parseSnapshotCache,
   parseRepoList,
   PROJECT_NAME_MAX,
+  sampleConversationIndices,
+  sanitizeGeneratedLabel,
   serializeMap,
   summarizeSnapshotForCache,
   withAssignment,
+  withIgnoredProject,
   withMeta,
   HistoryFormatError,
   type AssignResult,
+  type BatchGenerateLabelsResult,
   type BatchUpdateItem,
   type BatchUpdateResult,
+  type ChatExcerpt,
   type ChatMetaPatch,
   type ClearResult,
   type CliBot,
   type CliRepo,
+  type FontScale,
+  type GenerateLabelChatInput,
+  type GenerateLabelResult,
+  type GeneratedLabelItem,
   type HistoryAssignInput,
+  type HistoryBatchGenerateLabelsInput,
   type HistoryBatchUpdateInput,
   type HistoryClearInput,
+  type HistoryGenerateLabelInput,
   type HistoryOpenInput,
+  type HistorySetProjectIgnoredInput,
   type HistorySnapshot,
   type HistoryUpdateMetaInput,
+  type JumpTrailItem,
+  type LiveStatusSnapshot,
   type MetaResult,
   type OpenResult,
+  type PanelTabId,
+  type PanelUiState,
+  type PanelUiStatePatch,
   type ProjectChatMap,
   type RawChat,
+  type SetProjectIgnoredResult,
   type SnapshotCacheFile,
-  type SnapshotFailure
+  type SnapshotFailure,
+  type WorkspaceAgentInput,
+  type WorkspaceStatusInput
 } from './core.ts'
 
 const MAP_RELATIVE = ['.orca', 'project-chat-map.json']
 const CACHE_RELATIVE = ['.orca', 'project-chat-cache.json']
 const BOTS_RELATIVE = ['.orca', 'bots']
-const AVATAR_ASSET_DIR = ['assets', 'avatars']
+const MAX_AVATAR_BYTES = 512 * 1024
 const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const DEFAULT_PLUGIN_KEY = 'local.project-history-panel'
-const PANEL_ID = 'project-history-panel'
+const DEFAULT_PLUGIN_KEY = 'local.chat-history'
+const PANEL_ID = 'chat-history'
 const BOT_CONCURRENCY = 4
 const LIST_TIMEOUT_MS = 30000
 const CHATS_TIMEOUT_MS = 30000
@@ -69,6 +121,18 @@ export type RunOrca = (
   args: readonly string[],
   options?: { timeoutMs?: number; signal?: AbortSignal }
 ) => Promise<string>
+
+export type RunConfiguredAiFn = (input: {
+  settings: StoredAiSettings
+  systemPrompt: string
+  userPrompt: string
+  signal?: AbortSignal
+}) => Promise<{ raw: string; model: string; provider: AiEngineMode }>
+
+export type ReadSessionExcerpts = (
+  sessionIds: readonly string[],
+  maxExcerptsPerChat?: number
+) => Promise<Record<string, ChatExcerpt[]>>
 
 export type ResolvedOrca = { file: string; viaCmd: boolean }
 
@@ -88,6 +152,101 @@ export function mapPathFor(homeDir: string): string {
 
 export function cachePathFor(homeDir: string): string {
   return path.join(homeDir, ...CACHE_RELATIVE)
+}
+
+export function resolveOrcaSessionDbPath(
+  homeDir: string = os.homedir(),
+  env: Record<string, string | undefined> = process.env,
+  platform: NodeJS.Platform = process.platform
+): string {
+  const configured = env.ORCA_SESSION_DB_PATH?.trim()
+  if (configured) return configured
+  if (platform === 'win32') {
+    const appData = env.APPDATA?.trim() || path.win32.join(homeDir, 'AppData', 'Roaming')
+    return path.win32.join(appData, 'orca', 'agent-session-domain.db')
+  }
+  if (platform === 'darwin') {
+    return path.posix.join(homeDir, 'Library', 'Application Support', 'orca', 'agent-session-domain.db')
+  }
+  const xdg = env.XDG_CONFIG_HOME?.trim() || path.posix.join(homeDir, '.config')
+  return path.posix.join(xdg, 'orca', 'agent-session-domain.db')
+}
+
+export async function readLocalSessionExcerpts(
+  sessionIds: readonly string[],
+  options: { dbPath?: string; maxExcerptsPerChat?: number; log?: (msg: string) => void } = {}
+): Promise<Record<string, ChatExcerpt[]>> {
+  const uniqueIds = [...new Set(sessionIds.map((id) => id.trim()).filter(Boolean))]
+  if (uniqueIds.length === 0) return {}
+  const dbPath = options.dbPath ?? resolveOrcaSessionDbPath()
+  if (!existsSync(dbPath)) return {}
+  const maxExcerpts = options.maxExcerptsPerChat ?? 8
+  const out: Record<string, ChatExcerpt[]> = {}
+
+  let db: { prepare: (sql: string) => { all: (...params: unknown[]) => unknown[] }; close: () => void } | null = null
+  try {
+    const sqlite = (await import('node:sqlite')) as {
+      DatabaseSync: new (
+        location: string,
+        opts?: { readOnly?: boolean; timeout?: number }
+      ) => { prepare: (sql: string) => { all: (...params: unknown[]) => unknown[] }; close: () => void }
+    }
+    db = new sqlite.DatabaseSync(dbPath, { readOnly: true, timeout: 1500 })
+    const listOrdinals = db.prepare(
+      `SELECT ordinal FROM journal_items
+       WHERE session_id = ? AND hidden = 0 AND subagent_row = 0 AND message_role IN ('user', 'assistant')
+       ORDER BY ordinal ASC`
+    )
+
+    for (const sid of uniqueIds) {
+      try {
+        const ordinalRows = listOrdinals.all(sid) as Array<{ ordinal?: number }>
+        const ordinals = ordinalRows
+          .map((r) => r.ordinal)
+          .filter((n): n is number => typeof n === 'number' && Number.isFinite(n))
+        if (ordinals.length === 0) continue
+
+        const sampledIdx = sampleConversationIndices(ordinals.length, Math.max(32, maxExcerpts * 3))
+        const targetOrdinals = sampledIdx.map((i) => ordinals[i])
+        const placeholders = targetOrdinals.map(() => '?').join(',')
+        const detailRows = db
+          .prepare(
+            `SELECT ordinal, message_role, payload_json FROM journal_items
+             WHERE session_id = ? AND hidden = 0 AND subagent_row = 0 AND ordinal IN (${placeholders})
+             ORDER BY ordinal ASC`
+          )
+          .all(sid, ...targetOrdinals) as Array<{
+          message_role?: string
+          payload_json?: string
+        }>
+
+        const valid: ChatExcerpt[] = []
+        for (const row of detailRows) {
+          const role = row.message_role === 'user' || row.message_role === 'assistant' ? row.message_role : null
+          if (!role) continue
+          const text = extractJournalMessageText(row.payload_json)
+          if (isLowSignalSnippet(text)) continue
+          const clipped = clipText(text, 160)
+          if (!clipped) continue
+          valid.push({ role, text: clipped })
+        }
+        if (valid.length === 0) continue
+        const finalIdx = sampleConversationIndices(valid.length, maxExcerpts)
+        out[sid] = finalIdx.map((i) => valid[i])
+      } catch (error) {
+        options.log?.(`readLocalSessionExcerpts skipped ${sid.slice(0, 8)}: ${messageOf(error)}`)
+      }
+    }
+  } catch (error) {
+    options.log?.(`readLocalSessionExcerpts unavailable: ${messageOf(error)}`)
+  } finally {
+    try {
+      db?.close()
+    } catch {
+      // Best-effort close.
+    }
+  }
+  return out
 }
 
 export function resolveOrcaCommand(
@@ -346,9 +505,19 @@ export type LoadSnapshotOptions = {
 
 const AVATAR_FILES = ['avatar.png', 'avatar.webp', 'avatar.jpg', 'avatar.jpeg']
 
+function avatarMimeForExt(ext: string): string {
+  if (ext === '.webp') return 'image/webp'
+  if (ext === '.jpg' || ext === '.jpeg') return 'image/jpeg'
+  return 'image/png'
+}
+
+/**
+ * Read Bot avatars from ~/.orca/bots/* as inline base64 data URIs without writing into the plugin folder.
+ * Safe for read-only marketplace installations.
+ */
 export async function syncBotAvatars(
   homeDir: string,
-  pluginDir: string
+  _pluginDir?: string
 ): Promise<Record<string, string>> {
   const botsRoot = path.join(homeDir, ...BOTS_RELATIVE)
   let entries: string[]
@@ -357,9 +526,7 @@ export async function syncBotAvatars(
   } catch {
     return {}
   }
-  const destDir = path.join(pluginDir, ...AVATAR_ASSET_DIR)
   const avatars: Record<string, string> = {}
-  let dirReady = false
 
   for (const dirName of entries) {
     if (!/^[a-zA-Z0-9._-]+$/.test(dirName)) continue
@@ -385,29 +552,13 @@ export async function syncBotAvatars(
       }
     }
     if (!sourceFile) continue
-    const fileName = `${dirName}${ext}`
-    const destPath = path.join(destDir, fileName)
     try {
       const srcStat = await stat(sourceFile)
-      let needCopy = true
-      try {
-        const dstStat = await stat(destPath)
-        if (dstStat.size === srcStat.size && dstStat.mtimeMs >= srcStat.mtimeMs) {
-          needCopy = false
-        }
-      } catch {
-        needCopy = true
-      }
-      if (needCopy) {
-        if (!dirReady) {
-          await mkdir(destDir, { recursive: true })
-          dirReady = true
-        }
-        await copyFile(sourceFile, destPath)
-      }
-      avatars[botName] = `assets/avatars/${fileName}`
+      if (srcStat.size <= 0 || srcStat.size > MAX_AVATAR_BYTES) continue
+      const buf = await readFile(sourceFile)
+      avatars[botName] = `data:${avatarMimeForExt(ext)};base64,${buf.toString('base64')}`
     } catch {
-      // Best-effort avatar copy; never break snapshot loading.
+      // Best-effort avatar read; never break snapshot loading.
     }
   }
   return avatars
@@ -558,15 +709,37 @@ async function readCachedSnapshot(cachePath: string): Promise<SnapshotCacheFile 
 export type ProjectHistory = {
   cached(): Promise<SnapshotCacheFile | null>
   snapshot(): Promise<HistorySnapshot>
+  liveStatus(): Promise<LiveStatusSnapshot>
   assign(input: HistoryAssignInput): Promise<AssignResult>
   clear(input: HistoryClearInput): Promise<ClearResult>
   updateMeta(input: HistoryUpdateMetaInput): Promise<MetaResult>
   batchUpdate(input: HistoryBatchUpdateInput): Promise<BatchUpdateResult>
+  setProjectIgnored(input: HistorySetProjectIgnoredInput): Promise<SetProjectIgnoredResult>
   open(input: HistoryOpenInput, signal?: AbortSignal): Promise<OpenResult>
+  generateLabel(input: HistoryGenerateLabelInput, signal?: AbortSignal): Promise<GenerateLabelResult>
+  batchGenerateLabels(
+    input: HistoryBatchGenerateLabelsInput,
+    signal?: AbortSignal
+  ): Promise<BatchGenerateLabelsResult>
+  getAiSettings(): Promise<PublicAiSettings>
+  updateAiSettings(patch: AiSettingsPatch): Promise<AiSettingsUpdateResult>
+  listAiModels(input?: ListAiModelsInput): Promise<ListAiModelsResult>
+  getUiState(): PanelUiState
+  setUiState(patch: PanelUiStatePatch): PanelUiState
+}
+
+export type LiveStatusHost = {
+  listWorkspaces(): Promise<WorkspaceStatusInput[]>
+  listAgents?(workspaceId: string): Promise<WorkspaceAgentInput[]>
 }
 
 export type HistoryDeps = {
   run?: RunOrca
+  runAi?: RunConfiguredAiFn
+  detectClis?: () => CliAvailability
+  fetchImpl?: typeof fetch
+  readExcerpts?: ReadSessionExcerpts
+  sessionDbPath?: string
   homeDir?: string
   pluginDir?: string
   now?: () => number
@@ -574,6 +747,7 @@ export type HistoryDeps = {
   log?: (message: string) => void
   pluginKey?: string
   reopenPanelDelayMs?: number
+  liveHost?: LiveStatusHost
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -598,14 +772,33 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
   const run: RunOrca = deps.run ?? ((args, options) => runOrcaCli(args, options))
   const homeDir = deps.homeDir ?? os.homedir()
-  const now = deps.now ?? (() => Date.now())
   const log = deps.log ?? (() => {})
+  const detectClis = deps.detectClis ?? (() => detectAiClis(homeDir))
+  const runAi: RunConfiguredAiFn =
+    deps.runAi ??
+    ((input) =>
+      runConfiguredAi({
+        ...input,
+        clis: detectClis(),
+        fetchImpl: deps.fetchImpl
+      }))
+  const readExcerpts: ReadSessionExcerpts =
+    deps.readExcerpts ??
+    ((ids, maxExcerptsPerChat) =>
+      readLocalSessionExcerpts(ids, {
+        dbPath: deps.sessionDbPath ?? resolveOrcaSessionDbPath(homeDir),
+        maxExcerptsPerChat,
+        log
+      }))
+  const now = deps.now ?? (() => Date.now())
   const reopenPanelDelayMs = deps.reopenPanelDelayMs ?? DEFAULT_REOPEN_DELAY_MS
   let resolvedPluginKey = deps.pluginKey ?? DEFAULT_PLUGIN_KEY
   const mapPath = mapPathFor(homeDir)
   const cachePath = cachePathFor(homeDir)
   let writeQueue: Promise<unknown> = Promise.resolve()
   let snapshotInFlight: Promise<HistorySnapshot> | null = null
+  let uiState: PanelUiState = defaultPanelUiState()
+  let knownBotNames: string[] = []
 
   const discoverPluginKey = async (signal?: AbortSignal): Promise<string | null> => {
     try {
@@ -689,6 +882,7 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
         now,
         concurrency: deps.concurrency
       })
+      if (result.botNames.length > 0) knownBotNames = [...result.botNames]
       const elapsed = Date.now() - startedAt
       const cache = summarizeSnapshotForCache(result, result.generatedAt)
       const usable = cache !== null && (result.totalChats > 0 || result.failures.length === 0)
@@ -746,6 +940,44 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
     },
 
     snapshot,
+
+    async liveStatus() {
+      const ts = now()
+      if (!deps.liveHost) {
+        return { updatedAt: ts, byBot: {}, byProject: {} }
+      }
+      let workspaces: WorkspaceStatusInput[] = []
+      try {
+        workspaces = await deps.liveHost.listWorkspaces()
+      } catch {
+        return { updatedAt: ts, byBot: {}, byProject: {} }
+      }
+      if (knownBotNames.length === 0) {
+        const cached = await readCachedSnapshot(cachePath)
+        if (cached && cached.snapshot.botNames.length > 0) {
+          knownBotNames = [...cached.snapshot.botNames]
+        }
+      }
+      const botLower = new Set(knownBotNames.map((n) => n.toLowerCase()))
+      const agentsByWorkspace: Record<string, WorkspaceAgentInput[]> = {}
+      if (deps.liveHost.listAgents) {
+        const targetWorkspaces = workspaces.filter(
+          (ws) =>
+            (ws.kind === 'folder' && botLower.has(ws.name.trim().toLowerCase())) ||
+            ws.status?.state === 'working' ||
+            ws.status?.state === 'permission'
+        )
+        await mapWithConcurrency(targetWorkspaces, 4, async (ws) => {
+          try {
+            const list = await deps.liveHost!.listAgents!(ws.id)
+            if (list.length > 0) agentsByWorkspace[ws.id] = list
+          } catch {
+            // agent:read may be absent or workspace may have no active agent; degrade gracefully.
+          }
+        })
+      }
+      return computeLiveStatus(workspaces, agentsByWorkspace, knownBotNames, ts)
+    },
 
     async assign(input) {
       if (!isRecord(input)) return { ok: false, error: '请求参数必须是对象', code: 'invalid_input' }
@@ -887,6 +1119,43 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
       })
     },
 
+    async setProjectIgnored(input) {
+      if (!isRecord(input) || typeof input.project !== 'string' || typeof input.ignored !== 'boolean') {
+        return { ok: false, error: 'project 必须是字符串且 ignored 必须是布尔值', code: 'invalid_input' }
+      }
+      const project = normalizeProjectName(input.project)
+      if (!project) {
+        return {
+          ok: false,
+          error: `项目名不能为空、不能超过 ${PROJECT_NAME_MAX} 个字符或包含换行`,
+          code: 'invalid_input'
+        }
+      }
+      const ignored = input.ignored
+      return enqueueWrite(async (): Promise<SetProjectIgnoredResult> => {
+        let map: ProjectChatMap
+        try {
+          map = await readMapStrict()
+        } catch (error) {
+          return { ok: false, error: `读取映射文件失败：${messageOf(error)}`, code: 'map_invalid' }
+        }
+        const updatedAt = now()
+        const next = withIgnoredProject(map, project, ignored)
+        try {
+          await writeMapAtomic(mapPath, next)
+        } catch (error) {
+          return { ok: false, error: `写入映射文件失败：${messageOf(error)}`, code: 'write_failed' }
+        }
+        return {
+          ok: true,
+          project,
+          ignored,
+          ignoredProjects: [...(next.ignoredProjects ?? [])],
+          updatedAt
+        }
+      })
+    },
+
     async open(input, signal) {
       const checked = cleanInput(input, ['bot', 'chatId'])
       if (!checked.ok) return { ok: false, error: checked.error, code: 'invalid_input' }
@@ -909,17 +1178,410 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
       } catch (error) {
         return { ok: false, error: messageOf(error), code: errorCodeOf(error, 'open_failed') }
       }
+    },
+
+    async getAiSettings() {
+      const stored = await loadAiSettings(homeDir)
+      return toPublicAiSettings(stored, detectClis())
+    },
+
+    async updateAiSettings(patch) {
+      if (!isRecord(patch)) return { ok: false, error: '设置参数必须是对象' }
+      if (patch.mode !== undefined && !(AI_ENGINE_MODES as readonly string[]).includes(String(patch.mode))) {
+        return { ok: false, error: '不支持的 AI 引擎模式' }
+      }
+      return enqueueWrite(async (): Promise<AiSettingsUpdateResult> => {
+        try {
+          const current = await loadAiSettings(homeDir)
+          const next = applyAiSettingsPatch(current, patch as AiSettingsPatch)
+          await saveAiSettings(homeDir, next)
+          return { ok: true, settings: toPublicAiSettings(next, detectClis()) }
+        } catch (error) {
+          return { ok: false, error: `保存 AI 设置失败：${messageOf(error)}` }
+        }
+      })
+    },
+
+    async listAiModels(input) {
+      const stored = await loadAiSettings(homeDir)
+      const overridePatch: AiSettingsPatch = {}
+      if (input?.mode && (AI_ENGINE_MODES as readonly string[]).includes(input.mode)) {
+        overridePatch.mode = input.mode
+      }
+      if (typeof input?.apiBase === 'string') overridePatch.apiBase = input.apiBase
+      if (typeof input?.apiKey === 'string' && input.apiKey.trim()) overridePatch.apiKey = input.apiKey
+      const effective = applyAiSettingsPatch(stored, overridePatch)
+      try {
+        return await listAvailableAiModels({
+          mode: effective.mode,
+          settings: effective,
+          homeDir,
+          clis: detectClis(),
+          fetchImpl: deps.fetchImpl
+        })
+      } catch (error) {
+        return { ok: false, error: messageOf(error), models: [] }
+      }
+    },
+
+    async generateLabel(input, signal) {
+      if (!isRecord(input)) return { ok: false, error: '请求参数必须是对象', code: 'invalid_input' }
+      const checked = cleanInput(input, ['bot', 'chatId'])
+      if (!checked.ok) return { ok: false, error: checked.error, code: 'invalid_input' }
+      const aiSettings = await loadAiSettings(homeDir)
+      if (aiSettings.mode === 'off') {
+        return {
+          ok: false,
+          error: '尚未开启 AI 标题引擎，请点击右上角 ⚙ 选择本机 CLI 或 HTTP API',
+          code: 'ai_not_configured'
+        }
+      }
+
+      const providedExcerpts = Array.isArray(input.excerpts)
+        ? (input.excerpts as ChatExcerpt[])
+        : undefined
+      const loadedExcerpts =
+        providedExcerpts && providedExcerpts.length > 0
+          ? providedExcerpts
+          : aiSettings.contextTurns > 1
+            ? (await readExcerpts([checked.values.chatId], aiSettings.contextTurns))[checked.values.chatId]
+            : undefined
+      const ctx = extractLabelContext(
+        {
+          bot: checked.values.bot,
+          chatId: checked.values.chatId,
+          title: typeof input.title === 'string' ? input.title : null,
+          projects: Array.isArray(input.projects)
+            ? input.projects.filter((p): p is string => typeof p === 'string')
+            : [],
+          lastAsked: typeof input.lastAsked === 'string' ? input.lastAsked : null,
+          lastSaid: typeof input.lastSaid === 'string' ? input.lastSaid : null,
+          excerpts: loadedExcerpts,
+          home: Boolean(input.home)
+        },
+        aiSettings.contextTurns
+      )
+
+      if (!ctx.hasSubstantiveContent) {
+        const fb = fallbackLabelForChat(ctx)
+        if (fb) return { ok: true, label: fb, model: 'rule-fallback', source: 'fallback' }
+        return {
+          ok: false,
+          error: '该对话暂无足够问答内容可供 AI 提炼标题',
+          code: 'insufficient_context'
+        }
+      }
+
+      const lang: 'zh' | 'en' =
+        input.lang === 'en' || input.lang === 'zh'
+          ? input.lang
+          : aiSettings.uiLanguage === 'en'
+            ? 'en'
+            : 'zh'
+      const userPrompt = buildSingleLabelPrompt(ctx, lang)
+      try {
+        const startedAt = Date.now()
+        const out = await runAi({
+          settings: aiSettings,
+          systemPrompt: aiLabelSystemPromptFor(lang),
+          userPrompt,
+          signal
+        })
+        const label = sanitizeGeneratedLabel(out.raw)
+        if (!label) {
+          return { ok: false, error: '模型返回了空标题', code: 'empty_output' }
+        }
+        log(`history.generateLabel ok via ${out.provider}/${out.model} in ${Date.now() - startedAt}ms -> "${label}"`)
+        return { ok: true, label, model: out.model, source: 'ai' }
+      } catch (error) {
+        const code = error instanceof AiRunError ? error.code : errorCodeOf(error, 'ai_failed')
+        log(`history.generateLabel failed (${code}): ${messageOf(error)}`)
+        return { ok: false, error: messageOf(error), code }
+      }
+    },
+
+    async batchGenerateLabels(input, signal) {
+      if (!isRecord(input) || !Array.isArray(input.chats) || input.chats.length === 0) {
+        return { ok: false, error: 'chats 必须是非空数组', code: 'invalid_input' }
+      }
+      if (input.chats.length > MAX_BATCH_LABEL_CHATS) {
+        return {
+          ok: false,
+          error: `单次批量生成最多支持 ${MAX_BATCH_LABEL_CHATS} 条对话`,
+          code: 'invalid_input'
+        }
+      }
+
+      const aiSettings = await loadAiSettings(homeDir)
+      if (aiSettings.mode === 'off') {
+        return {
+          ok: false,
+          error: '尚未开启 AI 标题引擎，请点击右上角 ⚙ 选择本机 CLI 或 HTTP API',
+          code: 'ai_not_configured'
+        }
+      }
+
+      const aiCandidates: ReturnType<typeof extractLabelContext>[] = []
+      const fallbackItems: GeneratedLabelItem[] = []
+      let skipped = 0
+      const seenKeys = new Set<string>()
+      const validRawItems: Array<{ bot: string; chatId: string; raw: Record<string, unknown> }> = []
+
+      for (const rawItem of input.chats) {
+        if (!isRecord(rawItem)) {
+          return { ok: false, error: 'chats 元素必须是对象', code: 'invalid_input' }
+        }
+        const checked = cleanInput(rawItem, ['bot', 'chatId'])
+        if (!checked.ok) return { ok: false, error: checked.error, code: 'invalid_input' }
+        const key = jointKey(checked.values.bot, checked.values.chatId)
+        if (seenKeys.has(key)) continue
+        seenKeys.add(key)
+        validRawItems.push({ bot: checked.values.bot, chatId: checked.values.chatId, raw: rawItem })
+      }
+
+      const idsToLoad =
+        aiSettings.contextTurns > 1
+          ? validRawItems
+              .filter((item) => !Array.isArray(item.raw.excerpts) || item.raw.excerpts.length === 0)
+              .map((item) => item.chatId)
+          : []
+      const excerptsBySession =
+        idsToLoad.length > 0 ? await readExcerpts(idsToLoad, aiSettings.contextTurns) : {}
+
+      for (const item of validRawItems) {
+        const key = jointKey(item.bot, item.chatId)
+        const rawItem = item.raw
+        const itemExcerpts =
+          Array.isArray(rawItem.excerpts) && rawItem.excerpts.length > 0
+            ? (rawItem.excerpts as ChatExcerpt[])
+            : excerptsBySession[item.chatId]
+        const ctx = extractLabelContext(
+          {
+            bot: item.bot,
+            chatId: item.chatId,
+            title: typeof rawItem.title === 'string' ? rawItem.title : null,
+            projects: Array.isArray(rawItem.projects)
+              ? rawItem.projects.filter((p): p is string => typeof p === 'string')
+              : [],
+            lastAsked: typeof rawItem.lastAsked === 'string' ? rawItem.lastAsked : null,
+            lastSaid: typeof rawItem.lastSaid === 'string' ? rawItem.lastSaid : null,
+            excerpts: itemExcerpts,
+            home: Boolean(rawItem.home)
+          } as GenerateLabelChatInput,
+          aiSettings.contextTurns
+        )
+
+        if (ctx.hasSubstantiveContent) {
+          aiCandidates.push(ctx)
+        } else {
+          const fb = fallbackLabelForChat(ctx)
+          if (fb) {
+            fallbackItems.push({
+              key,
+              bot: ctx.bot,
+              chatId: ctx.chatId,
+              label: fb,
+              source: 'fallback'
+            })
+          } else {
+            skipped += 1
+          }
+        }
+      }
+
+      if (aiCandidates.length === 0) {
+        if (fallbackItems.length > 0) {
+          return { ok: true, items: fallbackItems, skipped, model: 'rule-fallback' }
+        }
+        return {
+          ok: false,
+          error: '这些对话均无足够问答内容可供 AI 提炼标题',
+          code: 'insufficient_context'
+        }
+      }
+
+      const lang: 'zh' | 'en' =
+        input.lang === 'en' || input.lang === 'zh'
+          ? input.lang
+          : aiSettings.uiLanguage === 'en'
+            ? 'en'
+            : 'zh'
+      const expectedIds = aiCandidates.map((_, index) => `c${index + 1}`)
+      const userPrompt = buildBatchLabelsPrompt(aiCandidates, lang)
+
+      try {
+        const startedAt = Date.now()
+        const out = await runAi({
+          settings: aiSettings,
+          systemPrompt: aiLabelSystemPromptFor(lang),
+          userPrompt,
+          signal
+        })
+        const parsed = parseBatchLabelsOutput(out.raw, expectedIds)
+        const aiItems: GeneratedLabelItem[] = []
+        let totalSkipped = skipped
+        for (let index = 0; index < aiCandidates.length; index++) {
+          const ctx = aiCandidates[index]
+          const key = jointKey(ctx.bot, ctx.chatId)
+          const label = parsed[`c${index + 1}`]
+          if (label) {
+            aiItems.push({ key, bot: ctx.bot, chatId: ctx.chatId, label, source: 'ai' })
+          } else {
+            const fb = fallbackLabelForChat(ctx)
+            if (fb) {
+              aiItems.push({ key, bot: ctx.bot, chatId: ctx.chatId, label: fb, source: 'fallback' })
+            } else {
+              totalSkipped += 1
+            }
+          }
+        }
+        if (aiItems.length === 0 && fallbackItems.length === 0) {
+          return { ok: false, error: '模型未返回可解析的批量标题 JSON', code: 'empty_output' }
+        }
+        log(
+          `history.batchGenerateLabels ok via ${out.provider}/${out.model} in ${Date.now() - startedAt}ms (${aiItems.length} ai, ${fallbackItems.length} fallback, ${totalSkipped} skipped)`
+        )
+        return { ok: true, items: [...aiItems, ...fallbackItems], skipped: totalSkipped, model: out.model }
+      } catch (error) {
+        const code = error instanceof AiRunError ? error.code : errorCodeOf(error, 'ai_failed')
+        log(`history.batchGenerateLabels failed (${code}): ${messageOf(error)}`)
+        return { ok: false, error: messageOf(error), code }
+      }
+    },
+
+    getUiState() {
+      return {
+        ...uiState,
+        collapsedGroups: { ...uiState.collapsedGroups },
+        recentJumps: uiState.recentJumps.map((item) => ({ ...item }))
+      }
+    },
+
+    setUiState(patch) {
+      if (!isRecord(patch)) {
+        return {
+          ...uiState,
+          collapsedGroups: { ...uiState.collapsedGroups },
+          recentJumps: uiState.recentJumps.map((item) => ({ ...item }))
+        }
+      }
+      const next: PanelUiState = {
+        ...uiState,
+        collapsedGroups: { ...uiState.collapsedGroups },
+        recentJumps: uiState.recentJumps.map((item) => ({ ...item })),
+        updatedAt: now()
+      }
+      if (patch.tab === 'bot' || patch.tab === 'project' || patch.tab === 'triage') {
+        next.tab = patch.tab as PanelTabId
+      }
+      if (typeof patch.scrollTop === 'number' && Number.isFinite(patch.scrollTop)) {
+        next.scrollTop = Math.max(0, Math.round(patch.scrollTop))
+      }
+      if (typeof patch.query === 'string') {
+        next.query = patch.query.slice(0, 200)
+      }
+      if (patch.selectedProject === null) {
+        next.selectedProject = null
+      } else if (typeof patch.selectedProject === 'string') {
+        next.selectedProject = normalizeProjectName(patch.selectedProject) || null
+      }
+      if (typeof patch.onlyImportant === 'boolean') {
+        next.onlyImportant = patch.onlyImportant
+      }
+      if (
+        patch.fontScale === 'compact' ||
+        patch.fontScale === 'standard' ||
+        patch.fontScale === 'comfort'
+      ) {
+        next.fontScale = patch.fontScale as FontScale
+      }
+      if (isRecord(patch.collapsedGroups)) {
+        const cleanGroups: Record<string, boolean> = {}
+        for (const [key, val] of Object.entries(patch.collapsedGroups)) {
+          if (typeof val === 'boolean' && key.length <= 200) cleanGroups[key] = val
+        }
+        next.collapsedGroups = cleanGroups
+      }
+      if (patch.lastOpenedKey === null) {
+        next.lastOpenedKey = null
+      } else if (typeof patch.lastOpenedKey === 'string') {
+        next.lastOpenedKey = patch.lastOpenedKey.slice(0, 300)
+      }
+      if (Array.isArray(patch.recentJumps)) {
+        const cleaned: JumpTrailItem[] = []
+        const seen = new Set<string>()
+        for (const rawItem of patch.recentJumps) {
+          if (!isRecord(rawItem)) continue
+          const key = typeof rawItem.key === 'string' ? rawItem.key.trim().slice(0, 300) : ''
+          const bot = typeof rawItem.bot === 'string' ? rawItem.bot.trim().slice(0, 80) : ''
+          const chatId = typeof rawItem.chatId === 'string' ? rawItem.chatId.trim().slice(0, 128) : ''
+          const title = typeof rawItem.title === 'string' ? clipText(rawItem.title, 80) ?? '' : ''
+          const project =
+            typeof rawItem.project === 'string' ? normalizeProjectName(rawItem.project) || null : null
+          const at =
+            typeof rawItem.at === 'number' && Number.isFinite(rawItem.at) ? rawItem.at : next.updatedAt
+          if (!key || !bot || !chatId || seen.has(key)) continue
+          seen.add(key)
+          cleaned.push({ key, bot, chatId, title: title || bot, project, at })
+          if (cleaned.length >= 6) break
+        }
+        next.recentJumps = cleaned
+      }
+      uiState = next
+      return {
+        ...uiState,
+        collapsedGroups: { ...uiState.collapsedGroups },
+        recentJumps: uiState.recentJumps.map((item) => ({ ...item }))
+      }
     }
   }
 }
 
 export default function activate(orca: OrcaWorkerApi): void {
-  const history = createProjectHistory({ log: (message) => orca.log(message) })
+  const liveHost: LiveStatusHost = {
+    async listWorkspaces() {
+      if (!orca.host.has('workspace.list')) return []
+      const res = await orca.host.call('workspace.list', { includeStatus: true })
+      return res.workspaces.map((ws) => ({
+        id: ws.id,
+        kind: ws.kind,
+        name: ws.name,
+        project: ws.project ?? null,
+        path: ws.path,
+        status: ws.status
+      }))
+    },
+    async listAgents(workspaceId: string) {
+      if (!orca.host.has('agents.list')) return []
+      const res = await orca.host.call('agents.list', { workspaceId })
+      return res.agents.map((ag) => ({
+        state: ag.state,
+        stateStartedAt: ag.stateStartedAt,
+        title: ag.title ?? null,
+        task: ag.task ?? null
+      }))
+    }
+  }
+  const history = createProjectHistory({
+    log: (message) => orca.log(message),
+    liveHost
+  })
   orca.panels.handle('history.cached', () => history.cached())
   orca.panels.handle('history.snapshot', () => history.snapshot())
+  orca.panels.handle('history.liveStatus', () => history.liveStatus())
   orca.panels.handle('history.assign', (input) => history.assign(input))
   orca.panels.handle('history.clear', (input) => history.clear(input))
   orca.panels.handle('history.updateMeta', (input) => history.updateMeta(input))
   orca.panels.handle('history.batchUpdate', (input) => history.batchUpdate(input))
+  orca.panels.handle('history.setProjectIgnored', (input) => history.setProjectIgnored(input))
   orca.panels.handle('history.open', (input, ctx) => history.open(input, ctx.signal))
+  orca.panels.handle('history.generateLabel', (input, ctx) => history.generateLabel(input, ctx.signal))
+  orca.panels.handle('history.batchGenerateLabels', (input, ctx) =>
+    history.batchGenerateLabels(input, ctx.signal)
+  )
+  orca.panels.handle('history.getAiSettings', () => history.getAiSettings())
+  orca.panels.handle('history.updateAiSettings', (input) => history.updateAiSettings(input))
+  orca.panels.handle('history.listAiModels', (input) => history.listAiModels(input))
+  orca.panels.handle('history.getUiState', () => history.getUiState())
+  orca.panels.handle('history.setUiState', (input) => history.setUiState(input))
 }

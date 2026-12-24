@@ -4,17 +4,24 @@ import {
   applyBatchMeta,
   applyChatMeta,
   applyClear,
+  buildBatchLabelsPrompt,
+  buildSingleLabelPrompt,
   buildSnapshot,
   chatPreviewFor,
   cleanMarkdownText,
   collectRepoBindings,
+  computeLiveStatus,
   displayTitleFor,
   emptyMap,
+  extractJournalMessageText,
+  extractLabelContext,
+  fallbackLabelForChat,
   groupChatsByBot,
   isImportantChat,
   isOneOffChat,
   jointKey,
   mapWithConcurrency,
+  parseBatchLabelsOutput,
   parseBotList,
   parseChatList,
   parseProjectChatMap,
@@ -22,13 +29,17 @@ import {
   parseRepoList,
   parseSnapshotCache,
   resolveWorkspaceProject,
+  sampleConversationIndices,
+  sanitizeGeneratedLabel,
   serializeMap,
+  stripAgentMailNoise,
   suggestProject,
   suggestProjects,
   summarizeSnapshotForCache,
   TITLE_MAX,
   PREVIEW_MAX,
   withAssignment,
+  withIgnoredProject,
   withMeta,
   type CliBot,
   type CliRepo,
@@ -705,4 +716,192 @@ test('suggestions include custom map projects and configured aliases, and resolv
   assert.equal(batched.ledger.assigned, 1)
   assert.equal(batched.chats.find((c) => c.id === 'c-custom')?.hidden, true)
   assert.equal(batched.ledger.reconciled, true)
+})
+
+test('computeLiveStatus aggregates permission, working and unread states across Bots and Projects', () => {
+  const result = computeLiveStatus(
+    [
+      {
+        id: 'ws-meili',
+        kind: 'folder',
+        name: '梅丽',
+        path: 'C:/Users/Windows/.orca/bots/bot-4',
+        status: { state: 'working', unread: false, terminalCount: 1, lastActivityAt: 100 }
+      },
+      {
+        id: 'ws-jimi',
+        kind: 'folder',
+        name: '基米氖',
+        path: 'C:/Users/Windows/.orca/bots/bot',
+        status: { state: 'done', unread: true, terminalCount: 1, lastActivityAt: 90 }
+      },
+      {
+        id: 'ws-proj',
+        kind: 'worktree',
+        name: 'feat-ui',
+        project: 'gem-trade',
+        path: 'C:/agent_project/gem-trade',
+        status: { state: 'working', unread: false, terminalCount: 1, lastActivityAt: 95 }
+      }
+    ],
+    {
+      'ws-meili': [
+        { state: 'blocked', stateStartedAt: 500, task: { title: '等待大哥哥拍板' } }
+      ]
+    },
+    ['梅丽', '基米氖'],
+    1000
+  )
+  assert.equal(result.byBot['梅丽']?.state, 'permission')
+  assert.equal(result.byBot['梅丽']?.taskTitle, '等待大哥哥拍板')
+  assert.equal(result.byBot['梅丽']?.startedAt, 500)
+  assert.equal(result.byBot['基米氖']?.state, 'unread')
+  assert.equal(result.byProject['gem-trade'], 'working')
+})
+
+test('ignoredProjects hides stale repos from snapshot projects and suggestions and round-trips through map/cache', () => {
+  const m1 = withIgnoredProject(emptyMap(), 'roxy-rag', true)
+  const m2 = withMeta(m1, '梅丽', 'c1', { projects: ['gem-trade'] }, 100)
+  const parsed = parseProjectChatMapText(serializeMap(m2))
+  assert.deepEqual(parsed.ignoredProjects, ['roxy-rag'])
+
+  const snap = snapshotOf(
+    [
+      {
+        bot: '梅丽',
+        chats: [
+          rawChat('c1'),
+          rawChat('c2', { lastAsked: '聊聊 roxy-rag 和 XMapSeek 的进度' })
+        ]
+      }
+    ],
+    { map: parsed }
+  )
+  assert.equal(snap.projects.includes('roxy-rag'), false)
+  assert.deepEqual(snap.ignoredProjects, ['roxy-rag'])
+  const c2 = snap.chats.find((c) => c.id === 'c2')
+  assert.deepEqual(c2?.suggestions, ['XMapSeek'])
+
+  const cached = summarizeSnapshotForCache(snap, 500)
+  assert.ok(cached)
+  assert.deepEqual(parseSnapshotCache(JSON.parse(JSON.stringify(cached)))?.snapshot.ignoredProjects, [
+    'roxy-rag'
+  ])
+
+  const restored = withIgnoredProject(parsed, 'roxy-rag', false)
+  assert.equal(restored.ignoredProjects, undefined)
+})
+
+test('label context extraction strips agent mail noise, rejects low-signal chit-chat and sanitizes AI output', () => {
+  assert.equal(
+    stripAgentMailNoise(
+      '──── From: ORCA:SIDE-CHAT (orca:side-chat) (status) ────\nSubject: Inherited active work from replaced Home Chat\n[Payload: {"sideChatHandover":"123"}]'
+    ),
+    ''
+  )
+  assert.match(
+    stripAgentMailNoise(
+      '──── From: ORCA_SESSION_ID:abc ────\nSubject: 修复登录态超时\n请检查网关重连逻辑\n[Agent mail. Status never wakes.]'
+    ),
+    /修复登录态超时.*请检查网关重连逻辑/
+  )
+
+  const emptyHome = extractLabelContext({
+    bot: '贝蒂',
+    chatId: 'c-empty',
+    title: 'Home',
+    projects: [],
+    lastAsked: '重试',
+    lastSaid: 'NO_REPLY',
+    excerpts: [{ role: 'assistant', text: 'NO_REPLY' }],
+    home: true
+  })
+  assert.equal(emptyHome.hasSubstantiveContent, false)
+  assert.equal(fallbackLabelForChat(emptyHome), null)
+
+  const projOnlyHome = extractLabelContext({
+    bot: '基米氖',
+    chatId: 'c-proj',
+    title: 'Home',
+    projects: ['gem-trade'],
+    lastAsked: '好的',
+    lastSaid: null,
+    home: true
+  })
+  assert.equal(projOnlyHome.hasSubstantiveContent, false)
+  assert.equal(fallbackLabelForChat(projOnlyHome), 'gem-trade · 主窗')
+
+  const richHome = extractLabelContext({
+    bot: '安可',
+    chatId: 'c-xmap',
+    title: 'Home',
+    projects: ['XMapSeek'],
+    lastAsked: '把发布流程收尾',
+    lastSaid: 'XMapSeek 开源发布、GitHub 门面装潢与首版 Release 已完成。',
+    home: true
+  })
+  assert.equal(richHome.hasSubstantiveContent, true)
+  assert.match(buildSingleLabelPrompt(richHome), /XMapSeek/)
+  assert.match(buildBatchLabelsPrompt([richHome]), /"id": "c1"/)
+
+  assert.equal(sanitizeGeneratedLabel('标题：「XMapSeek 开源首版发布」。\n附注说明'), 'XMapSeek 开源首版发布')
+  assert.equal(sanitizeGeneratedLabel('1. **璀璨宝石 CD 流水线落地**！'), '璀璨宝石 CD 流水线落地')
+  assert.equal(sanitizeGeneratedLabel('Home'), '')
+
+  const parsedBatch = parseBatchLabelsOutput(
+    '```json\n{"c1": "《XMapSeek 首版开源发布》", "unknown": "忽略"}\n```',
+    ['c1']
+  )
+  assert.deepEqual(parsedBatch, { c1: 'XMapSeek 首版开源发布' })
+
+  // Multi-turn excerpt extraction: skips slash commands, onboarding, and lines with secrets
+  assert.equal(
+    extractJournalMessageText(
+      JSON.stringify({ body: { command: { name: 'compact' }, blocks: [{ type: 'text', text: '/compact' }] } })
+    ),
+    ''
+  )
+  assert.equal(
+    extractJournalMessageText(
+      JSON.stringify({
+        body: {
+          blocks: [{ type: 'text', text: 'Orca: you were just created. Start your first-run setup.' }]
+        }
+      })
+    ),
+    ''
+  )
+  const sanitizedMsg = extractJournalMessageText(
+    JSON.stringify({
+      body: {
+        blocks: [
+          { type: 'text', text: '[Image #1] 我想做无职转生知识库 RAG 项目\nsk-1234567890abcdef1234567890' }
+        ]
+      }
+    })
+  )
+  assert.match(sanitizedMsg, /无职转生知识库 RAG 项目/)
+  assert.equal(sanitizedMsg.includes('sk-1234567890'), false)
+
+  const sampled = sampleConversationIndices(100, 8)
+  assert.equal(sampled.length, 8)
+  assert.equal(sampled[0], 0)
+  assert.equal(sampled[sampled.length - 1], 99)
+
+  const multiCtx = extractLabelContext({
+    bot: '梅丽',
+    chatId: 'c-multi',
+    title: 'Home',
+    lastAsked: '重试',
+    excerpts: [
+      { role: 'user', text: '把 project-history-panel 改造成自定义 HTML 极客工作台' },
+      { role: 'assistant', text: '已完成弹窗与免费 AI 起名功能' }
+    ],
+    home: true
+  })
+  assert.equal(multiCtx.hasSubstantiveContent, true)
+  assert.match(buildSingleLabelPrompt(multiCtx), /"excerpts"/)
+  assert.match(buildSingleLabelPrompt(multiCtx), /project-history-panel/)
+  assert.match(buildSingleLabelPrompt(multiCtx, 'en'), /Generate 1 concise English title/)
+  assert.match(buildBatchLabelsPrompt([multiCtx], 'en'), /Generate a concise English title/)
 })

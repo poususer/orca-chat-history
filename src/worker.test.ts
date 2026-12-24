@@ -6,13 +6,16 @@ import {
   cachePathFor,
   createProjectHistory,
   mapPathFor,
+  parseCodebuddyJsonResult,
+  readLocalSessionExcerpts,
   resolveOrcaCommand,
   runOrcaCli,
   syncBotAvatars,
   writeMapAtomic,
   type RunOrca
 } from './worker.ts'
-import { emptyMap, withAssignment } from './core.ts'
+import { AiRunError } from './ai.ts'
+import { emptyMap, jointKey, withAssignment } from './core.ts'
 
 async function tempHome(): Promise<string> {
   return mkdtemp(path.join(os.tmpdir(), 'project-history-test-'))
@@ -383,7 +386,7 @@ test('open calls the documented CLI shape, reopens the sidebar panel best-effort
       calls.push({ args: [...args], options })
       if (args[0] === 'plugin' && args[1] === 'open') {
         if (mode === 'reopen-fail') throw new Error('no_workspace')
-        return JSON.stringify({ ok: true, result: { pluginKey: args[2], panelId: 'project-history-panel' } })
+        return JSON.stringify({ ok: true, result: { pluginKey: args[2], panelId: 'chat-history' } })
       }
       if (args[0] === 'plugin' && args[1] === 'list') {
         return JSON.stringify({ ok: true, result: { plugins: [] } })
@@ -399,9 +402,9 @@ test('open calls the documented CLI shape, reopens the sidebar panel best-effort
     assert.deepEqual(calls[1].args, [
       'plugin',
       'open',
-      'local.project-history-panel',
+      'local.chat-history',
       '--panel',
-      'project-history-panel',
+      'chat-history',
       '--json'
     ])
 
@@ -559,25 +562,383 @@ test('batchUpdate atomically applies multiple chat updates and rejects invalid b
   }
 })
 
-test('syncBotAvatars copies bot avatars into plugin assets and maps by bot name', async () => {
+test('syncBotAvatars reads bot avatars as inline data URIs without writing into pluginDir', async () => {
   const home = await tempHome()
   const pluginDir = await tempHome()
   try {
     const botDir = path.join(home, '.orca', 'bots', 'bot-4')
     await mkdir(botDir, { recursive: true })
     await writeFile(path.join(botDir, 'bot.json'), JSON.stringify({ name: '梅丽' }), 'utf8')
-    await writeFile(path.join(botDir, 'avatar.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47])
+    await writeFile(path.join(botDir, 'avatar.png'), pngBytes)
 
     const avatars = await syncBotAvatars(home, pluginDir)
-    assert.deepEqual(avatars, { 梅丽: 'assets/avatars/bot-4.png' })
-    const copied = await readFile(path.join(pluginDir, 'assets', 'avatars', 'bot-4.png'))
-    assert.equal(copied.length, 4)
-
-    // Second sync reuses cached copy without failing
-    const again = await syncBotAvatars(home, pluginDir)
-    assert.deepEqual(again, { 梅丽: 'assets/avatars/bot-4.png' })
+    assert.deepEqual(avatars, { 梅丽: `data:image/png;base64,${pngBytes.toString('base64')}` })
+    // Must never write into pluginDir (read-only marketplace install safety)
+    assert.deepEqual(await readdir(pluginDir), [])
   } finally {
     await rm(home, { recursive: true, force: true })
     await rm(pluginDir, { recursive: true, force: true })
+  }
+})
+
+test('getUiState and setUiState preserve scrollTop and navigation state across panel switches', async () => {
+  const home = await tempHome()
+  try {
+    let clock = 100
+    const history = createProjectHistory({ run: async () => '{}', homeDir: home, now: () => ++clock })
+    assert.equal(history.getUiState().scrollTop, 0)
+    assert.equal(history.getUiState().tab, 'bot')
+
+    const updated = history.setUiState({
+      tab: 'project',
+      scrollTop: 342.7,
+      query: 'gem',
+      selectedProject: 'gem-trade',
+      onlyImportant: true,
+      collapsedGroups: { 'bot:爱夏': true, 'triage:hidden': false },
+      lastOpenedKey: '基米氖\u001fcg1'
+    })
+    assert.equal(updated.tab, 'project')
+    assert.equal(updated.scrollTop, 343)
+    assert.equal(updated.query, 'gem')
+    assert.equal(updated.selectedProject, 'gem-trade')
+    assert.equal(updated.onlyImportant, true)
+    assert.deepEqual(updated.collapsedGroups, { 'bot:爱夏': true, 'triage:hidden': false })
+    assert.equal(updated.lastOpenedKey, '基米氖\u001fcg1')
+
+    // Partial update keeps previously saved fields
+    const scrolled = history.setUiState({ scrollTop: 512 })
+    assert.equal(scrolled.tab, 'project')
+    assert.equal(scrolled.scrollTop, 512)
+    assert.equal(scrolled.selectedProject, 'gem-trade')
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('liveStatus degrades gracefully without agent:read and UI state persists fontScale and recentJumps', async () => {
+  const home = await tempHome()
+  try {
+    const history = createProjectHistory({
+      run: async (args) => {
+        if (args[0] === 'bot' && args[1] === 'list') {
+          return JSON.stringify({ ok: true, result: { bots: [{ name: '梅丽' }], unreachable: [] } })
+        }
+        if (args[0] === 'repo') return JSON.stringify({ ok: true, result: { repos: [] } })
+        return JSON.stringify({ ok: true, result: { chats: [] } })
+      },
+      homeDir: home,
+      now: () => 2000,
+      liveHost: {
+        async listWorkspaces() {
+          return [
+            {
+              id: 'ws-1',
+              kind: 'folder',
+              name: '梅丽',
+              path: 'C:/Users/Windows/.orca/bots/bot-4',
+              status: { state: 'working', unread: false, terminalCount: 1, lastActivityAt: 1999 }
+            }
+          ]
+        },
+        async listAgents() {
+          throw new Error('capability_denied')
+        }
+      }
+    })
+    await history.snapshot()
+    const live = await history.liveStatus()
+    assert.equal(live.byBot['梅丽']?.state, 'working')
+
+    const nextUi = history.setUiState({
+      fontScale: 'comfort',
+      recentJumps: [
+        { key: '梅丽\u001fc1', bot: '梅丽', chatId: 'c1', title: '主窗', project: 'harness', at: 1 },
+        { key: '梅丽\u001fc1', bot: '梅丽', chatId: 'c1', title: '重复应去重', project: null, at: 2 }
+      ]
+    })
+    assert.equal(nextUi.fontScale, 'comfort')
+    assert.equal(nextUi.recentJumps.length, 1)
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('setProjectIgnored atomically persists and restores ignored repos in project-chat-map.json', async () => {
+  const home = await tempHome()
+  try {
+    let clock = 500
+    const history = createProjectHistory({ run: async () => '{}', homeDir: home, now: () => ++clock })
+    const mapPath = mapPathFor(home)
+
+    const ig = await history.setProjectIgnored({ project: 'roxy-rag', ignored: true })
+    assert.equal(ig.ok, true)
+    if (ig.ok) {
+      assert.deepEqual(ig.ignoredProjects, ['roxy-rag'])
+    }
+    const saved = JSON.parse(await readFile(mapPath, 'utf8'))
+    assert.deepEqual(saved.ignoredProjects, ['roxy-rag'])
+
+    const unig = await history.setProjectIgnored({ project: 'roxy-rag', ignored: false })
+    assert.equal(unig.ok, true)
+    if (unig.ok) {
+      assert.deepEqual(unig.ignoredProjects, [])
+    }
+    const savedAfter = JSON.parse(await readFile(mapPath, 'utf8'))
+    assert.equal(savedAfter.ignoredProjects, undefined)
+
+    assert.equal((await history.setProjectIgnored({ project: '   ', ignored: true })).ok, false)
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('parseCodebuddyJsonResult extracts result and blocks 429 rate-limit errors', () => {
+  const okOut = JSON.stringify([
+    { type: 'message', role: 'assistant' },
+    { type: 'result', subtype: 'success', is_error: false, result: 'XMapSeek 开源发布完成' }
+  ])
+  assert.equal(parseCodebuddyJsonResult(okOut, ''), 'XMapSeek 开源发布完成')
+
+  assert.throws(
+    () => parseCodebuddyJsonResult('', '429 usage exceeds frequency limit'),
+    (err: unknown) => err instanceof AiRunError && err.code === 'rate_limited'
+  )
+  assert.throws(
+    () => parseCodebuddyJsonResult(JSON.stringify([{ type: 'result', is_error: true, result: 'bad' }]), ''),
+    (err: unknown) => err instanceof AiRunError && err.code === 'ai_failed'
+  )
+})
+
+test('generateLabel and batchGenerateLabels respect configured AI mode, context guard and batch parsing', async () => {
+  const home = await tempHome()
+  try {
+    let aiCallCount = 0
+    const history = createProjectHistory({
+      run: async () => '{}',
+      homeDir: home,
+      readExcerpts: async () => ({}),
+      runAi: async ({ settings, userPrompt }) => {
+        aiCallCount += 1
+        if (userPrompt.includes('请根据下面 JSON 数组中')) {
+          return {
+            raw: JSON.stringify({
+              c1: 'XMapSeek 首版开源发布',
+              c2: 'Q 版洛琪希绿幕基准图'
+            }),
+            model: settings.model || 'test-model',
+            provider: settings.mode
+          }
+        }
+        return {
+          raw: '「璀璨宝石 CD 流水线落地」',
+          model: settings.model || 'test-model',
+          provider: settings.mode
+        }
+      }
+    })
+
+    // 0. Default mode is off -> cleanly returns ai_not_configured without invoking AI
+    const offRes = await history.generateLabel({
+      bot: '维里奈',
+      chatId: 'c-off',
+      title: 'Home',
+      lastSaid: '璀璨宝石的模拟 CD 流水线已经落盘。',
+      home: true
+    })
+    assert.equal(offRes.ok, false)
+    if (!offRes.ok) assert.equal(offRes.code, 'ai_not_configured')
+    assert.equal(aiCallCount, 0)
+
+    // Enable configured AI engine via updateAiSettings
+    const upd = await history.updateAiSettings({
+      mode: 'cli_codebuddy',
+      model: 'hy4flash-free',
+      useMultiTurnContext: true
+    })
+    assert.equal(upd.ok, true)
+
+    // 1. Empty Home chat with no project -> insufficient_context without calling AI
+    const emptyRes = await history.generateLabel({
+      bot: '贝蒂',
+      chatId: 'c-empty',
+      title: 'Home',
+      projects: [],
+      lastAsked: '──── From: ORCA:SIDE-CHAT ────\nInherited active work from replaced Home Chat',
+      lastSaid: '',
+      home: true
+    })
+    assert.equal(emptyRes.ok, false)
+    if (!emptyRes.ok) assert.equal(emptyRes.code, 'insufficient_context')
+    assert.equal(aiCallCount, 0)
+
+    // 2. Low-signal Home chat with project -> clean rule fallback without calling AI
+    const fbRes = await history.generateLabel({
+      bot: '基米氖',
+      chatId: 'c-fb',
+      title: 'Home',
+      projects: ['gem-trade'],
+      lastAsked: '好的',
+      lastSaid: null,
+      home: true
+    })
+    assert.deepEqual(fbRes, { ok: true, label: 'gem-trade · 主窗', model: 'rule-fallback', source: 'fallback' })
+    assert.equal(aiCallCount, 0)
+
+    // 3. Single AI call via user-configured mode
+    const singleRes = await history.generateLabel({
+      bot: '维里奈',
+      chatId: 'c-rate-limit',
+      title: 'Home',
+      projects: ['gem-trade'],
+      lastAsked: '帮我把部署流程收尾',
+      lastSaid: '璀璨宝石的模拟 CD 流水线已经落盘并自测通过。',
+      home: true
+    })
+    assert.deepEqual(singleRes, {
+      ok: true,
+      label: '璀璨宝石 CD 流水线落地',
+      model: 'hy4flash-free',
+      source: 'ai'
+    })
+    assert.equal(aiCallCount, 1)
+
+    // 4. Batch-in-one call mixes AI items, fallback items and skipped empty chats
+    const batchRes = await history.batchGenerateLabels({
+      chats: [
+        {
+          bot: '安可',
+          chatId: 'c-xmap',
+          title: 'Home',
+          projects: ['XMapSeek'],
+          lastSaid: 'XMapSeek 开源发布与 GitHub 门面装潢已完成',
+          home: true
+        },
+        {
+          bot: '爱夏',
+          chatId: 'c-aixa',
+          title: 'Home',
+          projects: [],
+          lastSaid: 'Q 版洛琪希纯绿幕基准图已经生成好了',
+          home: true
+        },
+        {
+          bot: '基米氖',
+          chatId: 'c-proj-only',
+          title: 'Home',
+          projects: ['ai-parse-document'],
+          lastAsked: 'ok',
+          home: true
+        },
+        {
+          bot: '贝蒂',
+          chatId: 'c-skip',
+          title: 'Home',
+          projects: [],
+          lastAsked: '重试',
+          home: true
+        }
+      ]
+    })
+    assert.equal(batchRes.ok, true)
+    if (batchRes.ok) {
+      assert.equal(batchRes.skipped, 1)
+      assert.equal(batchRes.model, 'hy4flash-free')
+      assert.equal(batchRes.items.length, 3)
+      const byKey = new Map(batchRes.items.map((item) => [item.key, item]))
+      assert.equal(byKey.get(jointKey('安可', 'c-xmap'))?.label, 'XMapSeek 首版开源发布')
+      assert.equal(byKey.get(jointKey('爱夏', 'c-aixa'))?.label, 'Q 版洛琪希绿幕基准图')
+      assert.equal(byKey.get(jointKey('基米氖', 'c-proj-only'))?.label, 'ai-parse-document · 主窗')
+      assert.equal(byKey.get(jointKey('基米氖', 'c-proj-only'))?.source, 'fallback')
+    }
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('readLocalSessionExcerpts reads head/middle/tail turns from SQLite journal_items read-only', async () => {
+  const home = await tempHome()
+  try {
+    const dbPath = path.join(home, 'agent-session-domain.db')
+    const { DatabaseSync } = (await import('node:sqlite')) as {
+      DatabaseSync: new (p: string) => { exec: (s: string) => void; prepare: (s: string) => { run: (...a: unknown[]) => void }; close: () => void }
+    }
+    const db = new DatabaseSync(dbPath)
+    db.exec(`
+      CREATE TABLE journal_items (
+        session_id TEXT NOT NULL,
+        ordinal INTEGER NOT NULL,
+        hidden INTEGER NOT NULL DEFAULT 0,
+        subagent_row INTEGER NOT NULL DEFAULT 0,
+        message_role TEXT,
+        payload_json TEXT
+      )
+    `)
+    const ins = db.prepare(
+      'INSERT INTO journal_items (session_id, ordinal, hidden, subagent_row, message_role, payload_json) VALUES (?, ?, ?, ?, ?, ?)'
+    )
+    const msg = (text: string, extra: Record<string, unknown> = {}) =>
+      JSON.stringify({ body: { ...extra, blocks: [{ type: 'text', text }] } })
+
+    ins.run('s1', 1, 0, 0, 'user', msg('Orca: you were just created. Start setup.'))
+    ins.run('s1', 2, 0, 0, 'user', msg('我想做一个无职转生全卷小说 RAG 知识库项目'))
+    ins.run('s1', 3, 0, 0, 'assistant', msg('好的，先搭向量检索和洛琪希角色问答链路'))
+    ins.run('s1', 4, 1, 0, 'user', msg('这条是隐藏消息不应被读取'))
+    ins.run('s1', 5, 0, 1, 'assistant', msg('这条是子代理消息不应被读取'))
+    ins.run('s1', 6, 0, 0, 'user', msg('/compact', { command: { name: 'compact' } }))
+    ins.run('s1', 7, 0, 0, 'user', msg('重试'))
+    ins.run('s1', 8, 0, 0, 'user', msg('给洛琪希角色生成 Q 版纯绿幕动作基准图'))
+    db.close()
+
+    const map = await readLocalSessionExcerpts(['s1'], { dbPath, maxExcerptsPerChat: 8 })
+    assert.equal(map.s1?.length, 3)
+    assert.match(map.s1[0].text, /无职转生全卷小说 RAG/)
+    assert.match(map.s1[1].text, /洛琪希角色问答链路/)
+    assert.match(map.s1[2].text, /纯绿幕动作基准图/)
+
+    let capturedPrompt = ''
+    const history = createProjectHistory({
+      run: async () => '{}',
+      homeDir: home,
+      sessionDbPath: dbPath,
+      runAi: async ({ settings, userPrompt }) => {
+        capturedPrompt = userPrompt
+        return {
+          raw: '无职转生洛琪希RAG与绿幕图',
+          model: settings.model || 'hy4flash-free',
+          provider: settings.mode
+        }
+      }
+    })
+    await history.updateAiSettings({ mode: 'cli_codebuddy', model: 'hy4flash-free', useMultiTurnContext: true })
+    const res = await history.generateLabel({
+      bot: '爱夏',
+      chatId: 's1',
+      title: 'Home',
+      lastAsked: '好的',
+      lastSaid: '',
+      home: true
+    })
+    assert.equal(res.ok, true)
+    assert.match(capturedPrompt, /无职转生全卷小说 RAG/)
+    assert.match(capturedPrompt, /纯绿幕动作基准图/)
+
+    // When useMultiTurnContext is turned off, excerpts from DB are not injected
+    capturedPrompt = ''
+    await history.updateAiSettings({ useMultiTurnContext: false })
+    const resOff = await history.generateLabel({
+      bot: '爱夏',
+      chatId: 's1',
+      title: 'Home',
+      lastAsked: '好的',
+      lastSaid: '只看最后一轮的普通回复内容',
+      home: true
+    })
+    assert.equal(resOff.ok, true)
+    assert.equal(capturedPrompt.includes('无职转生全卷小说 RAG'), false)
+    assert.match(capturedPrompt, /只看最后一轮的普通回复内容/)
+  } finally {
+    await rm(home, { recursive: true, force: true })
   }
 })
