@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="zh-CN" data-scale="standard">
+<html lang="en" data-scale="standard">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>项目历史</title>
+    <title>Chat History</title>
     <style>
       :root {
         --bg: var(--orca-background, #ffffff);
@@ -2591,12 +2591,12 @@
           </button>
         </div>
 
-        <div class="seg-track" role="tablist" aria-label="视图切换">
+        <div class="seg-track" role="tablist" aria-label="View Switcher">
           <div id="segIndicator" class="seg-indicator"></div>
-          <button class="seg-btn active" data-tab="bot" role="tab">按 Bot</button>
-          <button class="seg-btn" data-tab="project" role="tab">按项目</button>
-          <button class="seg-btn" data-tab="triage" role="tab">
-            <span>整理</span>
+          <button id="tabBotBtn" class="seg-btn active" data-tab="bot" role="tab">By Bot</button>
+          <button id="tabProjectBtn" class="seg-btn" data-tab="project" role="tab">By Project</button>
+          <button id="tabTriageBtn" class="seg-btn" data-tab="triage" role="tab">
+            <span id="tabTriageLabel">Triage</span>
             <span id="triageBadge" class="seg-count" style="display: none">0</span>
           </button>
         </div>
@@ -2621,8 +2621,8 @@
           <span id="footerStatus" class="footer-status">正在加载…</span>
         </div>
         <div class="footer-right">
-          <span class="footer-keys">Space 速览 · ⏎ 打开</span>
-          <button id="scaleBtn" class="scale-btn" title="切换字号（紧凑 / 标准 / 舒适）">A</button>
+          <span id="footerKeys" class="footer-keys">Space Peek · ⏎ Open</span>
+          <button id="scaleBtn" class="scale-btn" title="Font scale">A</button>
         </div>
       </footer>
     </div>
@@ -2652,21 +2652,403 @@
 
         const FONT_SCALES = ['compact', 'standard', 'comfort']
         const FONT_LABELS = { compact: 'A-', standard: 'A', comfort: 'A+' }
+        const I18N = {
+          zh: {
+            appTitle: '项目历史',
+            searchPlaceholder: '搜索对话、备注、Bot 或项目…',
+            clearSearch: '清空搜索',
+            importantTip: '仅看重要对话（星标/Home/已标项目/有备注）',
+            refreshTip: '刷新所有 Bot 历史',
+            tabBot: '按 Bot',
+            tabProject: '按项目',
+            tabTriage: '整理',
+            footerKeys: 'Space 速览 · ⏎ 打开',
+            scaleTip: '切换字号（紧凑 / 标准 / 舒适）',
+            scaleCompact: '字号：紧凑',
+            scaleStandard: '字号：标准',
+            scaleComfort: '字号：舒适',
+            justNow: '刚刚',
+            monthsAgo: (n) => `${n}月`,
+            undo: '撤销',
+            current: '当前',
+            recentCount: (n) => `最近 ${n}`,
+            backTip: (bot, title) => `回到上一条对话：${bot} · ${title} (快捷键 [ 或 Backspace)`,
+            recentMenuTip: '查看最近访问的对话列表',
+            wsLabel: (p) => `当前工作区：${p}`,
+            focus: '聚焦',
+            projectLabel: (p) => `项目：${p}`,
+            alertReconcile: '归类统计与读取结果不一致，请点击右上角刷新核对。',
+            alertRefreshFail: (e) => `刷新失败：${e}`,
+            relayNeedYou: (n) => `${n} 个等你`,
+            relayUnread: (n) => `${n} 个未读`,
+            relayNone: '当前没有等待处理或未读的 Bot',
+            loadingChats: '正在读取历史对话…',
+            noData: '暂无数据',
+            footerSummary: (total, assigned, syncing) => `共 ${total} 条 · 已标 ${assigned}${syncing ? ' · 同步中' : ''}`,
+            pulsePerm: (b) => `${b} · 等你确认`,
+            pulseWork: (b, t) => `${b} · 正在运行${t ? `：${t}` : ''}`,
+            pulseUnread: (b) => `${b} · 有新完成内容`,
+            pickerRecHead: '推荐 · 本 Bot 常用',
+            pickerActiveHead: (n) => `在用项目 (${n})`,
+            pickerUnusedToggle: (n) => `其他未用仓库 (${n})`,
+            pickerRepoList: (n) => `仓库列表 (${n})`,
+            badgeRec: '推荐',
+            badgeFreq: '常用',
+            badgeUnused: '未用',
+            badgeEnter: '回车',
+            pickerEmpty: '输入项目名并按回车，创建第一个项目标签',
+            pickerCreate: (p) => `新建并添加「${p}」`,
+            ignoreProjTip: '忽略此项目（不再显示，可在「整理」恢复）',
+            unassigned: '未归类',
+            selectedCount: (n) => `已选 ${n}`,
+            clear: '清空',
+            removeTag: (p) => `移除 ${p}`,
+            settingsTitle: '设置与 AI 引擎',
+            aiEngineTipOn: (m) => `设置 · AI 引擎：${m}`,
+            aiEngineTipOff: '设置 · AI 标题引擎（未开启）',
+            closeEsc: '关闭 (Esc)',
+            langLabel: '界面语言',
+            langAuto: '自动',
+            langEn: 'English',
+            langZh: '简体中文',
+            engineLabel: 'AI 标题引擎',
+            engineMeta: '仅用于提炼标题 · 零工具隔离',
+            modeOff: '关闭',
+            modeCodex: '本机 Codex CLI',
+            modeAgy: '本机 Antigravity CLI',
+            modeClaude: '本机 Claude Code CLI',
+            modeCodebuddy: '本机 CodeBuddy CLI',
+            modeHttp: 'HTTP API / 本机 Ollama',
+            cliReady: '已就绪 ✓',
+            cliMissing: '未检测到',
+            httpFastBadge: '通用 · 1-2s',
+            presetLabel: '接口平台',
+            presetMeta: '兼容 OpenAI 协议',
+            presetSiliconflow: '硅基流动',
+            presetDashscope: '阿里云百炼',
+            presetDeepseek: 'DeepSeek',
+            presetOpenai: 'OpenAI',
+            presetOllama: '本机 Ollama',
+            presetCustom: '自定义接口',
+            apiKeySaved: (m) => `API Key（已存 ${m}）`,
+            apiKeyLocalOnly: '仅存本机 0600',
+            apiKeyKeepPlaceholder: '留空保持已保存的 Key',
+            apiKeyPlaceholder: '粘贴 API Key（sk-...）',
+            modelLabel: '模型名称',
+            fetchingModels: '拉取中…',
+            fetchModels: '↻ 拉取模型',
+            modelsLoaded: (n) => `已加载 ${n} 个`,
+            modelsFailed: '拉取失败',
+            modelPlaceholderCb: '默认 hy4flash-free（可留空）',
+            modelPlaceholderAny: '留空使用默认模型，或点选下方推荐',
+            turnsLabel: '读取上下文条数',
+            turnsMetaOne: '不读本地历史库',
+            turnsMetaMulti: (n) => `首/中/尾抽样 ${n} 条`,
+            turnsOne: '仅末轮',
+            turnsN: (n) => `${n} 条`,
+            turnsHintOne: '仅读取最后 1 轮问答，零本地库访问，适合轻量快速命名。',
+            turnsHintMulti: '只读抽样本机对话开头、中段与结尾实质消息，大幅提升长对话标题准确度。',
+            settingsFootOff: 'AI 起名已关闭',
+            settingsFootOn: '保存后立即生效',
+            cancel: '取消',
+            saving: '保存中…',
+            save: '保存',
+            editSub: '编辑',
+            editProjects: '归属项目',
+            pickerSearchPlaceholder: '搜索项目，或输入新名称回车创建…',
+            remarkLabel: '备注名称',
+            aiGenerating: '生成中…',
+            aiGenerate: 'AI 生成',
+            aiConfigure: '配置 AI',
+            aiGenTip: (m) => `用 ${m} 生成标题`,
+            aiCfgTip: '点击配置 AI 标题引擎',
+            remarkPlaceholder: '留空显示原标题，或点右上「AI 生成」',
+            restoreShow: '恢复显示',
+            hideChat: '隐藏此对话',
+            toastSettingsSavedOff: '已保存设置（AI 起名已关闭）',
+            toastSettingsSavedOn: (m) => `已保存设置 · ${m}`,
+            toastSaveFailed: (e) => `保存失败：${e}`,
+            toastGenFallback: '已按项目自动补全标题，可修改后保存',
+            toastGenOk: (m) => `已由 ${m} 生成标题，可修改后保存`,
+            toastGenFail: (e) => `生成失败：${e}`,
+            toastBatchAiFail: (e) => `AI 起名失败：${e}`,
+            toastBatchAiEmpty: '没有可生成标题的对话（均无足够内容）',
+            batchAiLabel: (skipped) => `AI 起名${skipped > 0 ? `，跳过 ${skipped} 条无内容空窗` : ''}`,
+            qlClose: '关闭速览 (Space / Esc)',
+            qlAsked: '最后提问',
+            qlSaid: '最后回复',
+            qlEmpty: '暂无最近问答摘要',
+            qlHint: '↑↓ 连续翻阅 · Space 收起',
+            qlEdit: '编辑',
+            qlOpen: '打开 ⏎',
+            pinnedMark: '已置顶',
+            closedBadge: '已关闭',
+            actPeek: '速览完整问答 (Space)',
+            actPin: '置顶 (s)',
+            actUnpin: '取消置顶 (s)',
+            actEdit: '编辑项目与备注 (e)',
+            restoreShort: '恢复',
+            restoreToMain: '恢复显示到主列表',
+            emptyNoChats: '还没有聊天记录',
+            emptyNoChatsDesc: '点击右上角刷新重新读取',
+            pinnedHead: '★ 置顶速达',
+            emptyNoMatch: '没有匹配的对话',
+            emptyNoMatchDesc: '尝试清空搜索或切换筛选条件',
+            emptyNoFilter: '暂无符合条件的对话',
+            oneOffToggle: (n) => `自动化 / 一次性短窗（${n}）`,
+            emptyNoProj: '暂无项目归档',
+            emptyNoProjDesc: '给任意对话贴上项目标签即可按项目聚合',
+            triageDone: '全部整理完毕',
+            triageDoneDesc: '所有活跃对话都已归类或清理干净',
+            triageHomeHead: '未备注的 Home 对话',
+            triageTurnsOne: '末轮',
+            triageTurnsN: (n) => `${n} 条上下文`,
+            triageAiBusy: '起名中…',
+            triageAiBtn: (n) => `AI 起名 (${n})`,
+            triageAiOffHint: '开启 AI 引擎即可一键批量起名',
+            triageSugHead: '有自动建议',
+            triageSugHint: '检测到项目关键词',
+            triageSugBtn: (n) => `全部采纳 (${n})`,
+            triageOneOffHead: '自动化 / 一次性短窗',
+            triageOneOffHint: '自动化 / 跨 Bot 短窗',
+            triageOneOffBtn: (n) => `隐藏短窗 (${n})`,
+            triageOtherHead: '其他未归类',
+            triageHiddenHead: '已隐藏的对话',
+            triageIgnoredHead: '已忽略的项目',
+            switchedBot: (b) => `已切换至 ${b}`,
+            openFail: (e) => `打开失败：${e}`,
+            opFail: (l, e) => `${l}失败：${e}`,
+            opDone: (l) => `已${l}`,
+            batchDone: (l, n) => `已${l}（${n} 条）`,
+            undoAction: '撤销',
+            undoBatch: '撤销批量操作',
+            ignoreToast: (p) => `已忽略「${p}」（可在「整理」恢复）`,
+            restoreProjToast: (p) => `已恢复项目「${p}」`,
+            hideToastLabel: '隐藏（可在「整理 → 已隐藏的对话」恢复）',
+            pinLabel: '置顶',
+            unpinLabel: '取消置顶',
+            hideLabel: '隐藏',
+            adoptProjLabel: (p) => `归入 ${p}`,
+            batchAdoptLabel: '采纳建议',
+            batchHideLabel: '隐藏短窗',
+            noRuntime: '未检测到 Orca 运行时环境'
+          },
+          en: {
+            appTitle: 'Chat History',
+            searchPlaceholder: 'Search chats, notes, bots, or projects…',
+            clearSearch: 'Clear search',
+            importantTip: 'Important only (pinned / Home / tagged / labeled)',
+            refreshTip: 'Refresh all bot histories',
+            tabBot: 'By Bot',
+            tabProject: 'By Project',
+            tabTriage: 'Triage',
+            footerKeys: 'Space Peek · ⏎ Open',
+            scaleTip: 'Cycle font size (Compact / Standard / Comfort)',
+            scaleCompact: 'Font: Compact',
+            scaleStandard: 'Font: Standard',
+            scaleComfort: 'Font: Comfort',
+            justNow: 'now',
+            monthsAgo: (n) => `${n}mo`,
+            undo: 'Undo',
+            current: 'Current',
+            recentCount: (n) => `Recent ${n}`,
+            backTip: (bot, title) => `Jump back to ${bot} · ${title} ([ or Backspace)`,
+            recentMenuTip: 'Recent visited chats',
+            wsLabel: (p) => `Workspace: ${p}`,
+            focus: 'Focus',
+            projectLabel: (p) => `Project: ${p}`,
+            alertReconcile: 'Ledger mismatch detected. Click Refresh to resync.',
+            alertRefreshFail: (e) => `Refresh failed: ${e}`,
+            relayNeedYou: (n) => `${n} need you`,
+            relayUnread: (n) => `${n} unread`,
+            relayNone: 'No bots waiting or unread right now',
+            loadingChats: 'Loading chat history…',
+            noData: 'No data',
+            footerSummary: (total, assigned, syncing) => `${total} chats · ${assigned} tagged${syncing ? ' · syncing' : ''}`,
+            pulsePerm: (b) => `${b} · Needs your input`,
+            pulseWork: (b, t) => `${b} · Working${t ? `: ${t}` : ''}`,
+            pulseUnread: (b) => `${b} · Finished with unread reply`,
+            pickerRecHead: 'Suggested · Frequent for this Bot',
+            pickerActiveHead: (n) => `Active projects (${n})`,
+            pickerUnusedToggle: (n) => `Other unused repos (${n})`,
+            pickerRepoList: (n) => `Repositories (${n})`,
+            badgeRec: 'Match',
+            badgeFreq: 'Frequent',
+            badgeUnused: 'Unused',
+            badgeEnter: 'Enter',
+            pickerEmpty: 'Type a project name and press Enter to create one',
+            pickerCreate: (p) => `Create & add "${p}"`,
+            ignoreProjTip: 'Ignore this project (restore anytime in Triage)',
+            unassigned: 'Unassigned',
+            selectedCount: (n) => `${n} selected`,
+            clear: 'Clear',
+            removeTag: (p) => `Remove ${p}`,
+            settingsTitle: 'Settings & AI Naming',
+            aiEngineTipOn: (m) => `Settings · AI: ${m}`,
+            aiEngineTipOff: 'Settings · AI Title Engine (Off)',
+            closeEsc: 'Close (Esc)',
+            langLabel: 'Language',
+            langAuto: 'Auto',
+            langEn: 'English',
+            langZh: '简体中文',
+            engineLabel: 'AI Title Engine',
+            engineMeta: 'Title synthesis only · Tool-less isolation',
+            modeOff: 'Off',
+            modeCodex: 'Local Codex CLI',
+            modeAgy: 'Local Antigravity CLI',
+            modeClaude: 'Local Claude Code CLI',
+            modeCodebuddy: 'Local CodeBuddy CLI',
+            modeHttp: 'HTTP API / Local Ollama',
+            cliReady: 'Ready ✓',
+            cliMissing: 'Not found',
+            httpFastBadge: 'Fast · 1-2s',
+            presetLabel: 'Provider Preset',
+            presetMeta: 'OpenAI-compatible',
+            presetSiliconflow: 'SiliconFlow',
+            presetDashscope: 'DashScope',
+            presetDeepseek: 'DeepSeek',
+            presetOpenai: 'OpenAI',
+            presetOllama: 'Local Ollama',
+            presetCustom: 'Custom API',
+            apiKeySaved: (m) => `API Key (saved ${m})`,
+            apiKeyLocalOnly: 'Local 0600 only',
+            apiKeyKeepPlaceholder: 'Leave blank to keep saved key',
+            apiKeyPlaceholder: 'Paste API Key (sk-...)',
+            modelLabel: 'Model',
+            fetchingModels: 'Fetching…',
+            fetchModels: '↻ Fetch models',
+            modelsLoaded: (n) => `${n} loaded`,
+            modelsFailed: 'Fetch failed',
+            modelPlaceholderCb: 'Default: hy4flash-free (optional)',
+            modelPlaceholderAny: 'Leave blank for default or pick below',
+            turnsLabel: 'Context Depth',
+            turnsMetaOne: 'Last turn only',
+            turnsMetaMulti: (n) => `${n} sampled turns`,
+            turnsOne: 'Last turn',
+            turnsN: (n) => `${n} turns`,
+            turnsHintOne: 'Uses only the latest exchange without reading local session DB.',
+            turnsHintMulti: 'Read-only samples head, middle, and tail turns for accurate titles.',
+            settingsFootOff: 'AI naming is off',
+            settingsFootOn: 'Applies immediately on save',
+            cancel: 'Cancel',
+            saving: 'Saving…',
+            save: 'Save',
+            editSub: 'Edit',
+            editProjects: 'Projects',
+            pickerSearchPlaceholder: 'Search projects or type a new name…',
+            remarkLabel: 'Custom Title',
+            aiGenerating: 'Naming…',
+            aiGenerate: 'AI Name',
+            aiConfigure: 'Setup AI',
+            aiGenTip: (m) => `Generate title via ${m}`,
+            aiCfgTip: 'Configure AI Title Engine',
+            remarkPlaceholder: 'Leave blank for original, or click AI Name',
+            restoreShow: 'Restore',
+            hideChat: 'Hide chat',
+            toastSettingsSavedOff: 'Settings saved (AI naming off)',
+            toastSettingsSavedOn: (m) => `Settings saved · ${m}`,
+            toastSaveFailed: (e) => `Save failed: ${e}`,
+            toastGenFallback: 'Title suggested from project tag — edit or save',
+            toastGenOk: (m) => `Named via ${m} — edit or save`,
+            toastGenFail: (e) => `Naming failed: ${e}`,
+            toastBatchAiFail: (e) => `Batch naming failed: ${e}`,
+            toastBatchAiEmpty: 'No chats had enough context to name',
+            batchAiLabel: (skipped) => `AI named${skipped > 0 ? ` (${skipped} empty skipped)` : ''}`,
+            qlClose: 'Close Quick Look (Space / Esc)',
+            qlAsked: 'Last Asked',
+            qlSaid: 'Last Replied',
+            qlEmpty: 'No recent message snippet available',
+            qlHint: '↑↓ Browse · Space Close',
+            qlEdit: 'Edit',
+            qlOpen: 'Open ⏎',
+            pinnedMark: 'Pinned',
+            closedBadge: 'Closed',
+            actPeek: 'Quick Look (Space)',
+            actPin: 'Pin (s)',
+            actUnpin: 'Unpin (s)',
+            actEdit: 'Edit projects & title (e)',
+            restoreShort: 'Restore',
+            restoreToMain: 'Restore to main list',
+            emptyNoChats: 'No chat history yet',
+            emptyNoChatsDesc: 'Click Refresh in the top bar to load chats',
+            pinnedHead: '★ Pinned',
+            emptyNoMatch: 'No matching chats',
+            emptyNoMatchDesc: 'Try clearing search or changing filters',
+            emptyNoFilter: 'No chats match current filters',
+            oneOffToggle: (n) => `Automated / One-off (${n})`,
+            emptyNoProj: 'No project groups yet',
+            emptyNoProjDesc: 'Tag any chat with a project to group here',
+            triageDone: 'All caught up',
+            triageDoneDesc: 'Every active chat is organized or archived',
+            triageHomeHead: 'Unlabeled Home Chats',
+            triageTurnsOne: 'Last turn',
+            triageTurnsN: (n) => `${n} turns`,
+            triageAiBusy: 'Naming…',
+            triageAiBtn: (n) => `AI Name (${n})`,
+            triageAiOffHint: 'Enable AI engine for 1-click batch naming',
+            triageSugHead: 'Suggested Matches',
+            triageSugHint: 'Matched project keywords',
+            triageSugBtn: (n) => `Adopt All (${n})`,
+            triageOneOffHead: 'Automated / One-off',
+            triageOneOffHint: 'Automated / cross-bot threads',
+            triageOneOffBtn: (n) => `Hide All (${n})`,
+            triageOtherHead: 'Other Unassigned',
+            triageHiddenHead: 'Hidden Chats',
+            triageIgnoredHead: 'Ignored Projects',
+            switchedBot: (b) => `Switched to ${b}`,
+            openFail: (e) => `Open failed: ${e}`,
+            opFail: (l, e) => `${l} failed: ${e}`,
+            opDone: (l) => `Done: ${l}`,
+            batchDone: (l, n) => `${l} (${n})`,
+            undoAction: 'Undo',
+            undoBatch: 'Undo batch',
+            ignoreToast: (p) => `Ignored "${p}" (restore in Triage)`,
+            restoreProjToast: (p) => `Restored "${p}"`,
+            hideToastLabel: 'Hidden (restore in Triage → Hidden Chats)',
+            pinLabel: 'Pinned',
+            unpinLabel: 'Unpinned',
+            hideLabel: 'Hidden',
+            adoptProjLabel: (p) => `Tagged ${p}`,
+            batchAdoptLabel: 'Adopted suggestions',
+            batchHideLabel: 'Hidden one-offs',
+            noRuntime: 'Orca runtime environment not detected'
+          }
+        }
+
+        function resolveLang(pref) {
+          const p = pref || state.aiSettings?.uiLanguage || 'auto'
+          if (p === 'zh' || p === 'en') return p
+          try {
+            const loc = navigator.language || Intl.DateTimeFormat().resolvedOptions().locale || ''
+            return /^zh\b/i.test(loc) ? 'zh' : 'en'
+          } catch {
+            return 'en'
+          }
+        }
+
+        function L() {
+          return I18N[resolveLang()]
+        }
+
         const AI_HTTP_PRESETS = [
-          { id: 'siliconflow', label: '硅基流动', apiBase: 'https://api.siliconflow.cn/v1', model: 'Qwen/Qwen2.5-7B-Instruct', needsKey: true },
-          { id: 'dashscope', label: '阿里云百炼', apiBase: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-turbo', needsKey: true },
-          { id: 'deepseek', label: 'DeepSeek', apiBase: 'https://api.deepseek.com/v1', model: 'deepseek-chat', needsKey: true },
-          { id: 'openai', label: 'OpenAI', apiBase: 'https://api.openai.com/v1', model: 'gpt-4o-mini', needsKey: true },
-          { id: 'ollama', label: '本机 Ollama', apiBase: 'http://127.0.0.1:11434/v1', model: 'qwen2.5:7b', needsKey: false },
-          { id: 'custom', label: '自定义接口', apiBase: '', model: '', needsKey: true }
+          { id: 'siliconflow', labelKey: 'presetSiliconflow', apiBase: 'https://api.siliconflow.cn/v1', model: 'Qwen/Qwen2.5-7B-Instruct', needsKey: true },
+          { id: 'dashscope', labelKey: 'presetDashscope', apiBase: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-turbo', needsKey: true },
+          { id: 'deepseek', labelKey: 'presetDeepseek', apiBase: 'https://api.deepseek.com/v1', model: 'deepseek-chat', needsKey: true },
+          { id: 'openai', labelKey: 'presetOpenai', apiBase: 'https://api.openai.com/v1', model: 'gpt-4o-mini', needsKey: true },
+          { id: 'ollama', labelKey: 'presetOllama', apiBase: 'http://127.0.0.1:11434/v1', model: 'qwen2.5:7b', needsKey: false },
+          { id: 'custom', labelKey: 'presetCustom', apiBase: '', model: '', needsKey: true }
         ]
-        const AI_MODE_LABELS = {
-          off: '已关闭',
-          cli_codex: 'Codex CLI',
-          cli_agy: 'Antigravity CLI',
-          cli_claude: 'Claude Code CLI',
-          cli_codebuddy: 'CodeBuddy CLI',
-          http: 'HTTP API'
+        function aiModeLabel(mode) {
+          const dict = L()
+          const map = {
+            off: dict.modeOff,
+            cli_codex: 'Codex CLI',
+            cli_agy: 'Antigravity CLI',
+            cli_claude: 'Claude Code CLI',
+            cli_codebuddy: 'CodeBuddy CLI',
+            http: 'HTTP API'
+          }
+          return map[mode] || mode
         }
 
         function detectHttpPresetId(apiBase) {
@@ -2694,6 +3076,7 @@
             apiKeysMasked: {},
             useMultiTurnContext: true,
             contextTurns: 8,
+            uiLanguage: 'auto',
             clis: {
               codex: { ready: false, path: null },
               agy: { ready: false, path: null },
@@ -2750,6 +3133,10 @@
         const $importantBtn = document.getElementById('importantBtn')
         const $refreshBtn = document.getElementById('refreshBtn')
         const $settingsBtn = document.getElementById('settingsBtn')
+        const $tabBotBtn = document.getElementById('tabBotBtn')
+        const $tabProjectBtn = document.getElementById('tabProjectBtn')
+        const $tabTriageLabel = document.getElementById('tabTriageLabel')
+        const $footerKeys = document.getElementById('footerKeys')
         const $segIndicator = document.getElementById('segIndicator')
         const $segBtns = Array.from(document.querySelectorAll('.seg-btn'))
         const $triageBadge = document.getElementById('triageBadge')
@@ -2828,13 +3215,13 @@
           if (!ts || !Number.isFinite(ts)) return ''
           const diff = Math.max(0, Date.now() - ts)
           const min = Math.floor(diff / 60000)
-          if (min < 1) return '刚刚'
+          if (min < 1) return L().justNow
           if (min < 60) return `${min}m`
           const hr = Math.floor(min / 60)
           if (hr < 24) return `${hr}h`
           const day = Math.floor(hr / 24)
           if (day < 30) return `${day}d`
-          return `${Math.floor(day / 30)}月`
+          return L().monthsAgo(Math.floor(day / 30))
         }
 
         function formatElapsed(startedAt) {
@@ -3025,7 +3412,7 @@
           $toastLayer.innerHTML = `
             <div class="toast-pill">
               <span>${esc(state.toast.text)}</span>
-              ${state.toast.undoFn ? '<button class="toast-undo" data-action="undo-toast">撤销</button>' : ''}
+              ${state.toast.undoFn ? `<button class="toast-undo" data-action="undo-toast">${esc(L().undo)}</button>` : ''}
               <div class="toast-bar"></div>
             </div>
           `
@@ -3169,7 +3556,25 @@
             .includes(lowered)
         }
 
+        function applyStaticTranslations() {
+          const dict = L()
+          const lang = resolveLang()
+          document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en'
+          document.title = dict.appTitle
+          $search.placeholder = dict.searchPlaceholder
+          $clearSearchBtn.title = dict.clearSearch
+          $importantBtn.title = dict.importantTip
+          $refreshBtn.title = dict.refreshTip
+          if ($tabBotBtn) $tabBotBtn.textContent = dict.tabBot
+          if ($tabProjectBtn) $tabProjectBtn.textContent = dict.tabProject
+          if ($tabTriageLabel) $tabTriageLabel.textContent = dict.tabTriage
+          if ($footerKeys) $footerKeys.textContent = dict.footerKeys
+          $scaleBtn.title = dict.scaleTip
+        }
+
         function renderHeaderControls() {
+          applyStaticTranslations()
+          const dict = L()
           const tabs = ['bot', 'project', 'triage']
           const idx = Math.max(0, tabs.indexOf(state.tab))
           $segIndicator.style.transform = `translateX(${idx * 100}%)`
@@ -3181,8 +3586,8 @@
           const aiOn = state.aiSettings && state.aiSettings.mode !== 'off'
           $settingsBtn.classList.toggle('has-dot', Boolean(aiOn))
           $settingsBtn.title = aiOn
-            ? `AI 标题引擎：${AI_MODE_LABELS[state.aiSettings.mode] || state.aiSettings.mode}`
-            : 'AI 标题引擎设置（未开启）'
+            ? dict.aiEngineTipOn(aiModeLabel(state.aiSettings.mode))
+            : dict.aiEngineTipOff
 
           const hasQuery = state.query.length > 0
           $clearSearchBtn.style.display = hasQuery ? 'inline-flex' : 'none'
@@ -3216,7 +3621,7 @@
                       const isCurr = item.key === state.lastOpenedKey
                       const metaParts = [item.bot]
                       if (item.project) metaParts.push(item.project)
-                      if (isCurr) metaParts.push('当前')
+                      if (isCurr) metaParts.push(dict.current)
                       return `<button class="recent-item ${isCurr ? 'current' : ''}" data-action="jump-footprint" data-jump-idx="${idx}">
                         ${src ? `<img class="back-avatar" src="${esc(src)}" alt="" onerror="this.remove()" />` : ''}
                         <span class="recent-item-main">
@@ -3229,13 +3634,13 @@
                 </div>`
               : ''
             $footprintStrip.innerHTML = `
-              <button class="back-btn" data-action="jump-back" title="回到上一条对话：${esc(primary.bot)} · ${esc(primary.title)} (快捷键 [ 或 Backspace)">
+              <button class="back-btn" data-action="jump-back" title="${esc(dict.backTip(primary.bot, primary.title))}">
                 <span class="back-arrow">←</span>
                 ${primarySrc ? `<img class="back-avatar" src="${esc(primarySrc)}" alt="" onerror="this.remove()" />` : ''}
                 <span class="back-btn-text">${esc(primaryLabel)}</span>
               </button>
-              <button class="recent-menu-btn ${state.recentMenuOpen ? 'open' : ''}" data-action="toggle-recent-menu" title="查看最近访问的对话列表">
-                <span>最近 ${jumps.length}</span>
+              <button class="recent-menu-btn ${state.recentMenuOpen ? 'open' : ''}" data-action="toggle-recent-menu" title="${esc(dict.recentMenuTip)}">
+                <span>${esc(dict.recentCount(jumps.length))}</span>
                 <span>${state.recentMenuOpen ? '▴' : '▾'}</span>
               </button>
               ${popoverHtml}
@@ -3255,15 +3660,15 @@
             chips.push(
               `<button class="ctx-chip ${isActive ? '' : 'inactive'}" data-action="toggle-ws" data-project="${esc(wsProj)}">
                 <span class="ctx-dot"></span>
-                <span class="ctx-chip-text">当前工作区：${esc(wsProj)}</span>
-                <span>${isActive ? '×' : '聚焦'}</span>
+                <span class="ctx-chip-text">${esc(dict.wsLabel(wsProj))}</span>
+                <span>${isActive ? '×' : esc(dict.focus)}</span>
               </button>`
             )
           }
           if (state.selectedProject && state.selectedProject !== wsProj && state.tab !== 'triage') {
             chips.push(
               `<button class="ctx-chip" data-action="clear-project">
-                <span class="ctx-chip-text">项目：${esc(state.selectedProject)}</span>
+                <span class="ctx-chip-text">${esc(dict.projectLabel(state.selectedProject))}</span>
                 <span>×</span>
               </button>`
             )
@@ -3278,54 +3683,57 @@
         }
 
         function renderAlerts() {
+          const dict = L()
           const items = []
           const snap = state.snapshot
           if (snap && !snap.ledger.reconciled) {
-            items.push('<div class="alert danger">归类统计与读取结果不一致，请点击右上角刷新核对。</div>')
+            items.push(`<div class="alert danger">${esc(dict.alertReconcile)}</div>`)
           }
           if (state.loadError) {
-            items.push(`<div class="alert danger">刷新失败：${esc(state.loadError)}</div>`)
+            items.push(`<div class="alert danger">${esc(dict.alertRefreshFail(state.loadError))}</div>`)
           }
           if (snap && snap.failures && snap.failures.length > 0) {
             for (const f of snap.failures) {
-              items.push(`<div class="alert warning">${esc(f.scope)}：${esc(f.message)}</div>`)
+              items.push(`<div class="alert warning">${esc(f.scope)}: ${esc(f.message)}</div>`)
             }
           }
           $alerts.innerHTML = items.join('')
         }
 
         function renderFooter() {
+          const dict = L()
           const queue = getAttentionQueue()
           if (queue.length > 0) {
             const hasPerm = queue.some((q) => q.state === 'permission')
             $relayPill.className = `relay-pill ${hasPerm ? 'permission' : ''}`
-            $relayPill.innerHTML = `<span>● ${queue.length} 个${hasPerm ? '等你' : '未读'}</span><span class="relay-kbd">n</span>`
+            $relayPill.innerHTML = `<span>● ${esc(hasPerm ? dict.relayNeedYou(queue.length) : dict.relayUnread(queue.length))}</span><span class="relay-kbd">n</span>`
             $relayPill.style.display = 'inline-flex'
           } else {
             $relayPill.style.display = 'none'
           }
 
           if (!state.snapshot) {
-            $footerStatus.textContent = state.loading ? '正在读取历史对话…' : '暂无数据'
+            $footerStatus.textContent = state.loading ? dict.loadingChats : dict.noData
             return
           }
           const active = getAllChats().filter((c) => !c.hidden)
           const assigned = active.filter((c) => c.projects.length > 0).length
-          $footerStatus.textContent = `共 ${active.length} 条 · 已标 ${assigned}${state.refreshing ? ' · 同步中' : ''}`
+          $footerStatus.textContent = dict.footerSummary(active.length, assigned, state.refreshing)
         }
 
         function avatarRingHtml(bot, small = false) {
           const src = state.snapshot?.botAvatars?.[bot]
           if (!src) return ''
+          const dict = L()
           const pulse = getBotPulse(bot)
           const pClass = pulse && pulse.state !== 'idle' ? `pulse-${pulse.state}` : ''
           const titleTip =
             pulse?.state === 'permission'
-              ? `${bot} · 等你确认`
+              ? dict.pulsePerm(bot)
               : pulse?.state === 'working'
-                ? `${bot} · 正在运行${pulse.taskTitle ? `：${pulse.taskTitle}` : ''}`
+                ? dict.pulseWork(bot, pulse.taskTitle)
                 : pulse?.state === 'unread'
-                  ? `${bot} · 有新完成内容`
+                  ? dict.pulseUnread(bot)
                   : ''
           return `<span class="avatar-ring ${small ? 'sm' : ''} ${pClass}" ${titleTip ? `title="${esc(titleTip)}"` : ''}><img class="avatar" src="${esc(src)}" alt="" loading="lazy" onerror="this.parentElement.style.display='none'" /></span>`
         }
@@ -3397,31 +3805,34 @@
             unusedCount = unusedRest.length
 
             if (recList.length > 0) {
+              const dict = L()
               const items = recList.map((p) => {
                 const item = {
                   type: 'project',
                   project: p,
-                  badge: sugSet.has(p) ? '推荐' : botFreqSet.has(p) ? '常用' : '',
+                  badge: sugSet.has(p) ? dict.badgeRec : botFreqSet.has(p) ? dict.badgeFreq : '',
                   idx: flatItems.length
                 }
                 flatItems.push(item)
                 return item
               })
-              sections.push({ label: '推荐 · 本 Bot 常用', items })
+              sections.push({ label: dict.pickerRecHead, items })
             }
             if (activeRest.length > 0) {
+              const dict = L()
               const items = activeRest.map((p) => {
                 const item = { type: 'project', project: p, badge: '', idx: flatItems.length }
                 flatItems.push(item)
                 return item
               })
-              sections.push({ label: recList.length > 0 ? `在用项目 (${activeRest.length})` : '', items })
+              sections.push({ label: recList.length > 0 ? dict.pickerActiveHead(activeRest.length) : '', items })
             }
             if (unusedRest.length > 0) {
+              const dict = L()
               const expanded = Boolean(draft.showUnused) || (recList.length === 0 && activeRest.length === 0)
               const items = expanded
                 ? unusedRest.map((p) => {
-                    const item = { type: 'project', project: p, badge: '未用', idx: flatItems.length }
+                    const item = { type: 'project', project: p, badge: dict.badgeUnused, idx: flatItems.length }
                     flatItems.push(item)
                     return item
                   })
@@ -3436,6 +3847,7 @@
               })
             }
           } else {
+            const dict = L()
             const prefix = []
             const contains = []
             for (const p of allKnown) {
@@ -3448,7 +3860,7 @@
               const item = {
                 type: 'project',
                 project: p,
-                badge: sugSet.has(p) ? '推荐' : !usedSet.has(p) && !selectedSet.has(p) ? '未用' : '',
+                badge: sugSet.has(p) ? dict.badgeRec : !usedSet.has(p) && !selectedSet.has(p) ? dict.badgeUnused : '',
                 idx: flatItems.length
               }
               flatItems.push(item)
@@ -3457,7 +3869,7 @@
             const exactExists = allKnown.some((p) => p.toLowerCase() === filterLower)
             const createVal = normalizeProject(filterRaw)
             if (createVal && !exactExists) {
-              const item = { type: 'create', project: createVal, badge: '回车', idx: flatItems.length }
+              const item = { type: 'create', project: createVal, badge: dict.badgeEnter, idx: flatItems.length }
               flatItems.push(item)
               items.push(item)
             }
@@ -3468,21 +3880,24 @@
         }
 
         function renderSelectedTrayInner(chat, draft) {
+          const dict = L()
           return (draft.projects || [])
             .map((p) => {
               const col = projectColor(p)
-              return `<span class="sel-chip" style="background:${col.bg};border-color:${col.bd};color:${col.fg}"><span class="sel-dot" style="background:${col.dot}"></span><span class="sel-name">${esc(p)}</span><button class="sel-rm" type="button" data-action="remove-draft-tag" data-key="${esc(chat.key)}" data-project="${esc(p)}" title="移除 ${esc(p)}">×</button></span>`
+              return `<span class="sel-chip" style="background:${col.bg};border-color:${col.bd};color:${col.fg}"><span class="sel-dot" style="background:${col.dot}"></span><span class="sel-name">${esc(p)}</span><button class="sel-rm" type="button" data-action="remove-draft-tag" data-key="${esc(chat.key)}" data-project="${esc(p)}" title="${esc(dict.removeTag(p))}">×</button></span>`
             })
             .join('')
         }
 
         function renderProjectMetaInner(chat, draft) {
+          const dict = L()
           const n = (draft.projects || []).length
-          if (n === 0) return '<span>未归类</span>'
-          return `<span>已选 ${n}</span><button type="button" class="drawer-link" data-action="clear-draft-tags" data-key="${esc(chat.key)}">清空</button>`
+          if (n === 0) return `<span>${esc(dict.unassigned)}</span>`
+          return `<span>${esc(dict.selectedCount(n))}</span><button type="button" class="drawer-link" data-action="clear-draft-tags" data-key="${esc(chat.key)}">${esc(dict.clear)}</button>`
         }
 
         function renderPickerListInner(chat, draft) {
+          const dict = L()
           const { filterRaw, sections, flatItems } = buildPickerState(chat, draft)
           const activeIdx =
             typeof draft.activeIdx === 'number' && draft.activeIdx >= 0 && draft.activeIdx < flatItems.length
@@ -3491,7 +3906,7 @@
           draft.activeIdx = activeIdx
 
           if (sections.length === 0) {
-            return '<div class="picker-empty">输入项目名并按回车，创建第一个项目标签</div>'
+            return `<div class="picker-empty">${esc(dict.pickerEmpty)}</div>`
           }
 
           const eyeOffSvg =
@@ -3501,9 +3916,9 @@
             .map((sec) => {
               let head = ''
               if (sec.isUnusedSection && sec.canToggle) {
-                head = `<button type="button" class="picker-unused-toggle" data-action="toggle-picker-unused" data-key="${esc(chat.key)}"><span>${sec.expanded ? '▾' : '▸'}</span><span>其他未用仓库 (${sec.unusedCount})</span></button>`
+                head = `<button type="button" class="picker-unused-toggle" data-action="toggle-picker-unused" data-key="${esc(chat.key)}"><span>${sec.expanded ? '▾' : '▸'}</span><span>${esc(dict.pickerUnusedToggle(sec.unusedCount))}</span></button>`
               } else if (sec.isUnusedSection && !sec.canToggle) {
-                head = `<div class="picker-group">仓库列表 (${sec.unusedCount})</div>`
+                head = `<div class="picker-group">${esc(dict.pickerRepoList(sec.unusedCount))}</div>`
               } else if (sec.label) {
                 head = `<div class="picker-group">${esc(sec.label)}</div>`
               }
@@ -3513,7 +3928,7 @@
                   if (item.type === 'create') {
                     return `<div role="option" class="picker-opt create ${isActive ? 'active' : ''}" data-action="create-draft-tag" data-key="${esc(chat.key)}" data-project="${esc(item.project)}" data-opt-idx="${item.idx}">
                       <span style="width:7px;text-align:center;font-weight:700">+</span>
-                      <span class="picker-opt-name">新建并添加「${esc(item.project)}」</span>
+                      <span class="picker-opt-name">${esc(dict.pickerCreate(item.project))}</span>
                       <span class="picker-opt-badge">⏎</span>
                     </div>`
                   }
@@ -3525,7 +3940,7 @@
                     ${item.badge ? `<span class="picker-opt-badge">${esc(item.badge)}</span>` : ''}
                     ${
                       !sel
-                        ? `<button type="button" class="picker-opt-ignore" data-action="ignore-project" data-key="${esc(chat.key)}" data-project="${esc(item.project)}" title="忽略此项目（不再显示，可在「整理」恢复）">${eyeOffSvg}</button>`
+                        ? `<button type="button" class="picker-opt-ignore" data-action="ignore-project" data-key="${esc(chat.key)}" data-project="${esc(item.project)}" title="${esc(dict.ignoreProjTip)}">${eyeOffSvg}</button>`
                         : ''
                     }
                     <span class="picker-opt-check">${
@@ -3587,16 +4002,29 @@
             apiBase: state.aiSettings.apiBase || AI_HTTP_PRESETS[0].apiBase,
             apiKeyInput: '',
             clearApiKey: false,
-            contextTurns: state.aiSettings.contextTurns || (state.aiSettings.useMultiTurnContext === false ? 1 : 8)
+            contextTurns: state.aiSettings.contextTurns || (state.aiSettings.useMultiTurnContext === false ? 1 : 8),
+            uiLanguage: state.aiSettings.uiLanguage || 'auto'
           }
+          const dict = I18N[resolveLang(d.uiLanguage)]
           const clis = state.aiSettings.clis || {}
+          const langChoices = [
+            { id: 'auto', label: dict.langAuto },
+            { id: 'en', label: dict.langEn },
+            { id: 'zh', label: dict.langZh }
+          ]
+          const turnChoices = [
+            { value: 1, label: dict.turnsOne },
+            { value: 4, label: dict.turnsN(4) },
+            { value: 8, label: dict.turnsN(8) },
+            { value: 16, label: dict.turnsN(16) }
+          ]
           const modeOptions = [
-            { id: 'off', label: '关闭', badge: '', ready: false },
-            { id: 'cli_codex', label: '本机 Codex CLI', badge: clis.codex?.ready ? '已就绪 ✓' : '未检测到', ready: Boolean(clis.codex?.ready) },
-            { id: 'cli_agy', label: '本机 Antigravity CLI', badge: clis.agy?.ready ? '已就绪 ✓' : '未检测到', ready: Boolean(clis.agy?.ready) },
-            { id: 'cli_claude', label: '本机 Claude Code CLI', badge: clis.claude?.ready ? '已就绪 ✓' : '未检测到', ready: Boolean(clis.claude?.ready) },
-            { id: 'cli_codebuddy', label: '本机 CodeBuddy CLI', badge: clis.codebuddy?.ready ? '已就绪 ✓' : '未检测到', ready: Boolean(clis.codebuddy?.ready) },
-            { id: 'http', label: 'HTTP API / 本机 Ollama', badge: '通用 · 1-2s', ready: true }
+            { id: 'off', label: dict.modeOff, badge: '', ready: false },
+            { id: 'cli_codex', label: dict.modeCodex, badge: clis.codex?.ready ? dict.cliReady : dict.cliMissing, ready: Boolean(clis.codex?.ready) },
+            { id: 'cli_agy', label: dict.modeAgy, badge: clis.agy?.ready ? dict.cliReady : dict.cliMissing, ready: Boolean(clis.agy?.ready) },
+            { id: 'cli_claude', label: dict.modeClaude, badge: clis.claude?.ready ? dict.cliReady : dict.cliMissing, ready: Boolean(clis.claude?.ready) },
+            { id: 'cli_codebuddy', label: dict.modeCodebuddy, badge: clis.codebuddy?.ready ? dict.cliReady : dict.cliMissing, ready: Boolean(clis.codebuddy?.ready) },
+            { id: 'http', label: dict.modeHttp, badge: dict.httpFastBadge, ready: true }
           ]
           const presetId = detectHttpPresetId(d.apiBase)
           const activePreset = AI_HTTP_PRESETS.find((p) => p.id === presetId) || AI_HTTP_PRESETS[5]
@@ -3607,13 +4035,13 @@
 
           return `
             <div class="modal-backdrop" data-backdrop-settings="1">
-              <div class="edit-modal" data-settings-modal="1" role="dialog" aria-modal="true" aria-label="AI 标题引擎设置">
+              <div class="edit-modal" data-settings-modal="1" role="dialog" aria-modal="true" aria-label="${esc(dict.settingsTitle)}">
                 <div class="modal-head">
                   <div class="modal-head-main">
-                    <span class="modal-title">AI 标题引擎设置</span>
-                    <span class="modal-subtitle">${esc(AI_MODE_LABELS[d.mode] || d.mode)}</span>
+                    <span class="modal-title">${esc(dict.settingsTitle)}</span>
+                    <span class="modal-subtitle">${esc(aiModeLabel(d.mode))}</span>
                   </div>
-                  <button type="button" class="drawer-close" data-action="close-settings" title="关闭 (Esc)">
+                  <button type="button" class="drawer-close" data-action="close-settings" title="${esc(dict.closeEsc)}">
                     <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4l8 8M12 4l-8 8" stroke-linecap="round"/></svg>
                   </button>
                 </div>
@@ -3621,10 +4049,23 @@
                 <div class="settings-body">
                   <div class="drawer-field">
                     <div class="drawer-label-row">
-                      <span class="drawer-label">运行引擎</span>
-                      <span class="drawer-meta">仅用于提炼标题 · 零工具隔离</span>
+                      <span class="drawer-label">${esc(dict.langLabel)}</span>
                     </div>
-                    <div class="mode-list" role="radiogroup" aria-label="AI 引擎模式">
+                    <div class="turns-seg" style="grid-template-columns:repeat(3,minmax(0,1fr))" role="radiogroup" aria-label="${esc(dict.langLabel)}">
+                      ${langChoices
+                        .map(
+                          (opt) => `<button type="button" role="radio" aria-checked="${d.uiLanguage === opt.id}" class="turns-btn ${d.uiLanguage === opt.id ? 'selected' : ''}" data-action="set-ui-lang" data-lang="${esc(opt.id)}">${esc(opt.label)}</button>`
+                        )
+                        .join('')}
+                    </div>
+                  </div>
+
+                  <div class="drawer-field">
+                    <div class="drawer-label-row">
+                      <span class="drawer-label">${esc(dict.engineLabel)}</span>
+                      <span class="drawer-meta">${esc(dict.engineMeta)}</span>
+                    </div>
+                    <div class="mode-list" role="radiogroup" aria-label="${esc(dict.engineLabel)}">
                       ${modeOptions
                         .map(
                           (opt) => `<button type="button" role="radio" aria-checked="${d.mode === opt.id}" class="mode-opt ${d.mode === opt.id ? 'selected' : ''}" data-action="set-ai-mode" data-mode="${esc(opt.id)}">
@@ -3640,12 +4081,12 @@
                     d.mode === 'http'
                       ? `<div class="drawer-field">
                           <div class="drawer-label-row">
-                            <span class="drawer-label">接口平台</span>
-                            <span class="drawer-meta">兼容 OpenAI 协议</span>
+                            <span class="drawer-label">${esc(dict.presetLabel)}</span>
+                            <span class="drawer-meta">${esc(dict.presetMeta)}</span>
                           </div>
                           <div class="preset-grid">
                             ${AI_HTTP_PRESETS.map(
-                              (p) => `<button type="button" class="preset-btn ${presetId === p.id ? 'selected' : ''}" data-action="set-http-preset" data-preset="${esc(p.id)}">${esc(p.label)}</button>`
+                              (p) => `<button type="button" class="preset-btn ${presetId === p.id ? 'selected' : ''}" data-action="set-http-preset" data-preset="${esc(p.id)}">${esc(dict[p.labelKey])}</button>`
                             ).join('')}
                           </div>
                         </div>
@@ -3661,10 +4102,10 @@
                           activePreset.needsKey
                             ? `<div class="drawer-field">
                                 <div class="drawer-label-row">
-                                  <span class="drawer-label">${savedMasked ? `API Key（已存 ${esc(savedMasked)}）` : 'API Key'}</span>
-                                  ${savedMasked ? '<button type="button" class="drawer-link" data-action="clear-ai-key">清除</button>' : '<span class="drawer-meta">仅存本机 0600</span>'}
+                                  <span class="drawer-label">${savedMasked ? esc(dict.apiKeySaved(savedMasked)) : 'API Key'}</span>
+                                  ${savedMasked ? `<button type="button" class="drawer-link" data-action="clear-ai-key">${esc(dict.clear)}</button>` : `<span class="drawer-meta">${esc(dict.apiKeyLocalOnly)}</span>`}
                                 </div>
-                                <input class="field" type="password" data-settings-field="apiKeyInput" placeholder="${savedMasked ? '留空保持已保存的 Key' : '粘贴 API Key（sk-...）'}" value="${esc(d.apiKeyInput || '')}" autocomplete="off" />
+                                <input class="field" type="password" data-settings-field="apiKeyInput" placeholder="${esc(savedMasked ? dict.apiKeyKeepPlaceholder : dict.apiKeyPlaceholder)}" value="${esc(d.apiKeyInput || '')}" autocomplete="off" />
                               </div>`
                             : ''
                         }`
@@ -3675,13 +4116,13 @@
                     d.mode !== 'off'
                       ? `<div class="drawer-field">
                           <div class="drawer-label-row">
-                            <span class="drawer-label">模型名称</span>
+                            <span class="drawer-label">${esc(dict.modelLabel)}</span>
                             <div style="display:inline-flex;align-items:center;gap:6px">
                               ${state.settingsModelsTip ? `<span class="drawer-meta">${esc(state.settingsModelsTip)}</span>` : ''}
-                              <button type="button" class="drawer-link" style="color:var(--accent)" data-action="fetch-ai-models" ${state.settingsModelsBusy ? 'disabled' : ''}>${state.settingsModelsBusy ? '拉取中…' : '↻ 拉取模型'}</button>
+                              <button type="button" class="drawer-link" style="color:var(--accent)" data-action="fetch-ai-models" ${state.settingsModelsBusy ? 'disabled' : ''}>${esc(state.settingsModelsBusy ? dict.fetchingModels : dict.fetchModels)}</button>
                             </div>
                           </div>
-                          <input class="field" data-settings-field="model" placeholder="${d.mode === 'cli_codebuddy' ? '默认 hy4flash-free（可留空）' : '留空使用默认模型，或点选下方推荐'}" value="${esc(d.model || '')}" autocomplete="off" />
+                          <input class="field" data-settings-field="model" placeholder="${esc(d.mode === 'cli_codebuddy' ? dict.modelPlaceholderCb : dict.modelPlaceholderAny)}" value="${esc(d.model || '')}" autocomplete="off" />
                           ${
                             modelSuggestions.length > 0
                               ? `<div class="model-suggestions">${modelSuggestions
@@ -3697,27 +4138,25 @@
 
                   <div class="drawer-field">
                     <div class="drawer-label-row">
-                      <span class="drawer-label">读取上下文条数</span>
-                      <span class="drawer-meta">${d.contextTurns <= 1 ? '不读本地历史库' : `首/中/尾抽样 ${d.contextTurns} 条`}</span>
+                      <span class="drawer-label">${esc(dict.turnsLabel)}</span>
+                      <span class="drawer-meta">${esc(d.contextTurns <= 1 ? dict.turnsMetaOne : dict.turnsMetaMulti(d.contextTurns))}</span>
                     </div>
-                    <div class="turns-seg" role="radiogroup" aria-label="读取上下文条数">
-                      ${CONTEXT_TURN_CHOICES.map(
-                        (opt) => `<button type="button" role="radio" aria-checked="${d.contextTurns === opt.value}" class="turns-btn ${d.contextTurns === opt.value ? 'selected' : ''}" data-action="set-context-turns" data-turns="${opt.value}">${esc(opt.label)}</button>`
-                      ).join('')}
+                    <div class="turns-seg" role="radiogroup" aria-label="${esc(dict.turnsLabel)}">
+                      ${turnChoices
+                        .map(
+                          (opt) => `<button type="button" role="radio" aria-checked="${d.contextTurns === opt.value}" class="turns-btn ${d.contextTurns === opt.value ? 'selected' : ''}" data-action="set-context-turns" data-turns="${opt.value}">${esc(opt.label)}</button>`
+                        )
+                        .join('')}
                     </div>
-                    <div class="turns-hint">${
-                      d.contextTurns <= 1
-                        ? '仅读取最后 1 轮问答，零本地库访问，适合轻量快速命名。'
-                        : '只读抽样本机对话开头、中段与结尾实质消息，大幅提升长对话标题准确度。'
-                    }</div>
+                    <div class="turns-hint">${esc(d.contextTurns <= 1 ? dict.turnsHintOne : dict.turnsHintMulti)}</div>
                   </div>
                 </div>
 
                 <div class="modal-foot">
-                  <span class="drawer-meta">${d.mode === 'off' ? 'AI 起名已关闭' : '保存后立即生效'}</span>
+                  <span class="drawer-meta">${esc(d.mode === 'off' ? dict.settingsFootOff : dict.settingsFootOn)}</span>
                   <div style="display:flex;gap:5px">
-                    <button type="button" class="btn ghost xs" data-action="close-settings">取消</button>
-                    <button type="button" class="btn primary xs" data-action="save-settings" ${state.settingsSaving ? 'disabled' : ''}>${state.settingsSaving ? '保存中…' : '保存'}</button>
+                    <button type="button" class="btn ghost xs" data-action="close-settings">${esc(dict.cancel)}</button>
+                    <button type="button" class="btn primary xs" data-action="save-settings" ${state.settingsSaving ? 'disabled' : ''}>${esc(state.settingsSaving ? dict.saving : dict.save)}</button>
                   </div>
                 </div>
               </div>
@@ -3749,6 +4188,7 @@
             return
           }
           renderedModalKey = key
+          const dict = L()
           const draft = state.drafts[chat.key] || {
             projects: [...chat.projects],
             filter: '',
@@ -3759,20 +4199,20 @@
           const aiBusy = state.aiGeneratingKey === chat.key
           const aiEnabled = state.aiSettings.mode !== 'off'
           const aiBtnInner = aiBusy
-            ? '<span class="ai-spin"></span><span>生成中…</span>'
+            ? `<span class="ai-spin"></span><span>${esc(dict.aiGenerating)}</span>`
             : aiEnabled
-              ? `${ICON_SPARKLE}<span>AI 生成</span>`
-              : `${ICON_GEAR}<span>配置 AI</span>`
+              ? `${ICON_SPARKLE}<span>${esc(dict.aiGenerate)}</span>`
+              : `${ICON_GEAR}<span>${esc(dict.aiConfigure)}</span>`
           $modalLayer.innerHTML = `
             <div class="modal-backdrop" data-backdrop-key="${esc(chat.key)}">
-              <div class="edit-modal" data-modal-key="${esc(chat.key)}" role="dialog" aria-modal="true" aria-label="编辑对话">
+              <div class="edit-modal" data-modal-key="${esc(chat.key)}" role="dialog" aria-modal="true" aria-label="${esc(dict.editSub)}">
                 <div class="modal-head">
                   <div class="modal-head-main">
                     ${avatarSrc ? `<img class="modal-avatar" src="${esc(avatarSrc)}" alt="" onerror="this.remove()" />` : ''}
                     <span class="modal-title" title="${esc(chat.displayTitle)}">${esc(chat.displayTitle)}</span>
-                    <span class="modal-subtitle">编辑</span>
+                    <span class="modal-subtitle">${esc(dict.editSub)}</span>
                   </div>
-                  <button type="button" class="drawer-close" data-action="cancel-edit" data-key="${esc(chat.key)}" title="关闭 (Esc)">
+                  <button type="button" class="drawer-close" data-action="cancel-edit" data-key="${esc(chat.key)}" title="${esc(dict.closeEsc)}">
                     <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4l8 8M12 4l-8 8" stroke-linecap="round"/></svg>
                   </button>
                 </div>
@@ -3780,7 +4220,7 @@
                 <div class="modal-body">
                   <div class="drawer-field projects-field">
                     <div class="drawer-label-row">
-                      <span class="drawer-label">归属项目</span>
+                      <span class="drawer-label">${esc(dict.editProjects)}</span>
                       <span class="drawer-meta" data-role="project-meta">${renderProjectMetaInner(chat, draft)}</span>
                     </div>
                     <div class="selected-tray" data-role="selected-tray">${renderSelectedTrayInner(chat, draft)}</div>
@@ -3790,8 +4230,8 @@
                           <circle cx="7" cy="7" r="4.6" />
                           <path d="M10.8 10.8L14 14" stroke-linecap="round" />
                         </svg>
-                        <input class="picker-input" data-field="filter" data-key="${esc(chat.key)}" placeholder="搜索项目，或输入新名称回车创建…" value="${esc(draft.filter || '')}" autocomplete="off" />
-                        <button type="button" class="picker-clear" data-role="picker-clear" data-action="clear-picker-filter" data-key="${esc(chat.key)}" title="清空搜索" style="display:${(draft.filter || '').length > 0 ? 'inline-flex' : 'none'}">
+                        <input class="picker-input" data-field="filter" data-key="${esc(chat.key)}" placeholder="${esc(dict.pickerSearchPlaceholder)}" value="${esc(draft.filter || '')}" autocomplete="off" />
+                        <button type="button" class="picker-clear" data-role="picker-clear" data-action="clear-picker-filter" data-key="${esc(chat.key)}" title="${esc(dict.clearSearch)}" style="display:${(draft.filter || '').length > 0 ? 'inline-flex' : 'none'}">
                           <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4l8 8M12 4l-8 8" stroke-linecap="round"/></svg>
                         </button>
                       </div>
@@ -3801,19 +4241,19 @@
 
                   <div class="drawer-field">
                     <div class="drawer-label-row">
-                      <span class="drawer-label">备注名称</span>
-                      <button type="button" class="ai-gen-btn" data-role="ai-gen-btn" data-action="ai-generate-label" data-key="${esc(chat.key)}" title="${aiEnabled ? `用 ${AI_MODE_LABELS[state.aiSettings.mode] || state.aiSettings.mode} 生成标题` : '点击配置 AI 标题引擎'}" ${aiBusy ? 'disabled' : ''}>${aiBtnInner}</button>
+                      <span class="drawer-label">${esc(dict.remarkLabel)}</span>
+                      <button type="button" class="ai-gen-btn" data-role="ai-gen-btn" data-action="ai-generate-label" data-key="${esc(chat.key)}" title="${esc(aiEnabled ? dict.aiGenTip(aiModeLabel(state.aiSettings.mode)) : dict.aiCfgTip)}" ${aiBusy ? 'disabled' : ''}>${aiBtnInner}</button>
                     </div>
-                    <input class="field" data-field="label" data-key="${esc(chat.key)}" placeholder="留空显示原标题，或点右上「AI 生成」" value="${esc(draft.label || '')}" maxlength="80" />
+                    <input class="field" data-field="label" data-key="${esc(chat.key)}" placeholder="${esc(dict.remarkPlaceholder)}" value="${esc(draft.label || '')}" maxlength="80" />
                     <div class="drawer-error" data-role="ai-gen-error">${esc(state.aiGenError || '')}</div>
                   </div>
                 </div>
 
                 <div class="modal-foot">
-                  <button type="button" class="btn ghost xs" data-action="toggle-hide" data-key="${esc(chat.key)}">${chat.hidden ? '恢复显示' : '隐藏此对话'}</button>
+                  <button type="button" class="btn ghost xs" data-action="toggle-hide" data-key="${esc(chat.key)}">${esc(chat.hidden ? dict.restoreShow : dict.hideChat)}</button>
                   <div style="display:flex;gap:5px">
-                    <button type="button" class="btn ghost xs" data-action="cancel-edit" data-key="${esc(chat.key)}">取消</button>
-                    <button type="button" class="btn primary xs" data-action="save-edit" data-key="${esc(chat.key)}">保存</button>
+                    <button type="button" class="btn ghost xs" data-action="cancel-edit" data-key="${esc(chat.key)}">${esc(dict.cancel)}</button>
+                    <button type="button" class="btn primary xs" data-action="save-edit" data-key="${esc(chat.key)}">${esc(dict.save)}</button>
                   </div>
                 </div>
               </div>
@@ -3831,9 +4271,8 @@
             const res = await window.orca.plugin.request('history.getAiSettings', undefined, { timeoutMs: 8000 })
             if (res) {
               state.aiSettings = res
-              renderHeaderControls()
+              renderAll()
               if (state.settingsOpen) renderEditModal(true)
-              if (state.tab === 'triage') renderList()
             }
           } catch {}
         }
@@ -3849,7 +4288,8 @@
             apiBase: state.aiSettings.apiBase || AI_HTTP_PRESETS[0].apiBase,
             apiKeyInput: '',
             clearApiKey: false,
-            contextTurns: state.aiSettings.contextTurns || (state.aiSettings.useMultiTurnContext === false ? 1 : 8)
+            contextTurns: state.aiSettings.contextTurns || (state.aiSettings.useMultiTurnContext === false ? 1 : 8),
+            uiLanguage: state.aiSettings.uiLanguage || 'auto'
           }
           renderEditModal(true)
           await refreshAiSettings()
@@ -3859,6 +4299,7 @@
             state.settingsDraft.apiBase = state.aiSettings.apiBase || AI_HTTP_PRESETS[0].apiBase
             state.settingsDraft.contextTurns =
               state.aiSettings.contextTurns || (state.aiSettings.useMultiTurnContext === false ? 1 : 8)
+            state.settingsDraft.uiLanguage = state.aiSettings.uiLanguage || 'auto'
             renderEditModal(true)
             if (state.settingsDraft.mode !== 'off') void fetchSettingsModels()
           }
@@ -3873,12 +4314,12 @@
             state.editingKey = returnKey
           }
           renderEditModal(true)
-          renderHeaderControls()
-          if (state.tab === 'triage') renderList()
+          renderAll()
         }
 
         async function fetchSettingsModels() {
           if (!state.settingsDraft || state.settingsDraft.mode === 'off' || state.settingsModelsBusy) return
+          const dict = I18N[resolveLang(state.settingsDraft.uiLanguage)]
           state.settingsModelsBusy = true
           state.settingsModelsTip = ''
           renderEditModal(true)
@@ -3894,12 +4335,12 @@
             )
             if (res.ok) {
               state.settingsModels = res.models || []
-              state.settingsModelsTip = `已加载 ${state.settingsModels.length} 个`
+              state.settingsModelsTip = dict.modelsLoaded(state.settingsModels.length)
             } else {
-              state.settingsModelsTip = res.error || '拉取失败'
+              state.settingsModelsTip = res.error || dict.modelsFailed
             }
           } catch (err) {
-            state.settingsModelsTip = err?.message || '拉取失败'
+            state.settingsModelsTip = err?.message || dict.modelsFailed
           } finally {
             state.settingsModelsBusy = false
             if (state.settingsOpen) renderEditModal(true)
@@ -3916,24 +4357,26 @@
               mode: d.mode,
               model: (d.model || '').trim(),
               apiBase: (d.apiBase || '').trim(),
-              contextTurns: Number(d.contextTurns) || 8
+              contextTurns: Number(d.contextTurns) || 8,
+              uiLanguage: d.uiLanguage || 'auto'
             }
             if (d.clearApiKey) patch.clearApiKey = true
             else if (d.apiKeyInput && d.apiKeyInput.trim()) patch.apiKey = d.apiKeyInput.trim()
             const res = await window.orca.plugin.request('history.updateAiSettings', patch, { timeoutMs: 8000 })
             if (!res.ok) {
-              showToast(`保存失败：${res.error}`)
+              showToast(L().toastSaveFailed(res.error))
               return
             }
             state.aiSettings = res.settings
+            const dict = L()
             showToast(
               res.settings.mode === 'off'
-                ? '已关闭 AI 标题引擎'
-                : `已保存 AI 引擎：${AI_MODE_LABELS[res.settings.mode] || res.settings.mode}`
+                ? dict.toastSettingsSavedOff
+                : dict.toastSettingsSavedOn(aiModeLabel(res.settings.mode))
             )
             closeSettingsModal()
           } catch (err) {
-            showToast(`保存失败：${err?.message || String(err)}`)
+            showToast(L().toastSaveFailed(err?.message || String(err)))
           } finally {
             state.settingsSaving = false
             if (state.settingsOpen) renderEditModal(true)
@@ -3943,14 +4386,15 @@
         function syncModalAiUi(key) {
           const modal = $modalLayer.querySelector(`.edit-modal[data-modal-key="${CSS.escape(key)}"]`)
           if (!modal) return
+          const dict = L()
           const btn = modal.querySelector('[data-role="ai-gen-btn"]')
           const errEl = modal.querySelector('[data-role="ai-gen-error"]')
           const aiBusy = state.aiGeneratingKey === key
           if (btn) {
             btn.disabled = aiBusy
             btn.innerHTML = aiBusy
-              ? '<span class="ai-spin"></span><span>生成中…</span>'
-              : '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 1.6l1.3 3.7L13 6.6l-3.7 1.3L8 11.6 6.7 7.9 3 6.6l3.7-1.3L8 1.6z" stroke-linejoin="round"/><path d="M12.6 10.6l.6 1.7 1.7.6-1.7.6-.6 1.7-.6-1.7-1.7-.6 1.7-.6.6-1.7z" stroke-linejoin="round"/></svg><span>AI 生成</span>'
+              ? `<span class="ai-spin"></span><span>${esc(dict.aiGenerating)}</span>`
+              : `${ICON_SPARKLE}<span>${esc(dict.aiGenerate)}</span>`
           }
           if (errEl) errEl.textContent = state.aiGenError || ''
         }
@@ -3961,6 +4405,7 @@
             void openSettingsModal(chat.key)
             return
           }
+          const dict = L()
           const draft = state.drafts[chat.key] || {
             projects: [...chat.projects],
             filter: '',
@@ -3982,13 +4427,14 @@
                 projects: draft.projects,
                 lastAsked: chat.lastAsked,
                 lastSaid: chat.lastSaid,
-                home: chat.home
+                home: chat.home,
+                lang: resolveLang()
               },
               { timeoutMs: 65000 }
             )
             if (token !== state.aiGenToken || state.editingKey !== chat.key) return
             if (!res.ok) {
-              state.aiGenError = res.error || '生成失败'
+              state.aiGenError = res.error || dict.toastGenFail('')
               return
             }
             draft.label = res.label
@@ -3998,14 +4444,10 @@
               labelInput.focus()
               labelInput.select()
             }
-            showToast(
-              res.source === 'fallback'
-                ? '已按项目自动补全标题，可修改后保存'
-                : `已由 ${res.model} 生成标题，可修改后保存`
-            )
+            showToast(res.source === 'fallback' ? dict.toastGenFallback : dict.toastGenOk(res.model))
           } catch (err) {
             if (token !== state.aiGenToken || state.editingKey !== chat.key) return
-            state.aiGenError = `生成失败：${err?.message || String(err)}`
+            state.aiGenError = dict.toastGenFail(err?.message || String(err))
           } finally {
             if (token === state.aiGenToken) {
               state.aiGeneratingKey = null
@@ -4022,6 +4464,7 @@
 
         async function batchGenerateHomeLabels(targets) {
           if (!targets.length || state.aiBatchBusy || state.batchBusy) return
+          const dict = L()
           const capped = targets.slice(0, 16)
           state.aiBatchBusy = true
           state.loadError = null
@@ -4030,6 +4473,7 @@
             const res = await window.orca.plugin.request(
               'history.batchGenerateLabels',
               {
+                lang: resolveLang(),
                 chats: capped.map((c) => ({
                   bot: c.bot,
                   chatId: c.id,
@@ -4043,11 +4487,11 @@
               { timeoutMs: 60000 }
             )
             if (!res.ok) {
-              showToast(`AI 起名失败：${res.error}`)
+              showToast(dict.toastBatchAiFail(res.error))
               return
             }
             if (!res.items.length) {
-              showToast('没有可生成标题的对话（均无足够内容）')
+              showToast(dict.toastBatchAiEmpty)
               return
             }
             const updates = res.items.map((item) => ({
@@ -4060,11 +4504,10 @@
               chatId: item.chatId,
               label: null
             }))
-            const skipNote = res.skipped > 0 ? `，跳过 ${res.skipped} 条无内容空窗` : ''
             state.aiBatchBusy = false
-            await runBatch(updates, `AI 起名${skipNote}`, undoUpdates)
+            await runBatch(updates, dict.batchAiLabel(res.skipped), undoUpdates)
           } catch (err) {
-            showToast(`AI 起名失败：${err?.message || String(err)}`)
+            showToast(dict.toastBatchAiFail(err?.message || String(err)))
           } finally {
             if (state.aiBatchBusy) {
               state.aiBatchBusy = false
@@ -4122,6 +4565,7 @@
           const hasSub = Boolean(preview || showBot || (showTags && chat.projects.length > 0) || pendingSugs.length > 0)
 
           let quickLookHtml = ''
+          const dict = L()
           if (isPeeking) {
             const fullTitle = cleanMarkdown(chat.label) || cleanMarkdown(chat.title) || chat.displayTitle
             const asked = cleanMarkdown(chat.lastAsked)
@@ -4131,20 +4575,20 @@
               <div class="quicklook" data-ql-row="${esc(rowId)}">
                 <div class="ql-head">
                   <div class="ql-title">${esc(fullTitle)}</div>
-                  <button class="act-btn" data-action="close-ql" title="关闭速览 (Space / Esc)">
+                  <button class="act-btn" data-action="close-ql" title="${esc(dict.qlClose)}">
                     <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4l8 8M12 4l-8 8" stroke-linecap="round"/></svg>
                   </button>
                 </div>
                 ${pulse?.taskTitle ? `<div class="ql-task"><span>▸</span><span>${esc(pulse.taskTitle)}</span></div>` : ''}
                 ${chat.projects.length > 0 ? `<div class="chip-pool">${chat.projects.map(tagPillHtml).join('')}</div>` : ''}
-                ${asked ? `<div class="ql-block"><span class="ql-label">最后提问</span><div class="ql-text">${esc(asked)}</div></div>` : ''}
-                ${said ? `<div class="ql-block"><span class="ql-label">最后回复</span><div class="ql-text">${esc(said)}</div></div>` : ''}
-                ${!asked && !said ? `<div class="ql-block"><div class="ql-text" style="color:var(--fg-secondary)">暂无最近问答摘要</div></div>` : ''}
+                ${asked ? `<div class="ql-block"><span class="ql-label">${esc(dict.qlAsked)}</span><div class="ql-text">${esc(asked)}</div></div>` : ''}
+                ${said ? `<div class="ql-block"><span class="ql-label">${esc(dict.qlSaid)}</span><div class="ql-text">${esc(said)}</div></div>` : ''}
+                ${!asked && !said ? `<div class="ql-block"><div class="ql-text" style="color:var(--fg-secondary)">${esc(dict.qlEmpty)}</div></div>` : ''}
                 <div class="ql-foot">
-                  <span class="ql-hint">↑↓ 连续翻阅 · Space 收起</span>
+                  <span class="ql-hint">${esc(dict.qlHint)}</span>
                   <div style="display:flex;gap:5px">
-                    <button class="btn xs" data-action="toggle-edit" data-row-id="${esc(rowId)}" data-key="${esc(chat.key)}">编辑</button>
-                    <button class="btn primary xs" data-action="open-chat" data-key="${esc(chat.key)}">打开 ⏎</button>
+                    <button class="btn xs" data-action="toggle-edit" data-row-id="${esc(rowId)}" data-key="${esc(chat.key)}">${esc(dict.qlEdit)}</button>
+                    <button class="btn primary xs" data-action="open-chat" data-key="${esc(chat.key)}">${esc(dict.qlOpen)}</button>
                   </div>
                 </div>
               </div>
@@ -4155,10 +4599,10 @@
             <div class="chat-wrap">
               <div class="${classes.join(' ')}" data-row-idx="${idx}" data-row-id="${esc(rowId)}" data-chat-key="${esc(chat.key)}">
                 <div class="row-top">
-                  ${chat.pinned ? `<span class="star-mark ${state.recentlyStarredKey === chat.key ? 'pop' : ''}" title="已置顶">★</span>` : ''}
+                  ${chat.pinned ? `<span class="star-mark ${state.recentlyStarredKey === chat.key ? 'pop' : ''}" title="${esc(dict.pinnedMark)}">★</span>` : ''}
                   <span class="row-title">${esc(chat.displayTitle)}</span>
                   ${chat.home && chat.displayTitle !== 'Home' ? '<span class="micro-badge home">Home</span>' : ''}
-                  ${chat.closed ? '<span class="micro-badge">已关闭</span>' : ''}
+                  ${chat.closed ? `<span class="micro-badge">${esc(dict.closedBadge)}</span>` : ''}
                   ${
                     showLiveTimer
                       ? `<span class="live-timer ${botPulse.state}" data-started-at="${botPulse.startedAt}">▸ ${esc(formatElapsed(botPulse.startedAt))}</span>`
@@ -4176,25 +4620,25 @@
                     : ''
                 }
                 <div class="row-actions">
-                  <button class="act-btn ${isPeeking ? 'active' : ''}" data-action="toggle-ql" data-row-id="${esc(rowId)}" title="速览完整问答 (Space)">
+                  <button class="act-btn ${isPeeking ? 'active' : ''}" data-action="toggle-ql" data-row-id="${esc(rowId)}" title="${esc(dict.actPeek)}">
                     <svg width="13.5" height="13.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
                       <path d="M1.8 8s2.3-4.2 6.2-4.2S14.2 8 14.2 8s-2.3 4.2-6.2 4.2S1.8 8 1.8 8z" />
                       <circle cx="8" cy="8" r="1.8" />
                     </svg>
                   </button>
-                  <button class="act-btn ${chat.pinned ? 'starred' : ''}" data-action="toggle-pin" data-key="${esc(chat.key)}" title="${chat.pinned ? '取消置顶 (s)' : '置顶 (s)'}">
+                  <button class="act-btn ${chat.pinned ? 'starred' : ''}" data-action="toggle-pin" data-key="${esc(chat.key)}" title="${esc(chat.pinned ? dict.actUnpin : dict.actPin)}">
                     <svg width="13" height="13" viewBox="0 0 16 16" fill="${chat.pinned ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.5">
                       <path d="M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6 4.2 13.6l.7-4.3-3.1-3 4.3-.6L8 1.8z" stroke-linejoin="round" />
                     </svg>
                   </button>
-                  <button class="act-btn ${isEditing ? 'active' : ''}" data-action="toggle-edit" data-row-id="${esc(rowId)}" data-key="${esc(chat.key)}" title="编辑项目与备注 (e)">
+                  <button class="act-btn ${isEditing ? 'active' : ''}" data-action="toggle-edit" data-row-id="${esc(rowId)}" data-key="${esc(chat.key)}" title="${esc(dict.actEdit)}">
                     <svg width="12.5" height="12.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
                       <path d="M11.3 2.5l2.2 2.2-7.8 7.8-2.8.6.6-2.8 7.8-7.8z" stroke-linejoin="round" />
                     </svg>
                   </button>
                   ${
                     chat.hidden
-                      ? `<button class="restore-pill" data-action="toggle-hide" data-key="${esc(chat.key)}" title="恢复显示到主列表">恢复</button>`
+                      ? `<button class="restore-pill" data-action="toggle-hide" data-key="${esc(chat.key)}" title="${esc(dict.restoreToMain)}">${esc(dict.restoreShort)}</button>`
                       : ''
                   }
                 </div>
@@ -4284,13 +4728,14 @@
         }
 
         function renderList() {
+          const dict = L()
           const prevScroll = state.pendingScrollTop !== null ? state.pendingScrollTop : $scroller.scrollTop
           visibleRowOrder = []
 
           if (!state.snapshot) {
             $listContent.innerHTML = state.loading
               ? '<div class="skel-list"><div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>'
-              : '<div class="empty"><div class="empty-title">还没有聊天记录</div><div class="empty-desc">点击右上角刷新重新读取</div></div>'
+              : `<div class="empty"><div class="empty-title">${esc(dict.emptyNoChats)}</div><div class="empty-desc">${esc(dict.emptyNoChatsDesc)}</div></div>`
             updateGlideBar(null)
             return
           }
@@ -4319,7 +4764,7 @@
                 renderSection({
                   id: `pinned:${state.tab}`,
                   isPinnedHead: true,
-                  titleHtml: '<span class="section-title">★ 置顶速达</span>',
+                  titleHtml: `<span class="section-title">${esc(dict.pinnedHead)}</span>`,
                   count: pinned.length,
                   bodyHtml: pinned
                     .map((c) =>
@@ -4350,7 +4795,7 @@
 
             if (botGroups.length === 0) {
               parts.push(
-                `<div class="empty"><div class="empty-title">${lowered ? '没有匹配的对话' : '暂无符合条件的对话'}</div><div class="empty-desc">尝试清空搜索或切换筛选条件</div></div>`
+                `<div class="empty"><div class="empty-title">${esc(lowered ? dict.emptyNoMatch : dict.emptyNoFilter)}</div><div class="empty-desc">${esc(dict.emptyNoMatchDesc)}</div></div>`
               )
             } else {
               const foldOneOff = !lowered && !state.onlyImportant && !activeFilter
@@ -4374,7 +4819,7 @@
                     <div class="oneoff-wrap">
                       <button class="oneoff-toggle" data-action="toggle-oneoff" data-bot="${esc(g.bot)}">
                         <span>${open ? '▾' : '▸'}</span>
-                        <span>自动化 / 一次性短窗（${oneOffs.length}）</span>
+                        <span>${esc(dict.oneOffToggle(oneOffs.length))}</span>
                       </button>
                       ${
                         open
@@ -4434,7 +4879,7 @@
 
             if (groups.length === 0 && unassigned.length === 0) {
               parts.push(
-                `<div class="empty"><div class="empty-title">${lowered ? '没有匹配的对话' : '暂无项目归档'}</div><div class="empty-desc">给任意对话贴上项目标签即可按项目聚合</div></div>`
+                `<div class="empty"><div class="empty-title">${esc(lowered ? dict.emptyNoMatch : dict.emptyNoProj)}</div><div class="empty-desc">${esc(dict.emptyNoProjDesc)}</div></div>`
               )
             } else {
               for (const g of groups) {
@@ -4477,7 +4922,7 @@
                 parts.push(
                   renderSection({
                     id: 'proj:__unassigned',
-                    titleHtml: '<span class="section-title">未归类</span>',
+                    titleHtml: `<span class="section-title">${esc(dict.unassigned)}</span>`,
                     count: unassigned.length,
                     bodyHtml: unassigned
                       .map((c) =>
@@ -4516,19 +4961,19 @@
               ignoredProjects.length === 0
             ) {
               parts.push(
-                '<div class="empty"><div class="empty-title">全部整理完毕</div><div class="empty-desc">所有活跃对话都已归类或清理干净</div></div>'
+                `<div class="empty"><div class="empty-title">${esc(dict.triageDone)}</div><div class="empty-desc">${esc(dict.triageDoneDesc)}</div></div>`
               )
             } else {
               if (unlabeledHomes.length > 0) {
                 const aiOn = state.aiSettings.mode !== 'off'
-                const modeName = AI_MODE_LABELS[state.aiSettings.mode] || state.aiSettings.mode
+                const modeName = aiModeLabel(state.aiSettings.mode)
                 const turnsNote =
                   (state.aiSettings.contextTurns || 8) <= 1
-                    ? '末轮'
-                    : `${state.aiSettings.contextTurns || 8} 条上下文`
+                    ? dict.triageTurnsOne
+                    : dict.triageTurnsN(state.aiSettings.contextTurns || 8)
                 const barHtml = aiOn
-                  ? `<div class="triage-bar"><span class="triage-meta" title="${esc(modeName)} · ${esc(turnsNote)} · 可撤销">${esc(modeName)} · ${esc(turnsNote)}</span><button type="button" class="triage-action-btn accent" data-action="batch-ai-labels" ${state.aiBatchBusy || state.batchBusy ? 'disabled' : ''}>${state.aiBatchBusy ? '<span class="ai-spin"></span><span>起名中…</span>' : `${ICON_SPARKLE}<span>AI 起名 (${Math.min(unlabeledHomes.length, 16)})</span>`}</button></div>`
-                  : `<div class="triage-bar"><span class="triage-meta">开启 AI 引擎即可一键批量起名</span><button type="button" class="triage-action-btn" data-action="open-ai-settings">${ICON_GEAR}<span>配置 AI</span></button></div>`
+                  ? `<div class="triage-bar"><span class="triage-meta" title="${esc(modeName)} · ${esc(turnsNote)}">${esc(modeName)} · ${esc(turnsNote)}</span><button type="button" class="triage-action-btn accent" data-action="batch-ai-labels" ${state.aiBatchBusy || state.batchBusy ? 'disabled' : ''}>${state.aiBatchBusy ? `<span class="ai-spin"></span><span>${esc(dict.triageAiBusy)}</span>` : `${ICON_SPARKLE}<span>${esc(dict.triageAiBtn(Math.min(unlabeledHomes.length, 16)))}</span>`}</button></div>`
+                  : `<div class="triage-bar"><span class="triage-meta">${esc(dict.triageAiOffHint)}</span><button type="button" class="triage-action-btn" data-action="open-ai-settings">${ICON_GEAR}<span>${esc(dict.aiConfigure)}</span></button></div>`
                 const body =
                   barHtml +
                   unlabeledHomes
@@ -4545,7 +4990,7 @@
                 parts.push(
                   renderSection({
                     id: 'triage:unlabeled-home',
-                    titleHtml: '<span class="section-title">未备注的 Home 对话</span>',
+                    titleHtml: `<span class="section-title">${esc(dict.triageHomeHead)}</span>`,
                     count: unlabeledHomes.length,
                     bodyHtml: body
                   })
@@ -4553,7 +4998,7 @@
               }
               if (suggested.length > 0) {
                 const body =
-                  `<div class="triage-bar"><span class="triage-meta">检测到项目关键词</span><button type="button" class="triage-action-btn accent" data-action="batch-adopt" ${state.batchBusy ? 'disabled' : ''}>全部采纳 (${suggested.length})</button></div>` +
+                  `<div class="triage-bar"><span class="triage-meta">${esc(dict.triageSugHint)}</span><button type="button" class="triage-action-btn accent" data-action="batch-adopt" ${state.batchBusy ? 'disabled' : ''}>${esc(dict.triageSugBtn(suggested.length))}</button></div>` +
                   suggested
                     .map((c) =>
                       renderChatRow(c, { showBot: true, showTags: false, showSuggestions: true, compact: false, rowId: `sug::${c.key}` })
@@ -4562,7 +5007,7 @@
                 parts.push(
                   renderSection({
                     id: 'triage:suggested',
-                    titleHtml: '<span class="section-title">有自动建议</span>',
+                    titleHtml: `<span class="section-title">${esc(dict.triageSugHead)}</span>`,
                     count: suggested.length,
                     bodyHtml: body
                   })
@@ -4570,7 +5015,7 @@
               }
               if (oneOff.length > 0) {
                 const body =
-                  `<div class="triage-bar"><span class="triage-meta">自动化 / 跨 Bot 短窗</span><button type="button" class="triage-action-btn" data-action="batch-hide" ${state.batchBusy ? 'disabled' : ''}>隐藏短窗 (${oneOff.length})</button></div>` +
+                  `<div class="triage-bar"><span class="triage-meta">${esc(dict.triageOneOffHint)}</span><button type="button" class="triage-action-btn" data-action="batch-hide" ${state.batchBusy ? 'disabled' : ''}>${esc(dict.triageOneOffBtn(oneOff.length))}</button></div>` +
                   oneOff
                     .map((c) =>
                       renderChatRow(c, { showBot: true, showTags: false, showSuggestions: true, compact: false, rowId: `oneoff-t::${c.key}` })
@@ -4579,7 +5024,7 @@
                 parts.push(
                   renderSection({
                     id: 'triage:oneoff',
-                    titleHtml: '<span class="section-title">自动化 / 一次性短窗</span>',
+                    titleHtml: `<span class="section-title">${esc(dict.triageOneOffHead)}</span>`,
                     count: oneOff.length,
                     bodyHtml: body
                   })
@@ -4589,7 +5034,7 @@
                 parts.push(
                   renderSection({
                     id: 'triage:other',
-                    titleHtml: '<span class="section-title">其他未归类</span>',
+                    titleHtml: `<span class="section-title">${esc(dict.triageOtherHead)}</span>`,
                     count: other.length,
                     bodyHtml: other
                       .map((c) =>
@@ -4604,7 +5049,7 @@
                   renderSection({
                     id: 'triage:hidden',
                     defaultCollapsed: true,
-                    titleHtml: '<span class="section-title">已隐藏的对话</span>',
+                    titleHtml: `<span class="section-title">${esc(dict.triageHiddenHead)}</span>`,
                     count: hiddenFiltered.length,
                     bodyHtml: hiddenFiltered
                       .map((c) =>
@@ -4618,7 +5063,7 @@
                 parts.push(
                   renderSection({
                     id: 'triage:ignored-projects',
-                    titleHtml: '<span class="section-title">已忽略的项目</span>',
+                    titleHtml: `<span class="section-title">${esc(dict.triageIgnoredHead)}</span>`,
                     count: ignoredProjects.length,
                     bodyHtml: ignoredProjects
                       .map((p) => {
@@ -4626,7 +5071,7 @@
                         return `<div class="ignored-proj-row">
                           <span class="picker-opt-dot" style="background:${col.dot};opacity:0.65"></span>
                           <span class="ignored-proj-name">${esc(p)}</span>
-                          <button type="button" class="restore-pill" data-action="unignore-project" data-project="${esc(p)}">恢复显示</button>
+                          <button type="button" class="restore-pill" data-action="unignore-project" data-project="${esc(p)}">${esc(dict.restoreShow)}</button>
                         </div>`
                       })
                       .join('')
@@ -4697,12 +5142,12 @@
               chatId: chat.id
             })
             if (!res.ok) {
-              state.rowErrors[key] = `打开失败：${res.error}`
+              state.rowErrors[key] = L().openFail(res.error)
             } else {
-              showToast(`已切换至 ${chat.bot}`)
+              showToast(L().switchedBot(chat.bot))
             }
           } catch (err) {
-            state.rowErrors[key] = `打开失败：${err?.message || String(err)}`
+            state.rowErrors[key] = L().openFail(err?.message || String(err))
           } finally {
             delete state.busyKeys[key]
             renderAll()
@@ -4727,7 +5172,7 @@
               ...patch
             })
             if (!res.ok) {
-              state.rowErrors[chat.key] = `${label}失败：${res.error}`
+              state.rowErrors[chat.key] = L().opFail(label, res.error)
               return false
             }
             state.mutationRevision += 1
@@ -4735,13 +5180,13 @@
             const undoFn = withUndo
               ? () => {
                   const latest = findChatByKey(chat.key)
-                  if (latest) void mutateChat(latest, prevSnapshot, '撤销', false)
+                  if (latest) void mutateChat(latest, prevSnapshot, L().undoAction, false)
                 }
               : null
-            showToast(`已${label}`, undoFn)
+            showToast(L().opDone(label), undoFn)
             return true
           } catch (err) {
-            state.rowErrors[chat.key] = `${label}失败：${err?.message || String(err)}`
+            state.rowErrors[chat.key] = L().opFail(label, err?.message || String(err))
             return false
           } finally {
             delete state.busyKeys[chat.key]
@@ -4770,9 +5215,9 @@
             patchLocalChats([{ key: chat.key, projects: [] }])
             state.editingKey = null
             delete state.drafts[chat.key]
-            showToast('已清空标签', () => {
+            showToast(L().opDone(L().clear), () => {
               const latest = findChatByKey(chat.key)
-              if (latest) void mutateChat(latest, { projects: prevProjects }, '撤销清空', false)
+              if (latest) void mutateChat(latest, { projects: prevProjects }, L().undoAction, false)
             })
           } catch (err) {
             state.rowErrors[chat.key] = `清空失败：${err?.message || String(err)}`
@@ -4789,18 +5234,18 @@
           try {
             const res = await window.orca.plugin.request('history.batchUpdate', { updates })
             if (!res.ok) {
-              state.loadError = `${label}失败：${res.error}`
+              state.loadError = L().opFail(label, res.error)
               return
             }
             state.mutationRevision += 1
             patchLocalChats(res.updated)
             const undoFn =
               undoUpdates && undoUpdates.length > 0
-                ? () => void runBatch(undoUpdates, '撤销批量操作', null)
+                ? () => void runBatch(undoUpdates, L().undoBatch, null)
                 : null
-            showToast(`已${label}（${res.updated.length} 条）`, undoFn)
+            showToast(L().batchDone(label, res.updated.length), undoFn)
           } catch (err) {
-            state.loadError = `${label}失败：${err?.message || String(err)}`
+            state.loadError = L().opFail(label, err?.message || String(err))
           } finally {
             state.batchBusy = false
             renderAll()
@@ -4872,7 +5317,7 @@
         function jumpRelay(delta = 1) {
           const queue = getAttentionQueue()
           if (queue.length === 0) {
-            showToast('当前没有等待处理或未读的 Bot')
+            showToast(L().relayNone)
             return
           }
           state.relayCursor = (state.relayCursor + delta + queue.length) % queue.length
@@ -4920,7 +5365,8 @@
         $scaleBtn.addEventListener('click', () => {
           const next = FONT_SCALES[(FONT_SCALES.indexOf(state.fontScale) + 1) % FONT_SCALES.length]
           applyFontScale(next)
-          showToast(next === 'compact' ? '字号：紧凑' : next === 'comfort' ? '字号：舒适' : '字号：标准')
+          const dict = L()
+          showToast(next === 'compact' ? dict.scaleCompact : next === 'comfort' ? dict.scaleComfort : dict.scaleStandard)
           void syncUiStateNow({ fontScale: next })
           requestAnimationFrame(syncGlideBarResting)
         })
@@ -5194,6 +5640,14 @@
             renderEditModal(true)
             return
           }
+          if (action === 'set-ui-lang' && state.settingsDraft) {
+            const nextLang = actBtn.dataset.lang
+            if (nextLang === 'auto' || nextLang === 'en' || nextLang === 'zh') {
+              state.settingsDraft.uiLanguage = nextLang
+              renderEditModal(true)
+            }
+            return
+          }
           if (action === 'set-context-turns' && state.settingsDraft) {
             const val = Number(actBtn.dataset.turns)
             if (Number.isFinite(val)) {
@@ -5271,7 +5725,7 @@
             void mutateChat(
               chat,
               { hidden: !chat.hidden },
-              chat.hidden ? '恢复显示' : '隐藏（可在「整理 → 已隐藏的对话」恢复）',
+              chat.hidden ? L().restoreShow : L().hideToastLabel,
               true
             )
           } else if (action === 'save-edit') {
@@ -5328,25 +5782,25 @@
                 const editingChat = findChatByKey(state.editingKey)
                 if (editingChat) refreshDrawerInPlace(editingChat)
               }
-              showToast(`操作失败：${res.error}`)
+              showToast(L().opFail(L().save, res.error))
               return false
             }
             if (withUndo) {
               showToast(
-                ignored ? `已忽略「${project}」（可在「整理」恢复）` : `已恢复项目「${project}」`,
+                ignored ? L().ignoreToast(project) : L().restoreProjToast(project),
                 () => {
                   void toggleProjectIgnored(project, !ignored, false)
                 }
               )
             } else {
-              showToast(ignored ? `已忽略「${project}」` : `已恢复项目「${project}」`)
+              showToast(ignored ? L().ignoreToast(project) : L().restoreProjToast(project))
             }
             void loadSnapshot(false)
             return true
           } catch (err) {
             state.snapshot = { ...state.snapshot, projects: prevProjects, ignoredProjects: prevIgnored }
             renderAll()
-            showToast(`操作失败：${err?.message || String(err)}`)
+            showToast(L().opFail(L().save, err?.message || String(err)))
             return false
           }
         }
@@ -5355,7 +5809,7 @@
           const draft = state.drafts[chat.key] || { projects: [...chat.projects], filter: '', label: chat.label || '', activeIdx: 0 }
           const nextProjects = uniqueProjects(draft.projects)
           const label = (draft.label || '').trim() || null
-          const ok = await mutateChat(chat, { projects: nextProjects, label }, '保存', true)
+          const ok = await mutateChat(chat, { projects: nextProjects, label }, L().save, true)
           if (ok) {
             closeEditModal(chat.key)
           }
@@ -5431,7 +5885,7 @@
               const list = (state.snapshot?.unassigned || []).filter((c) => !c.hidden && (c.suggestions || []).length > 0)
               void runBatch(
                 list.map((c) => ({ bot: c.bot, chatId: c.id, projects: uniqueProjects([...c.projects, ...c.suggestions]) })),
-                '采纳建议',
+                L().batchAdoptLabel,
                 list.map((c) => ({ bot: c.bot, chatId: c.id, projects: [] }))
               )
               return
@@ -5442,7 +5896,7 @@
               )
               void runBatch(
                 list.map((c) => ({ bot: c.bot, chatId: c.id, hidden: true })),
-                '隐藏短窗',
+                L().batchHideLabel,
                 list.map((c) => ({ bot: c.bot, chatId: c.id, hidden: false }))
               )
               return
@@ -5453,13 +5907,13 @@
             if (!chat) return
 
             if (action === 'toggle-pin') {
-              void mutateChat(chat, { pinned: !chat.pinned }, chat.pinned ? '取消置顶' : '置顶', true)
+              void mutateChat(chat, { pinned: !chat.pinned }, chat.pinned ? L().unpinLabel : L().pinLabel, true)
             } else if (action === 'toggle-hide') {
-              void mutateChat(chat, { hidden: !chat.hidden }, chat.hidden ? '恢复显示' : '隐藏', true)
+              void mutateChat(chat, { hidden: !chat.hidden }, chat.hidden ? L().restoreShow : L().hideLabel, true)
               if (state.quickLookRowId === actBtn.dataset.rowId) state.quickLookRowId = null
             } else if (action === 'adopt-sug') {
               const proj = actBtn.dataset.project
-              void mutateChat(chat, { projects: uniqueProjects([...chat.projects, proj]) }, `归入 ${proj}`, true)
+              void mutateChat(chat, { projects: uniqueProjects([...chat.projects, proj]) }, L().adoptProjLabel(proj), true)
             } else if (action === 'toggle-edit') {
               if (state.editingKey === key) {
                 closeEditModal(key)
@@ -5606,7 +6060,7 @@
           } else if (e.key === 's' && state.focusedRowIndex >= 0 && visibleRowOrder[state.focusedRowIndex]) {
             e.preventDefault()
             const chat = visibleRowOrder[state.focusedRowIndex].chat
-            void mutateChat(chat, { pinned: !chat.pinned }, chat.pinned ? '取消置顶' : '置顶', true)
+            void mutateChat(chat, { pinned: !chat.pinned }, chat.pinned ? L().unpinLabel : L().pinLabel, true)
           } else if (e.key === 'e' && state.focusedRowIndex >= 0 && visibleRowOrder[state.focusedRowIndex]) {
             e.preventDefault()
             const item = visibleRowOrder[state.focusedRowIndex]
@@ -5646,7 +6100,7 @@
         async function boot() {
           if (!window.orca) {
             state.loading = false
-            state.loadError = '未检测到 Orca 运行时环境'
+            state.loadError = L().noRuntime
             renderAll()
             return
           }

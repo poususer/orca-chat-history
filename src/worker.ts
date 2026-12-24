@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { copyFile, mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -27,7 +27,7 @@ import {
 } from './ai.ts'
 export { parseCodebuddyJsonResult } from './ai.ts'
 import {
-  AI_LABEL_SYSTEM_PROMPT,
+  aiLabelSystemPromptFor,
   buildBatchLabelsPrompt,
   buildSingleLabelPrompt,
   buildSnapshot,
@@ -104,10 +104,10 @@ import {
 const MAP_RELATIVE = ['.orca', 'project-chat-map.json']
 const CACHE_RELATIVE = ['.orca', 'project-chat-cache.json']
 const BOTS_RELATIVE = ['.orca', 'bots']
-const AVATAR_ASSET_DIR = ['assets', 'avatars']
+const MAX_AVATAR_BYTES = 512 * 1024
 const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const DEFAULT_PLUGIN_KEY = 'local.project-history-panel'
-const PANEL_ID = 'project-history-panel'
+const DEFAULT_PLUGIN_KEY = 'local.chat-history'
+const PANEL_ID = 'chat-history'
 const BOT_CONCURRENCY = 4
 const LIST_TIMEOUT_MS = 30000
 const CHATS_TIMEOUT_MS = 30000
@@ -505,9 +505,19 @@ export type LoadSnapshotOptions = {
 
 const AVATAR_FILES = ['avatar.png', 'avatar.webp', 'avatar.jpg', 'avatar.jpeg']
 
+function avatarMimeForExt(ext: string): string {
+  if (ext === '.webp') return 'image/webp'
+  if (ext === '.jpg' || ext === '.jpeg') return 'image/jpeg'
+  return 'image/png'
+}
+
+/**
+ * Read Bot avatars from ~/.orca/bots/* as inline base64 data URIs without writing into the plugin folder.
+ * Safe for read-only marketplace installations.
+ */
 export async function syncBotAvatars(
   homeDir: string,
-  pluginDir: string
+  _pluginDir?: string
 ): Promise<Record<string, string>> {
   const botsRoot = path.join(homeDir, ...BOTS_RELATIVE)
   let entries: string[]
@@ -516,9 +526,7 @@ export async function syncBotAvatars(
   } catch {
     return {}
   }
-  const destDir = path.join(pluginDir, ...AVATAR_ASSET_DIR)
   const avatars: Record<string, string> = {}
-  let dirReady = false
 
   for (const dirName of entries) {
     if (!/^[a-zA-Z0-9._-]+$/.test(dirName)) continue
@@ -544,29 +552,13 @@ export async function syncBotAvatars(
       }
     }
     if (!sourceFile) continue
-    const fileName = `${dirName}${ext}`
-    const destPath = path.join(destDir, fileName)
     try {
       const srcStat = await stat(sourceFile)
-      let needCopy = true
-      try {
-        const dstStat = await stat(destPath)
-        if (dstStat.size === srcStat.size && dstStat.mtimeMs >= srcStat.mtimeMs) {
-          needCopy = false
-        }
-      } catch {
-        needCopy = true
-      }
-      if (needCopy) {
-        if (!dirReady) {
-          await mkdir(destDir, { recursive: true })
-          dirReady = true
-        }
-        await copyFile(sourceFile, destPath)
-      }
-      avatars[botName] = `assets/avatars/${fileName}`
+      if (srcStat.size <= 0 || srcStat.size > MAX_AVATAR_BYTES) continue
+      const buf = await readFile(sourceFile)
+      avatars[botName] = `data:${avatarMimeForExt(ext)};base64,${buf.toString('base64')}`
     } catch {
-      // Best-effort avatar copy; never break snapshot loading.
+      // Best-effort avatar read; never break snapshot loading.
     }
   }
   return avatars
@@ -1280,12 +1272,18 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
         }
       }
 
-      const userPrompt = buildSingleLabelPrompt(ctx)
+      const lang: 'zh' | 'en' =
+        input.lang === 'en' || input.lang === 'zh'
+          ? input.lang
+          : aiSettings.uiLanguage === 'en'
+            ? 'en'
+            : 'zh'
+      const userPrompt = buildSingleLabelPrompt(ctx, lang)
       try {
         const startedAt = Date.now()
         const out = await runAi({
           settings: aiSettings,
-          systemPrompt: AI_LABEL_SYSTEM_PROMPT,
+          systemPrompt: aiLabelSystemPromptFor(lang),
           userPrompt,
           signal
         })
@@ -1402,14 +1400,20 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
         }
       }
 
+      const lang: 'zh' | 'en' =
+        input.lang === 'en' || input.lang === 'zh'
+          ? input.lang
+          : aiSettings.uiLanguage === 'en'
+            ? 'en'
+            : 'zh'
       const expectedIds = aiCandidates.map((_, index) => `c${index + 1}`)
-      const userPrompt = buildBatchLabelsPrompt(aiCandidates)
+      const userPrompt = buildBatchLabelsPrompt(aiCandidates, lang)
 
       try {
         const startedAt = Date.now()
         const out = await runAi({
           settings: aiSettings,
-          systemPrompt: AI_LABEL_SYSTEM_PROMPT,
+          systemPrompt: aiLabelSystemPromptFor(lang),
           userPrompt,
           signal
         })

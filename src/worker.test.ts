@@ -386,7 +386,7 @@ test('open calls the documented CLI shape, reopens the sidebar panel best-effort
       calls.push({ args: [...args], options })
       if (args[0] === 'plugin' && args[1] === 'open') {
         if (mode === 'reopen-fail') throw new Error('no_workspace')
-        return JSON.stringify({ ok: true, result: { pluginKey: args[2], panelId: 'project-history-panel' } })
+        return JSON.stringify({ ok: true, result: { pluginKey: args[2], panelId: 'chat-history' } })
       }
       if (args[0] === 'plugin' && args[1] === 'list') {
         return JSON.stringify({ ok: true, result: { plugins: [] } })
@@ -402,9 +402,9 @@ test('open calls the documented CLI shape, reopens the sidebar panel best-effort
     assert.deepEqual(calls[1].args, [
       'plugin',
       'open',
-      'local.project-history-panel',
+      'local.chat-history',
       '--panel',
-      'project-history-panel',
+      'chat-history',
       '--json'
     ])
 
@@ -562,23 +562,20 @@ test('batchUpdate atomically applies multiple chat updates and rejects invalid b
   }
 })
 
-test('syncBotAvatars copies bot avatars into plugin assets and maps by bot name', async () => {
+test('syncBotAvatars reads bot avatars as inline data URIs without writing into pluginDir', async () => {
   const home = await tempHome()
   const pluginDir = await tempHome()
   try {
     const botDir = path.join(home, '.orca', 'bots', 'bot-4')
     await mkdir(botDir, { recursive: true })
     await writeFile(path.join(botDir, 'bot.json'), JSON.stringify({ name: '梅丽' }), 'utf8')
-    await writeFile(path.join(botDir, 'avatar.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47])
+    await writeFile(path.join(botDir, 'avatar.png'), pngBytes)
 
     const avatars = await syncBotAvatars(home, pluginDir)
-    assert.deepEqual(avatars, { 梅丽: 'assets/avatars/bot-4.png' })
-    const copied = await readFile(path.join(pluginDir, 'assets', 'avatars', 'bot-4.png'))
-    assert.equal(copied.length, 4)
-
-    // Second sync reuses cached copy without failing
-    const again = await syncBotAvatars(home, pluginDir)
-    assert.deepEqual(again, { 梅丽: 'assets/avatars/bot-4.png' })
+    assert.deepEqual(avatars, { 梅丽: `data:image/png;base64,${pngBytes.toString('base64')}` })
+    // Must never write into pluginDir (read-only marketplace install safety)
+    assert.deepEqual(await readdir(pluginDir), [])
   } finally {
     await rm(home, { recursive: true, force: true })
     await rm(pluginDir, { recursive: true, force: true })

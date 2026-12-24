@@ -1,9 +1,12 @@
 {
   "manifestVersion": 2,
-  "id": "project-history-panel",
-  "name": "项目历史",
-  "version": "0.5.0",
-  "description": "Raycast / Linear 风格自定义 HTML 极客工作台：活体脉搏、接力键 n、足迹秒回、空格速览、滑行指示条、Bot 色温、撤销胶囊与跨 Bot 像素级保滚动条。",
+  "id": "chat-history",
+  "name": "Chat History",
+  "version": "0.6.0",
+  "license": "MIT",
+  "description": "Keyboard-first multi-bot chat history workbench for Orca: group by Bot or multi-project tags, live bot pulse & n-key relay, quick look, footprint jump-back, and bring-your-own tool-less AI title naming.",
+  "repository": "https://github.com/poususer/orca-chat-history",
+  "homepage": "https://github.com/poususer/orca-chat-history",
   "engines": {
     "orca": ">=1.4.246"
   },
@@ -13,8 +16,8 @@
   "contributes": {
     "panels": [
       {
-        "id": "project-history-panel",
-        "title": "项目历史",
+        "id": "chat-history",
+        "title": "Chat History",
         "icon": "book",
         "entry": "panel.html"
       }

@@ -23,6 +23,9 @@ export type AiEngineMode = (typeof AI_ENGINE_MODES)[number]
 export const AI_CONTEXT_TURN_OPTIONS = [1, 4, 8, 16] as const
 export type AiContextTurns = (typeof AI_CONTEXT_TURN_OPTIONS)[number]
 
+export const UI_LANGUAGE_OPTIONS = ['auto', 'en', 'zh'] as const
+export type UiLanguagePref = (typeof UI_LANGUAGE_OPTIONS)[number]
+
 export type AiHttpPresetId = 'siliconflow' | 'dashscope' | 'deepseek' | 'openai' | 'ollama' | 'custom'
 
 export type AiHttpPreset = {
@@ -94,6 +97,7 @@ export type StoredAiSettings = {
   apiKeysBySlot: Record<string, string>
   useMultiTurnContext: boolean
   contextTurns: AiContextTurns
+  uiLanguage: UiLanguagePref
 }
 
 export type PublicAiSettings = {
@@ -105,6 +109,7 @@ export type PublicAiSettings = {
   apiKeysMasked: Record<string, string>
   useMultiTurnContext: boolean
   contextTurns: AiContextTurns
+  uiLanguage: UiLanguagePref
   clis: CliAvailability
 }
 
@@ -116,6 +121,7 @@ export type AiSettingsPatch = {
   clearApiKey?: boolean
   useMultiTurnContext?: boolean
   contextTurns?: number
+  uiLanguage?: UiLanguagePref
 }
 
 export type ListAiModelsInput = {
@@ -170,7 +176,8 @@ export function defaultStoredAiSettings(): StoredAiSettings {
     apiKey: '',
     apiKeysBySlot: {},
     useMultiTurnContext: true,
-    contextTurns: 8
+    contextTurns: 8,
+    uiLanguage: 'auto'
   }
 }
 
@@ -233,6 +240,10 @@ export function normalizeStoredAiSettings(raw: unknown): StoredAiSettings {
         ? 8
         : 1
   const useMultiTurnContext = contextTurns > 1
+  const uiLanguage: UiLanguagePref =
+    typeof raw.uiLanguage === 'string' && (UI_LANGUAGE_OPTIONS as readonly string[]).includes(raw.uiLanguage)
+      ? (raw.uiLanguage as UiLanguagePref)
+      : 'auto'
   return {
     version: 1,
     mode,
@@ -241,7 +252,8 @@ export function normalizeStoredAiSettings(raw: unknown): StoredAiSettings {
     apiKey: apiKeysBySlot[activeSlot] || apiKey,
     apiKeysBySlot,
     useMultiTurnContext,
-    contextTurns
+    contextTurns,
+    uiLanguage
   }
 }
 
@@ -268,6 +280,9 @@ export function applyAiSettingsPatch(
   } else if (typeof patch.useMultiTurnContext === 'boolean') {
     next.useMultiTurnContext = patch.useMultiTurnContext
     next.contextTurns = patch.useMultiTurnContext ? (next.contextTurns > 1 ? next.contextTurns : 8) : 1
+  }
+  if (patch.uiLanguage !== undefined && (UI_LANGUAGE_OPTIONS as readonly string[]).includes(patch.uiLanguage)) {
+    next.uiLanguage = patch.uiLanguage
   }
   const slot = detectHttpPresetSlot(next.apiBase)
   if (patch.clearApiKey === true) {
@@ -303,6 +318,7 @@ export function toPublicAiSettings(
     apiKeysMasked,
     useMultiTurnContext: stored.useMultiTurnContext,
     contextTurns: stored.contextTurns,
+    uiLanguage: stored.uiLanguage,
     clis
   }
 }

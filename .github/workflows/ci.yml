@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [main, feat/*]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate manifest & inline panel JS syntax
+        run: |
+          node -e "
+            const fs = require('fs');
+            const m = JSON.parse(fs.readFileSync('orca-plugin.json', 'utf8'));
+            if (m.manifestVersion !== 2 || !m.id || !m.name || !m.version) {
+              throw new Error('Invalid orca-plugin.json');
+            }
+            const html = fs.readFileSync('panel.html', 'utf8');
+            const match = html.match(/<script>([\s\S]*?)<\/script>/);
+            if (!match) throw new Error('Missing inline script in panel.html');
+            new Function(match[1]);
+            console.log('Manifest and panel.html JS syntax OK:', m.id, m.version);
+          "

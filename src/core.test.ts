@@ -902,4 +902,6 @@ test('label context extraction strips agent mail noise, rejects low-signal chit-
   assert.equal(multiCtx.hasSubstantiveContent, true)
   assert.match(buildSingleLabelPrompt(multiCtx), /"excerpts"/)
   assert.match(buildSingleLabelPrompt(multiCtx), /project-history-panel/)
+  assert.match(buildSingleLabelPrompt(multiCtx, 'en'), /Generate 1 concise English title/)
+  assert.match(buildBatchLabelsPrompt([multiCtx], 'en'), /Generate a concise English title/)
 })
