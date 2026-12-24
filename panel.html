@@ -300,8 +300,9 @@
         font-variant-numeric: tabular-nums;
       }
 
-      /* ── Footprint Strip (Recent 4 Avatars + Back Jump) ───────── */
+      /* ── Footprint Bar (Clear Back-Jump + Recent Popover) ─────── */
       .footprint-strip {
+        position: relative;
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -313,68 +314,21 @@
         display: none;
       }
 
-      .footprint-avatars {
-        display: flex;
-        align-items: center;
-        gap: 5px;
-        min-width: 0;
-      }
-
-      .footprint-label {
-        font-size: 11px;
-        color: var(--fg-tertiary);
-        flex-shrink: 0;
-      }
-
-      .fp-btn {
-        position: relative;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        width: 24px;
-        height: 24px;
-        padding: 0;
-        border: 0;
-        border-radius: 50%;
-        background: var(--surface-subtle);
-        color: var(--fg);
-        font-size: 10.5px;
-        font-weight: 600;
-        cursor: pointer;
-        transition: transform 140ms var(--ease-spring), box-shadow 140ms ease;
-      }
-
-      .fp-btn:hover {
-        transform: translateY(-1px) scale(1.08);
-        box-shadow: 0 0 0 2px var(--accent-border);
-      }
-
-      .fp-btn.current {
-        box-shadow: 0 0 0 1.8px var(--accent);
-      }
-
-      .fp-btn img {
-        width: 22px;
-        height: 22px;
-        border-radius: 50%;
-        object-fit: cover;
-        display: block;
-      }
-
       .back-btn {
         display: inline-flex;
         align-items: center;
-        gap: 4px;
-        height: 23px;
-        padding: 0 7px;
-        border-radius: 99px;
+        gap: 6px;
+        flex: 1;
+        min-width: 0;
+        height: 26px;
+        padding: 0 8px 0 6px;
+        border-radius: var(--radius-sm);
         border: 1px solid var(--border-hairline);
         background: var(--surface-subtle);
-        color: var(--fg-secondary);
-        font: 500 11.5px/1 inherit;
+        color: var(--fg);
+        font: 500 12px/1 inherit;
         cursor: pointer;
-        flex-shrink: 0;
-        max-width: 150px;
+        text-align: left;
         transition: all 120ms ease;
       }
 
@@ -384,7 +338,120 @@
         color: var(--accent);
       }
 
+      .back-arrow {
+        color: var(--fg-tertiary);
+        flex-shrink: 0;
+        font-size: 12px;
+      }
+
+      .back-btn:hover .back-arrow {
+        color: var(--accent);
+      }
+
+      .back-avatar {
+        width: 17px;
+        height: 17px;
+        border-radius: 50%;
+        object-fit: cover;
+        flex-shrink: 0;
+        box-shadow: 0 0 0 1px var(--border-hairline);
+      }
+
       .back-btn-text {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .recent-menu-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        height: 26px;
+        padding: 0 8px;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--border-hairline);
+        background: transparent;
+        color: var(--fg-secondary);
+        font: 500 11.5px/1 inherit;
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: all 120ms ease;
+      }
+
+      .recent-menu-btn:hover,
+      .recent-menu-btn.open {
+        border-color: var(--border-strong);
+        background: var(--surface-hover);
+        color: var(--fg);
+      }
+
+      .recent-popover {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: calc(100% + 5px);
+        padding: 5px;
+        border-radius: var(--radius-md);
+        background: var(--bg);
+        border: 1px solid var(--border-strong);
+        box-shadow: var(--shadow-card);
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        z-index: 35;
+        animation: qlIn 140ms var(--ease-spring);
+      }
+
+      .recent-item {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        width: 100%;
+        padding: 6px 7px;
+        border: 0;
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: var(--fg);
+        font: 500 12.5px/1.25 inherit;
+        text-align: left;
+        cursor: pointer;
+        transition: background 100ms ease;
+      }
+
+      .recent-item:hover {
+        background: var(--surface-hover);
+      }
+
+      .recent-item.current {
+        background: var(--accent-soft);
+      }
+
+      .recent-item-main {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+      }
+
+      .recent-item-title {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 12.5px;
+        font-weight: 550;
+        color: var(--fg);
+      }
+
+      .recent-item-meta {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 11px;
+        color: var(--fg-secondary);
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -1678,6 +1745,7 @@
           openOneOffs: {},
           lastOpenedKey: null,
           recentJumps: [],
+          recentMenuOpen: false,
           focusedWorkspace: null,
           focusedRowIndex: -1,
           hoveredRowId: null,
@@ -2005,6 +2073,15 @@
           state.recentJumps = [entry, ...state.recentJumps.filter((item) => item.key !== chat.key)].slice(0, 6)
         }
 
+        function jumpLabelFor(item) {
+          const title = (item.title || '').trim()
+          if (title && title.toLowerCase() !== 'home') {
+            return title
+          }
+          if (item.project) return `${item.bot} · ${item.project}`
+          return `${item.bot} · Home`
+        }
+
         function getPreviousJumpTarget() {
           if (state.recentJumps.length === 0) return null
           if (state.recentJumps[0].key === state.lastOpenedKey) {
@@ -2122,37 +2199,49 @@
             $triageBadge.style.display = 'none'
           }
 
-          // Footprint Strip (Recent 4 Bot avatars + 1-click back jump)
-          const jumps = state.recentJumps.slice(0, 4)
-          if (jumps.length > 0 && state.snapshot) {
+          // Footprint Bar: clear 1-click Back button with chat title/project + expandable Recent popover
+          const jumps = state.recentJumps.slice(0, 6)
+          const prev = getPreviousJumpTarget()
+          if (jumps.length > 0 && (prev || jumps.length > 1) && state.snapshot) {
             const avatars = state.snapshot.botAvatars || {}
-            const prev = getPreviousJumpTarget()
-            const btns = jumps
-              .map((item) => {
-                const src = avatars[item.bot]
-                const tip = `${item.bot} · ${item.title}${item.project ? ` (${item.project})` : ''}`
-                const isCurr = item.key === state.lastOpenedKey
-                return `<button class="fp-btn ${isCurr ? 'current' : ''}" data-action="jump-footprint" data-key="${esc(item.key)}" title="${esc(tip)}">${
-                  src ? `<img src="${esc(src)}" alt="" onerror="this.remove()" />` : esc(item.bot.slice(0, 1))
-                }</button>`
-              })
-              .join('')
+            const primary = prev || jumps[0]
+            const primarySrc = avatars[primary.bot]
+            const primaryLabel = jumpLabelFor(primary)
+            const popoverHtml = state.recentMenuOpen
+              ? `<div class="recent-popover">
+                  ${jumps
+                    .map((item, idx) => {
+                      const src = avatars[item.bot]
+                      const isCurr = item.key === state.lastOpenedKey
+                      const metaParts = [item.bot]
+                      if (item.project) metaParts.push(item.project)
+                      if (isCurr) metaParts.push('当前')
+                      return `<button class="recent-item ${isCurr ? 'current' : ''}" data-action="jump-footprint" data-jump-idx="${idx}">
+                        ${src ? `<img class="back-avatar" src="${esc(src)}" alt="" onerror="this.remove()" />` : ''}
+                        <span class="recent-item-main">
+                          <span class="recent-item-title">${esc(jumpLabelFor(item))}</span>
+                          <span class="recent-item-meta">${esc(metaParts.join(' · '))}</span>
+                        </span>
+                      </button>`
+                    })
+                    .join('')}
+                </div>`
+              : ''
             $footprintStrip.innerHTML = `
-              <div class="footprint-avatars">
-                <span class="footprint-label">足迹</span>
-                ${btns}
-              </div>
-              ${
-                prev
-                  ? `<button class="back-btn" data-action="jump-back" title="回到上一条对话 (快捷键 [ 或 Backspace)">
-                      <span>←</span>
-                      <span class="back-btn-text">${esc(prev.bot)}</span>
-                    </button>`
-                  : ''
-              }
+              <button class="back-btn" data-action="jump-back" title="回到上一条对话：${esc(primary.bot)} · ${esc(primary.title)} (快捷键 [ 或 Backspace)">
+                <span class="back-arrow">←</span>
+                ${primarySrc ? `<img class="back-avatar" src="${esc(primarySrc)}" alt="" onerror="this.remove()" />` : ''}
+                <span class="back-btn-text">${esc(primaryLabel)}</span>
+              </button>
+              <button class="recent-menu-btn ${state.recentMenuOpen ? 'open' : ''}" data-action="toggle-recent-menu" title="查看最近访问的对话列表">
+                <span>最近 ${jumps.length}</span>
+                <span>${state.recentMenuOpen ? '▴' : '▾'}</span>
+              </button>
+              ${popoverHtml}
             `
             $footprintStrip.classList.remove('hidden')
           } else {
+            state.recentMenuOpen = false
             $footprintStrip.innerHTML = ''
             $footprintStrip.classList.add('hidden')
           }
@@ -2416,8 +2505,14 @@
           `
         }
 
+        function isRowVisible(el) {
+          if (!el || !el.isConnected) return false
+          if (el.closest('.section.collapsed')) return false
+          return el.offsetHeight > 0
+        }
+
         function updateGlideBar(targetEl, mode = 'active') {
-          if (!targetEl) {
+          if (!isRowVisible(targetEl)) {
             $glideBar.classList.remove('active', 'dimmed')
             return
           }
@@ -2429,17 +2524,27 @@
           $glideBar.classList.toggle('dimmed', mode === 'dimmed')
         }
 
+        function findVisibleRow(selector) {
+          const candidates = $listContent.querySelectorAll(selector)
+          for (const el of candidates) {
+            if (isRowVisible(el)) return el
+          }
+          return null
+        }
+
         function syncGlideBarResting() {
           let el = null
           let mode = 'dimmed'
           if (state.hoveredRowId) {
-            el = $listContent.querySelector(`.chat-row[data-row-id="${CSS.escape(state.hoveredRowId)}"]`)
+            el = findVisibleRow(`.chat-row[data-row-id="${CSS.escape(state.hoveredRowId)}"]`)
             mode = 'active'
-          } else if (state.focusedRowIndex >= 0) {
-            el = $listContent.querySelector(`.chat-row[data-row-idx="${state.focusedRowIndex}"]`)
+          }
+          if (!el && state.focusedRowIndex >= 0) {
+            el = findVisibleRow(`.chat-row[data-row-idx="${state.focusedRowIndex}"]`)
             mode = 'active'
-          } else if (state.lastOpenedKey) {
-            el = $listContent.querySelector(`.chat-row[data-chat-key="${CSS.escape(state.lastOpenedKey)}"]`)
+          }
+          if (!el && state.lastOpenedKey) {
+            el = findVisibleRow(`.chat-row[data-chat-key="${CSS.escape(state.lastOpenedKey)}"]`)
             mode = 'dimmed'
           }
           updateGlideBar(el, mode)
@@ -2770,8 +2875,16 @@
           return getAllChats().find((c) => c.key === key) || null
         }
 
-        async function openChatByKey(key) {
-          const chat = findChatByKey(key)
+        async function openChatByKey(key, fallbackItem = null) {
+          const chat = findChatByKey(key) || (fallbackItem
+            ? {
+                key: fallbackItem.key,
+                bot: fallbackItem.bot,
+                id: fallbackItem.chatId,
+                displayTitle: fallbackItem.title || fallbackItem.bot,
+                projects: fallbackItem.project ? [fallbackItem.project] : []
+              }
+            : null)
           if (!chat) return
           state.busyKeys[key] = true
           delete state.rowErrors[key]
@@ -3015,11 +3128,28 @@
         $footprintStrip.addEventListener('click', (e) => {
           const btn = e.target.closest('button[data-action]')
           if (!btn) return
-          if (btn.dataset.action === 'jump-footprint') {
-            void openChatByKey(btn.dataset.key)
+          e.stopPropagation()
+          if (btn.dataset.action === 'toggle-recent-menu') {
+            state.recentMenuOpen = !state.recentMenuOpen
+            renderHeaderControls()
+          } else if (btn.dataset.action === 'jump-footprint') {
+            const idx = Number(btn.dataset.jumpIdx)
+            const item = Number.isInteger(idx) ? state.recentJumps[idx] : null
+            state.recentMenuOpen = false
+            renderHeaderControls()
+            if (item) void openChatByKey(item.key, item)
           } else if (btn.dataset.action === 'jump-back') {
-            const prev = getPreviousJumpTarget()
-            if (prev) void openChatByKey(prev.key)
+            const prev = getPreviousJumpTarget() || state.recentJumps[0]
+            state.recentMenuOpen = false
+            renderHeaderControls()
+            if (prev) void openChatByKey(prev.key, prev)
+          }
+        })
+
+        document.addEventListener('click', (e) => {
+          if (state.recentMenuOpen && !e.target.closest('#footprintStrip')) {
+            state.recentMenuOpen = false
+            renderHeaderControls()
           }
         })
 
@@ -3127,7 +3257,9 @@
               const id = actBtn.dataset.sectionId
               if (state.collapsedGroups[id]) delete state.collapsedGroups[id]
               else state.collapsedGroups[id] = true
+              state.hoveredRowId = null
               renderAll()
+              setTimeout(syncGlideBarResting, 235)
               void syncUiStateNow({ collapsedGroups: state.collapsedGroups })
               return
             }
@@ -3260,7 +3392,10 @@
             return
           }
           if (e.key === 'Escape') {
-            if (state.quickLookRowId) {
+            if (state.recentMenuOpen) {
+              state.recentMenuOpen = false
+              renderHeaderControls()
+            } else if (state.quickLookRowId) {
               state.quickLookRowId = null
               renderAll()
             } else if (state.editingKey) {
@@ -3281,7 +3416,15 @@
           if (e.key === 'ArrowDown' || (!isTyping && e.key === 'j')) {
             if (visibleRowOrder.length === 0) return
             e.preventDefault()
-            state.focusedRowIndex = Math.min(visibleRowOrder.length - 1, state.focusedRowIndex + 1)
+            let nextIdx = state.focusedRowIndex
+            for (let i = state.focusedRowIndex + 1; i < visibleRowOrder.length; i++) {
+              if (findVisibleRow(`.chat-row[data-row-idx="${i}"]`)) {
+                nextIdx = i
+                break
+              }
+            }
+            if (nextIdx === state.focusedRowIndex) return
+            state.focusedRowIndex = nextIdx
             if (state.quickLookRowId && visibleRowOrder[state.focusedRowIndex]) {
               state.quickLookRowId = visibleRowOrder[state.focusedRowIndex].rowId
               renderAll()
@@ -3293,7 +3436,15 @@
           if (e.key === 'ArrowUp' || (!isTyping && e.key === 'k')) {
             if (visibleRowOrder.length === 0) return
             e.preventDefault()
-            state.focusedRowIndex = Math.max(0, state.focusedRowIndex - 1)
+            let nextIdx = state.focusedRowIndex
+            for (let i = Math.min(visibleRowOrder.length - 1, state.focusedRowIndex - 1); i >= 0; i--) {
+              if (findVisibleRow(`.chat-row[data-row-idx="${i}"]`)) {
+                nextIdx = i
+                break
+              }
+            }
+            if (nextIdx === state.focusedRowIndex) return
+            state.focusedRowIndex = nextIdx
             if (state.quickLookRowId && visibleRowOrder[state.focusedRowIndex]) {
               state.quickLookRowId = visibleRowOrder[state.focusedRowIndex].rowId
               renderAll()
