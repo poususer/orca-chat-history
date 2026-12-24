@@ -1,0 +1,583 @@
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { assert, test } from 'orca/testing'
+import {
+  cachePathFor,
+  createProjectHistory,
+  mapPathFor,
+  resolveOrcaCommand,
+  runOrcaCli,
+  syncBotAvatars,
+  writeMapAtomic,
+  type RunOrca
+} from './worker.ts'
+import { emptyMap, withAssignment } from './core.ts'
+
+async function tempHome(): Promise<string> {
+  return mkdtemp(path.join(os.tmpdir(), 'project-history-test-'))
+}
+
+function chatJson(id: string, over: Record<string, unknown> = {}) {
+  return {
+    id,
+    title: null,
+    lastActivityAt: 1797523392395,
+    lastAsked: null,
+    lastSaid: null,
+    home: false,
+    self: false,
+    closed: false,
+    ...over
+  }
+}
+
+test('resolves orca.exe first and falls back to orca.cmd with cmd wrapping', () => {
+  const envExe: Record<string, string> = { ORCA_CLI_COMMAND: 'C:\\tools\\orca.exe', PATH: '' }
+  assert.deepEqual(
+    resolveOrcaCommand(envExe, 'win32', (candidate) => candidate === 'C:\\tools\\orca.exe'),
+    { file: 'C:\\tools\\orca.exe', viaCmd: false }
+  )
+  assert.deepEqual(
+    resolveOrcaCommand(
+      { ORCA_CLI_COMMAND: 'C:\\tools\\orca.cmd', PATH: '' },
+      'win32',
+      (candidate) => candidate === 'C:\\tools\\orca.cmd'
+    ),
+    { file: 'C:\\tools\\orca.cmd', viaCmd: true }
+  )
+  const exeDir = path.join('C:\\', 'bin2')
+  const cmdDir = path.join('C:\\', 'bin1')
+  const exePath = path.join(exeDir, 'orca.exe')
+  const cmdPath = path.join(cmdDir, 'orca.cmd')
+  assert.deepEqual(
+    resolveOrcaCommand(
+      { PATH: `${cmdDir};${exeDir}` },
+      'win32',
+      (candidate) => candidate === exePath || candidate === cmdPath
+    ),
+    { file: exePath, viaCmd: false }
+  )
+  assert.deepEqual(
+    resolveOrcaCommand(
+      { PATH: cmdDir, LOCALAPPDATA: 'C:\\Users\\Windows\\AppData\\Local' },
+      'win32',
+      (candidate) => candidate === cmdPath
+    ),
+    { file: cmdPath, viaCmd: true }
+  )
+  const localExe = path.join('C:\\Users\\Windows\\AppData\\Local', 'Programs', 'orca', 'resources', 'bin', 'orca.exe')
+  assert.deepEqual(
+    resolveOrcaCommand(
+      { PATH: '', LOCALAPPDATA: 'C:\\Users\\Windows\\AppData\\Local' },
+      'win32',
+      (candidate) => candidate === localExe
+    ),
+    { file: localExe, viaCmd: false }
+  )
+  assert.deepEqual(
+    resolveOrcaCommand({ PATH: '/usr/local/bin' }, 'linux', (candidate) => candidate === '/usr/local/bin/orca'),
+    { file: '/usr/local/bin/orca', viaCmd: false }
+  )
+})
+
+test('runOrcaCli uses an args array, surfaces CLI JSON errors and enforces timeouts', async () => {
+  const ok = await runOrcaCli(['-e', 'process.stdout.write("ok")'], {
+    resolved: { file: process.execPath, viaCmd: false }
+  })
+  assert.equal(ok, 'ok')
+  await assert.rejects(
+    runOrcaCli(['-e', 'process.stdout.write(JSON.stringify({ok:false,error:{message:"没权限"}}));process.exit(1)'], {
+      resolved: { file: process.execPath, viaCmd: false }
+    }),
+    /没权限/
+  )
+  await assert.rejects(
+    runOrcaCli(['-e', 'setTimeout(() => {}, 5000)'], {
+      resolved: { file: process.execPath, viaCmd: false },
+      timeoutMs: 50
+    }),
+    (error: unknown) => (error as { code?: string }).code === 'timeout'
+  )
+})
+
+test('snapshot merges legacy map, respects concurrency 4 and reconciles the ledger', async () => {
+  const home = await tempHome()
+  try {
+    const mapPath = mapPathFor(home)
+    await mkdir(path.dirname(mapPath), { recursive: true })
+    const initialMap = withAssignment(
+      withAssignment(emptyMap(), '基米氖', 'cg1', 'gem-trade', 1),
+      '基米氖',
+      'cg2',
+      'gem-trade',
+      2
+    )
+    await writeFile(
+      mapPath,
+      JSON.stringify({
+        version: 1,
+        chats: {
+          基米氖: {
+            cg1: { project: initialMap.chats['基米氖'].cg1.project, updatedAt: 1 },
+            cg2: { project: initialMap.chats['基米氖'].cg2.project, updatedAt: 2 }
+          }
+        }
+      }),
+      'utf8'
+    )
+    const names = ['梅丽', '基米氖', '爱夏', '贝蒂', '安可', '洛可可', '维里奈']
+    const calls: string[][] = []
+    let active = 0
+    let peak = 0
+    const run: RunOrca = async (args) => {
+      calls.push([...args])
+      if (args[0] === 'bot' && args[1] === 'list') {
+        return JSON.stringify({ ok: true, result: { bots: names.map((name) => ({ name })), unreachable: [] } })
+      }
+      if (args[0] === 'repo' && args[1] === 'list') {
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        return JSON.stringify({
+          ok: true,
+          result: {
+            repos: [
+              { path: 'C:/agent_project/gem-trade-workspace/gem-trade', displayName: 'gem-trade' },
+              { path: 'C:/agent_project/XMapSeek', displayName: 'XMapSeek' }
+            ]
+          }
+        })
+      }
+      if (args[0] === 'bot' && args[1] === 'chats' && args[2] === '--bot') {
+        active += 1
+        peak = Math.max(peak, active)
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        active -= 1
+        const bot = args[3]
+        const chats =
+          bot === '基米氖'
+            ? [
+                chatJson('cg1', { title: 'Home', lastAsked: '璀璨宝石房间码修复' }),
+                chatJson('cg2', { closed: true, lastSaid: 'gem-trade 本地服务已起好' }),
+                chatJson('cx', { title: '别的事' })
+              ]
+            : bot === '梅丽'
+              ? [chatJson('cm1', { title: 'XMapSeek 设计', closed: true })]
+              : [chatJson(`c-${bot}`)]
+        return JSON.stringify({ ok: true, result: { bot, chats } })
+      }
+      throw new Error(`unexpected args: ${args.join(' ')}`)
+    }
+    const history = createProjectHistory({ run, homeDir: home, now: () => 999 })
+    const snap = await history.snapshot()
+    assert.equal(snap.totalBots, 7)
+    assert.equal(snap.totalChats, 9)
+    assert.equal(snap.closedCount, 2)
+    assert.equal(peak, 4)
+    assert.deepEqual(
+      snap.groups.map((group) => [group.project, group.chats.map((chat) => chat.id).sort()]),
+      [['gem-trade', ['cg1', 'cg2']]]
+    )
+    const mei = snap.unassigned.find((chat) => chat.id === 'cm1')
+    assert.equal(mei?.suggestion, 'XMapSeek')
+    assert.deepEqual(mei?.suggestions, ['XMapSeek'])
+    assert.equal(mei?.project, null)
+    assert.equal(snap.ledger.fetched, 9)
+    assert.equal(snap.ledger.assigned, 2)
+    assert.equal(snap.ledger.unassigned, 7)
+    assert.equal(snap.ledger.reconciled, true)
+    assert.equal(snap.failures.length, 0)
+    assert.ok(calls.some((args) => args.join('\u001f') === ['bot', 'chats', '--bot', '基米氖', '--all', '--json'].join('\u001f')))
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('snapshot coalesces concurrent refreshes and writes a body-free summary cache', async () => {
+  const home = await tempHome()
+  try {
+    let botLists = 0
+    let chatLists = 0
+    const run: RunOrca = async (args) => {
+      if (args[0] === 'bot' && args[1] === 'list') {
+        botLists += 1
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        return JSON.stringify({ ok: true, result: { bots: [{ name: '梅丽' }], unreachable: [] } })
+      }
+      if (args[0] === 'repo' && args[1] === 'list') {
+        await new Promise((resolve) => setTimeout(resolve, 15))
+        return JSON.stringify({ ok: true, result: { repos: [] } })
+      }
+      if (args[0] === 'bot' && args[1] === 'chats') {
+        chatLists += 1
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        return JSON.stringify({
+          ok: true,
+          result: {
+            bot: '梅丽',
+            chats: [
+              chatJson('cache-chat', {
+                title: '项目历史排查',
+                lastAsked: 'SECRET_CACHE_QUESTION',
+                lastSaid: 'SECRET_CACHE_ANSWER'
+              })
+            ]
+          }
+        })
+      }
+      throw new Error(`unexpected args: ${args.join(' ')}`)
+    }
+    const logs: string[] = []
+    const history = createProjectHistory({
+      run,
+      homeDir: home,
+      log: (message) => logs.push(message)
+    })
+
+    const [first, second] = await Promise.all([history.snapshot(), history.snapshot()])
+    assert.equal(first, second)
+    assert.equal(botLists, 1)
+    assert.equal(chatLists, 1)
+    assert.ok(logs.some((line) => line.includes('joined in-flight refresh')))
+
+    const cacheText = await readFile(cachePathFor(home), 'utf8')
+    const cacheFile = JSON.parse(cacheText)
+    assert.equal(cacheFile.version, 1)
+    assert.equal(cacheFile.snapshot.totalChats, 1)
+    assert.equal(cacheText.includes('SECRET_CACHE_QUESTION'), false)
+    assert.equal(cacheText.includes('SECRET_CACHE_ANSWER'), false)
+
+    const cached = await history.cached()
+    assert.ok(cached, 'cache should load after a snapshot')
+    assert.equal(cached.snapshot.unassigned[0].title, '项目历史排查')
+    assert.equal(cached.snapshot.unassigned[0].lastAsked, null)
+    assert.equal(cached.snapshot.unassigned[0].lastSaid, null)
+    assert.ok(logs.some((line) => line.includes('history.cached hit')))
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('cached snapshot returns null for missing, corrupt or unsupported cache files', async () => {
+  const home = await tempHome()
+  try {
+    const history = createProjectHistory({
+      run: async () => {
+        throw new Error('cache path must not invoke the CLI')
+      },
+      homeDir: home
+    })
+    assert.equal(await history.cached(), null)
+
+    const cachePath = cachePathFor(home)
+    await mkdir(path.dirname(cachePath), { recursive: true })
+    await writeFile(cachePath, '{ broken', 'utf8')
+    assert.equal(await history.cached(), null)
+
+    await writeFile(
+      cachePath,
+      JSON.stringify({ version: 2, savedAt: 1, snapshot: { groups: [], unassigned: [] } }),
+      'utf8'
+    )
+    assert.equal(await history.cached(), null)
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('snapshot surfaces per-bot failures and still reconciles everything fetched', async () => {
+  const home = await tempHome()
+  try {
+    const run: RunOrca = async (args) => {
+      if (args[1] === 'list' && args[0] === 'bot') {
+        return JSON.stringify({ ok: true, result: { bots: [{ name: '梅丽' }, { name: '爱夏' }], unreachable: ['远端：离线'] } })
+      }
+      if (args[1] === 'list' && args[0] === 'repo') return JSON.stringify({ ok: true, result: { repos: [] } })
+      if (args[3] === '爱夏') throw new Error('orca 调用超时（20000ms）')
+      return JSON.stringify({ ok: true, result: { chats: [chatJson('ok-1'), chatJson('ok-2', { closed: true })] } })
+    }
+    const snap = await createProjectHistory({ run, homeDir: home }).snapshot()
+    assert.equal(snap.totalBots, 2)
+    assert.equal(snap.totalChats, 2)
+    assert.equal(snap.ledger.fetched, 2)
+    assert.equal(snap.ledger.reconciled, true)
+    assert.ok(snap.failures.some((failure) => failure.scope === '聊天读取：爱夏' && failure.message.includes('超时')))
+    assert.ok(snap.failures.some((failure) => failure.scope === '不可达 Bot' && failure.message.includes('离线')))
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('assign and clear write UTF-8 JSON atomically, preserve other entries and protect corrupt maps', async () => {
+  const home = await tempHome()
+  try {
+    let clock = 100
+    const history = createProjectHistory({ run: async () => '{}', homeDir: home, now: () => ++clock })
+    const mapPath = mapPathFor(home)
+
+    const first = await history.assign({ bot: '基米氖', chatId: 'cg1', project: ' gem-trade ' })
+    assert.deepEqual(first, {
+      ok: true,
+      key: '基米氖\u001fcg1',
+      project: 'gem-trade',
+      projects: ['gem-trade'],
+      updatedAt: 101
+    })
+    const bytes = await readFile(mapPath)
+    assert.notEqual(bytes[0], 0xef)
+    const parsed = JSON.parse(bytes.toString('utf8'))
+    assert.deepEqual(parsed.chats['基米氖'].cg1, {
+      project: 'gem-trade',
+      projects: ['gem-trade'],
+      updatedAt: 101
+    })
+
+    const parallel = await Promise.all(
+      ['a', 'b', 'c', 'd', 'e'].map((chatId) =>
+        history.assign({ bot: '梅丽', chatId, project: `P-${chatId}` })
+      )
+    )
+    assert.ok(parallel.every((result) => result.ok))
+    const afterParallel = JSON.parse(await readFile(mapPath, 'utf8'))
+    assert.deepEqual(Object.keys(afterParallel.chats['梅丽']).sort(), ['a', 'b', 'c', 'd', 'e'])
+    assert.equal(afterParallel.chats['基米氖'].cg1.project, 'gem-trade')
+
+    const cleared = await history.clear({ bot: '基米氖', chatId: 'cg1' })
+    assert.equal(cleared.ok, true)
+    const afterClear = JSON.parse(await readFile(mapPath, 'utf8'))
+    assert.equal(afterClear.chats['基米氖'].cg1.project, null)
+    assert.deepEqual(afterClear.chats['基米氖'].cg1.projects, [])
+    assert.equal(afterClear.chats['梅丽'].e.project, 'P-e')
+
+    const bad = await history.assign({ bot: '梅丽', chatId: 'x', project: '   ' })
+    assert.deepEqual(bad, { ok: false, error: '缺少或无效的 project', code: 'invalid_input' })
+
+    await writeFile(mapPath, '{ broken', 'utf8')
+    const corrupt = await history.assign({ bot: '梅丽', chatId: 'x', project: 'XMapSeek' })
+    assert.equal(corrupt.ok, false)
+    assert.equal(corrupt.ok ? '' : corrupt.code, 'map_invalid')
+    assert.equal(await readFile(mapPath, 'utf8'), '{ broken')
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('writeMapAtomic removes its temp file when the rename fails', async () => {
+  const home = await tempHome()
+  try {
+    const blocked = path.join(home, 'blocked.json')
+    await mkdir(blocked)
+    await assert.rejects(writeMapAtomic(blocked, emptyMap()))
+    const entries = await readdir(home)
+    assert.deepEqual(entries, ['blocked.json'])
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('open calls the documented CLI shape, reopens the sidebar panel best-effort and returns structured errors', async () => {
+  const home = await tempHome()
+  try {
+    const calls: { args: readonly string[]; options: unknown }[] = []
+    let mode: 'ok' | 'throw' | 'okfalse' | 'reopen-fail' = 'ok'
+    const run: RunOrca = async (args, options) => {
+      calls.push({ args: [...args], options })
+      if (args[0] === 'plugin' && args[1] === 'open') {
+        if (mode === 'reopen-fail') throw new Error('no_workspace')
+        return JSON.stringify({ ok: true, result: { pluginKey: args[2], panelId: 'project-history-panel' } })
+      }
+      if (args[0] === 'plugin' && args[1] === 'list') {
+        return JSON.stringify({ ok: true, result: { plugins: [] } })
+      }
+      if (mode === 'throw') throw Object.assign(new Error('无法打开该聊天'), { code: 'cli_failed' })
+      if (mode === 'okfalse') return JSON.stringify({ ok: false, error: { message: '聊天不存在' } })
+      return JSON.stringify({ ok: true, result: { opened: true } })
+    }
+    const history = createProjectHistory({ run, homeDir: home, reopenPanelDelayMs: 0 })
+    assert.deepEqual(await history.open({ bot: '基米氖', chatId: 'cg1' }), { ok: true })
+    assert.deepEqual(calls[0].args, ['bot', 'chats', 'open', 'cg1', '--bot', '基米氖', '--focus', '--json'])
+    assert.deepEqual(calls[0].options, { timeoutMs: 20000, signal: undefined })
+    assert.deepEqual(calls[1].args, [
+      'plugin',
+      'open',
+      'local.project-history-panel',
+      '--panel',
+      'project-history-panel',
+      '--json'
+    ])
+
+    // Sidebar reopen failure must not fail the chat open result
+    mode = 'reopen-fail'
+    assert.deepEqual(await history.open({ bot: '基米氖', chatId: 'cg1' }), { ok: true })
+
+    mode = 'throw'
+    assert.deepEqual(await history.open({ bot: '基米氖', chatId: 'cg1' }), {
+      ok: false,
+      error: '无法打开该聊天',
+      code: 'cli_failed'
+    })
+    mode = 'okfalse'
+    assert.deepEqual(await history.open({ bot: '基米氖', chatId: 'cg1' }), {
+      ok: false,
+      error: '聊天不存在',
+      code: 'cli_failed'
+    })
+    const before = calls.length
+    assert.equal((await history.open({ bot: '', chatId: 'cg1' })).ok, false)
+    assert.equal((await history.open({ bot: '梅丽', chatId: '--help' })).ok, false)
+    assert.equal(calls.length, before)
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('updateMeta atomically saves multi-project tags, label, hidden and pinned and survives clear', async () => {
+  const home = await tempHome()
+  try {
+    let clock = 10
+    const history = createProjectHistory({
+      run: async () => '{}',
+      homeDir: home,
+      now: () => ++clock
+    })
+    const mapPath = mapPathFor(home)
+    const labeled = await history.updateMeta({
+      bot: '梅丽',
+      chatId: 'c1',
+      label: '  梅丽主窗  ·  Harness + Video Reader ',
+      pinned: true
+    })
+    assert.deepEqual(labeled, {
+      ok: true,
+      key: '梅丽\u001fc1',
+      project: null,
+      projects: [],
+      label: '梅丽主窗 · Harness + Video Reader',
+      hidden: false,
+      pinned: true,
+      updatedAt: 11
+    })
+
+    const multi = await history.updateMeta({
+      bot: '梅丽',
+      chatId: 'c1',
+      projects: [' harness ', 'video-understand-mcp', 'harness']
+    })
+    assert.deepEqual(multi, {
+      ok: true,
+      key: '梅丽\u001fc1',
+      project: 'harness',
+      projects: ['harness', 'video-understand-mcp'],
+      label: '梅丽主窗 · Harness + Video Reader',
+      hidden: false,
+      pinned: true,
+      updatedAt: 12
+    })
+    let map = JSON.parse(await readFile(mapPath, 'utf8'))
+    assert.deepEqual(map.chats['梅丽'].c1, {
+      project: 'harness',
+      projects: ['harness', 'video-understand-mcp'],
+      label: '梅丽主窗 · Harness + Video Reader',
+      pinned: true,
+      updatedAt: 12
+    })
+
+    const hidden = await history.updateMeta({ bot: '梅丽', chatId: 'c1', hidden: true })
+    assert.equal(hidden.ok, true)
+    if (hidden.ok) {
+      assert.equal(hidden.hidden, true)
+      assert.deepEqual(hidden.projects, ['harness', 'video-understand-mcp'])
+      assert.equal(hidden.pinned, true)
+    }
+
+    const cleared = await history.clear({ bot: '梅丽', chatId: 'c1' })
+    assert.equal(cleared.ok, true)
+    map = JSON.parse(await readFile(mapPath, 'utf8'))
+    assert.deepEqual(map.chats['梅丽'].c1, {
+      project: null,
+      projects: [],
+      label: '梅丽主窗 · Harness + Video Reader',
+      hidden: true,
+      pinned: true,
+      updatedAt: 14
+    })
+
+    assert.equal((await history.updateMeta({ bot: '梅丽', chatId: 'c1' })).ok, false)
+    assert.equal(
+      (await history.updateMeta({ bot: '梅丽', chatId: 'c1', pinned: 'yes' as unknown as boolean })).ok,
+      false
+    )
+    assert.equal(
+      (await history.updateMeta({ bot: '梅丽', chatId: 'c1', projects: ['   '] })).ok,
+      false
+    )
+
+    await writeFile(mapPath, '{ broken', 'utf8')
+    const corrupt = await history.updateMeta({ bot: '梅丽', chatId: 'c1', label: 'x' })
+    assert.equal(corrupt.ok ? '' : corrupt.code, 'map_invalid')
+    assert.equal(await readFile(mapPath, 'utf8'), '{ broken')
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('batchUpdate atomically applies multiple chat updates and rejects invalid batches', async () => {
+  const home = await tempHome()
+  try {
+    let clock = 50
+    const history = createProjectHistory({ run: async () => '{}', homeDir: home, now: () => ++clock })
+    const mapPath = mapPathFor(home)
+
+    const res = await history.batchUpdate({
+      updates: [
+        { bot: '梅丽', chatId: 'c1', projects: ['gem-trade', 'XMapSeek'] },
+        { bot: '贝蒂', chatId: 'c2', hidden: true }
+      ]
+    })
+    assert.equal(res.ok, true)
+    if (res.ok) {
+      assert.equal(res.updated.length, 2)
+      assert.deepEqual(res.updated[0].projects, ['gem-trade', 'XMapSeek'])
+      assert.equal(res.updated[1].hidden, true)
+    }
+    const saved = JSON.parse(await readFile(mapPath, 'utf8'))
+    assert.deepEqual(saved.chats['梅丽'].c1.projects, ['gem-trade', 'XMapSeek'])
+    assert.equal(saved.chats['贝蒂'].c2.hidden, true)
+
+    assert.equal((await history.batchUpdate({ updates: [] })).ok, false)
+    assert.equal(
+      (await history.batchUpdate({ updates: [{ bot: '', chatId: 'c1', hidden: true }] })).ok,
+      false
+    )
+
+    await writeFile(mapPath, '{ broken', 'utf8')
+    const corrupt = await history.batchUpdate({
+      updates: [{ bot: '梅丽', chatId: 'c1', hidden: true }]
+    })
+    assert.equal(corrupt.ok ? '' : corrupt.code, 'map_invalid')
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('syncBotAvatars copies bot avatars into plugin assets and maps by bot name', async () => {
+  const home = await tempHome()
+  const pluginDir = await tempHome()
+  try {
+    const botDir = path.join(home, '.orca', 'bots', 'bot-4')
+    await mkdir(botDir, { recursive: true })
+    await writeFile(path.join(botDir, 'bot.json'), JSON.stringify({ name: '梅丽' }), 'utf8')
+    await writeFile(path.join(botDir, 'avatar.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+
+    const avatars = await syncBotAvatars(home, pluginDir)
+    assert.deepEqual(avatars, { 梅丽: 'assets/avatars/bot-4.png' })
+    const copied = await readFile(path.join(pluginDir, 'assets', 'avatars', 'bot-4.png'))
+    assert.equal(copied.length, 4)
+
+    // Second sync reuses cached copy without failing
+    const again = await syncBotAvatars(home, pluginDir)
+    assert.deepEqual(again, { 梅丽: 'assets/avatars/bot-4.png' })
+  } finally {
+    await rm(home, { recursive: true, force: true })
+    await rm(pluginDir, { recursive: true, force: true })
+  }
+})

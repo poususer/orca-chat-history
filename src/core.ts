@@ -1,0 +1,1360 @@
+// Pure data rules for the project-history plugin: CLI validation, mapping, attribution and ledger.
+// No Node or Orca imports here so the panel, worker and tests share the exact same logic.
+
+export type CliBot = { name: string; self: boolean }
+
+export type CliRepo = { path: string; displayName: string }
+
+export type RawChat = {
+  id: string
+  title: string | null
+  lastActivityAt: number
+  lastAsked: string | null
+  lastSaid: string | null
+  home: boolean
+  self: boolean
+  closed: boolean
+  reason: string | null
+}
+
+export type ProjectChatMapEntry = {
+  /** Legacy primary project kept in sync with projects[0] ?? null for backward compatibility. */
+  project: string | null
+  /** Multi-project tags. An empty array means explicitly unassigned (overrides repo-doc). */
+  projects: string[]
+  label?: string
+  hidden?: boolean
+  pinned?: boolean
+  updatedAt: number
+}
+
+export type ProjectChatMap = {
+  version: 1
+  aliases?: Record<string, string[]>
+  chats: Record<string, Record<string, ProjectChatMapEntry>>
+}
+
+export type AssignmentSource = 'map' | 'repo-doc'
+
+export type HistoryChat = RawChat & {
+  key: string
+  bot: string
+  label: string | null
+  hidden: boolean
+  pinned: boolean
+  isOneOff: boolean
+  displayTitle: string
+  /** Primary project (projects[0] ?? null), kept for backward compatibility. */
+  project: string | null
+  /** All assigned project tags for this chat. */
+  projects: string[]
+  source: AssignmentSource | null
+  /** Unique repo/project suggestion when exactly one matches, else null. */
+  suggestion: string | null
+  /** All matched project suggestions (including multi-project matches). */
+  suggestions: string[]
+  conflict: string | null
+}
+
+export type ProjectGroup = { project: string; chats: HistoryChat[] }
+export type BotGroup = { bot: string; chats: HistoryChat[] }
+
+export type SnapshotFailure = { scope: string; message: string }
+
+export type HistoryLedger = {
+  fetched: number
+  assigned: number
+  unassigned: number
+  reconciled: boolean
+}
+
+export type HistorySnapshot = {
+  generatedAt: number
+  totalBots: number
+  botNames: string[]
+  /** Optional relative plugin asset paths for Bot avatars (e.g. `assets/avatars/bot-4.png`). */
+  botAvatars?: Record<string, string>
+  totalChats: number
+  closedCount: number
+  /** Canonical deduplicated list of all fetched chats. */
+  chats: HistoryChat[]
+  groups: ProjectGroup[]
+  unassigned: HistoryChat[]
+  unassignedWithSuggestion: number
+  projects: string[]
+  ledger: HistoryLedger
+  failures: SnapshotFailure[]
+  warnings: string[]
+}
+
+export type SnapshotCacheFile = {
+  version: 1
+  savedAt: number
+  snapshot: HistorySnapshot
+}
+
+const CACHE_CHAT_LIMIT = 2000
+const CACHE_GROUP_LIMIT = 500
+export const PROJECT_NAME_MAX = 120
+export const MAX_PROJECTS_PER_CHAT = 20
+export const MAX_BATCH_UPDATES = 200
+
+export type RepoDocBindings = {
+  byChatId: Record<string, string[]>
+  conflicts: string[]
+}
+
+export type HistoryAssignInput = {
+  bot: string
+  chatId: string
+  project: string
+  label?: string | null
+}
+export type HistoryClearInput = { bot: string; chatId: string }
+export type HistoryOpenInput = { bot: string; chatId: string }
+
+export type ChatMetaPatch = {
+  project?: string | null
+  projects?: readonly string[]
+  label?: string | null
+  hidden?: boolean
+  pinned?: boolean
+}
+export type HistoryUpdateMetaInput = {
+  bot: string
+  chatId: string
+  project?: string | null
+  projects?: readonly string[]
+  label?: string | null
+  hidden?: boolean
+  pinned?: boolean
+}
+
+export type HistoryBatchUpdateInput = {
+  updates: readonly HistoryUpdateMetaInput[]
+}
+
+export type AssignResult =
+  | { ok: true; key: string; project: string; projects: string[]; updatedAt: number }
+  | { ok: false; error: string; code: string }
+
+export type ClearResult =
+  | { ok: true; key: string; updatedAt: number }
+  | { ok: false; error: string; code: string }
+
+export type MetaResult =
+  | {
+      ok: true
+      key: string
+      project: string | null
+      projects: string[]
+      label: string | null
+      hidden: boolean
+      pinned: boolean
+      updatedAt: number
+    }
+  | { ok: false; error: string; code: string }
+
+export type BatchUpdateItem = {
+  key: string
+  project: string | null
+  projects: string[]
+  label: string | null
+  hidden: boolean
+  pinned: boolean
+}
+
+export type BatchUpdateResult =
+  | { ok: true; updated: BatchUpdateItem[]; updatedAt: number }
+  | { ok: false; error: string; code: string }
+
+export type OpenResult = { ok: true } | { ok: false; error: string; code: string }
+
+export type FocusedWorkspaceContext = {
+  workspaceId?: string
+  branch: string
+  displayName: string
+  terminals?: { id: string; title?: string }[]
+}
+
+export const TITLE_MAX = 32
+export const PREVIEW_MAX = 45
+export const LABEL_MAX = 80
+
+export class HistoryFormatError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'HistoryFormatError'
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function requiredString(value: unknown, label: string): string {
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new HistoryFormatError(`${label} 必须是非空字符串`)
+  }
+  return value.trim()
+}
+
+function optionalString(value: unknown, label: string): string | null {
+  if (value === undefined || value === null) return null
+  if (typeof value !== 'string') throw new HistoryFormatError(`${label} 必须是字符串或 null`)
+  return value
+}
+
+function optionalBoolean(value: unknown, label: string): boolean {
+  if (value === undefined) return false
+  if (typeof value !== 'boolean') throw new HistoryFormatError(`${label} 必须是布尔值`)
+  return value
+}
+
+export function normalizeProjectName(value: string | null | undefined): string {
+  if (typeof value !== 'string') return ''
+  if (/[\r\n]/.test(value)) return ''
+  const clean = value.replace(/\s+/g, ' ').trim()
+  if (!clean || clean.length > PROJECT_NAME_MAX) return ''
+  return clean
+}
+
+export function normalizeProjects(values: readonly (string | null | undefined)[]): string[] {
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const raw of values) {
+    const clean = normalizeProjectName(raw)
+    if (!clean || seen.has(clean)) continue
+    seen.add(clean)
+    result.push(clean)
+    if (result.length >= MAX_PROJECTS_PER_CHAT) break
+  }
+  return result
+}
+
+function cliErrorText(raw: Record<string, unknown>): string {
+  const error = raw.error
+  if (typeof error === 'string' && error.trim()) return error.trim()
+  if (isRecord(error) && typeof error.message === 'string' && error.message.trim()) {
+    return error.message.trim()
+  }
+  return 'orca 返回 ok:false'
+}
+
+function unwrapResult(raw: unknown, label: string): Record<string, unknown> {
+  if (!isRecord(raw)) throw new HistoryFormatError(`${label} 返回的不是 JSON 对象`)
+  if (raw.ok === false) throw new HistoryFormatError(cliErrorText(raw))
+  if (!isRecord(raw.result)) throw new HistoryFormatError(`${label} 缺少 result 对象`)
+  return raw.result
+}
+
+export function parseBotList(raw: unknown): { bots: CliBot[]; unreachable: string[] } {
+  const result = unwrapResult(raw, 'orca bot list')
+  if (!Array.isArray(result.bots)) throw new HistoryFormatError('orca bot list 缺少 bots 数组')
+  const seen = new Set<string>()
+  const bots: CliBot[] = result.bots.map((item, index) => {
+    if (!isRecord(item)) throw new HistoryFormatError(`bots[${index}] 不是对象`)
+    const name = requiredString(item.name, `bots[${index}].name`)
+    if (seen.has(name)) throw new HistoryFormatError(`orca bot list 出现重复 Bot：${name}`)
+    seen.add(name)
+    return { name, self: optionalBoolean(item.self, `bots[${index}].self`) }
+  })
+  const unreachable: string[] = []
+  if (Array.isArray(result.unreachable)) {
+    for (const item of result.unreachable) {
+      if (typeof item === 'string' && item.trim()) unreachable.push(item.trim())
+      else if (isRecord(item) && typeof item.name === 'string') {
+        const reason = typeof item.reason === 'string' && item.reason.trim() ? `：${item.reason.trim()}` : ''
+        unreachable.push(`${item.name.trim()}${reason}`)
+      } else unreachable.push(String(item))
+    }
+  }
+  return { bots, unreachable }
+}
+
+export function parseChatList(raw: unknown, botName: string): RawChat[] {
+  const result = unwrapResult(raw, `orca bot chats（${botName}）`)
+  if (!Array.isArray(result.chats)) throw new HistoryFormatError(`orca bot chats（${botName}）缺少 chats 数组`)
+  const seen = new Set<string>()
+  return result.chats.map((item, index) => {
+    const label = `chats[${index}]`
+    if (!isRecord(item)) throw new HistoryFormatError(`${label} 不是对象`)
+    const id = requiredString(item.id, `${label}.id`)
+    if (seen.has(id)) throw new HistoryFormatError(`${botName} 的聊天列表出现重复 ID：${id}`)
+    seen.add(id)
+    if (typeof item.lastActivityAt !== 'number' || !Number.isFinite(item.lastActivityAt)) {
+      throw new HistoryFormatError(`${label}.lastActivityAt 必须是有限数字`)
+    }
+    return {
+      id,
+      title: optionalString(item.title, `${label}.title`),
+      lastActivityAt: item.lastActivityAt,
+      lastAsked: optionalString(item.lastAsked, `${label}.lastAsked`),
+      lastSaid: optionalString(item.lastSaid, `${label}.lastSaid`),
+      home: optionalBoolean(item.home, `${label}.home`),
+      self: optionalBoolean(item.self, `${label}.self`),
+      closed: optionalBoolean(item.closed, `${label}.closed`),
+      reason: optionalString(item.reason, `${label}.reason`)
+    }
+  })
+}
+
+export function parseRepoList(raw: unknown): CliRepo[] {
+  const result = unwrapResult(raw, 'orca repo list')
+  if (!Array.isArray(result.repos)) throw new HistoryFormatError('orca repo list 缺少 repos 数组')
+  return result.repos.map((item, index) => {
+    if (!isRecord(item)) throw new HistoryFormatError(`repos[${index}] 不是对象`)
+    const repoPath = requiredString(item.path, `repos[${index}].path`)
+    const displayName =
+      typeof item.displayName === 'string' && item.displayName.trim()
+        ? item.displayName.trim()
+        : baseName(repoPath)
+    return { path: repoPath, displayName }
+  })
+}
+
+export function emptyMap(): ProjectChatMap {
+  return { version: 1, chats: {} }
+}
+
+function parseAliases(raw: unknown): Record<string, string[]> | undefined {
+  if (raw === undefined || raw === null) return undefined
+  if (!isRecord(raw)) throw new HistoryFormatError('映射文件的 aliases 必须是对象')
+  const aliases: Record<string, string[]> = {}
+  for (const [projectKey, list] of Object.entries(raw)) {
+    const project = normalizeProjectName(projectKey)
+    if (!project) throw new HistoryFormatError('映射文件的 aliases 包含无效项目名')
+    if (!Array.isArray(list)) throw new HistoryFormatError(`aliases.${project} 必须是字符串数组`)
+    const cleanList: string[] = []
+    const seen = new Set<string>()
+    for (const item of list) {
+      if (typeof item !== 'string') throw new HistoryFormatError(`aliases.${project} 的元素必须是字符串`)
+      const clean = cleanText(item)
+      if (!clean || seen.has(clean.toLowerCase())) continue
+      seen.add(clean.toLowerCase())
+      cleanList.push(clean)
+    }
+    if (cleanList.length > 0) aliases[project] = cleanList
+  }
+  return Object.keys(aliases).length > 0 ? aliases : undefined
+}
+
+export function parseProjectChatMap(raw: unknown): ProjectChatMap {
+  if (!isRecord(raw) || raw.version !== 1) {
+    throw new HistoryFormatError('映射文件必须是 version 1 的 JSON 对象')
+  }
+  if (!isRecord(raw.chats)) throw new HistoryFormatError('映射文件缺少 chats 对象')
+  const aliases = parseAliases(raw.aliases)
+  const chats: Record<string, Record<string, ProjectChatMapEntry>> = {}
+  for (const [botName, entries] of Object.entries(raw.chats)) {
+    const bot = botName.trim()
+    if (!bot) throw new HistoryFormatError('映射文件包含空 Bot 名')
+    if (!isRecord(entries)) throw new HistoryFormatError(`映射文件中 ${bot} 的条目必须是对象`)
+    const cleanEntries: Record<string, ProjectChatMapEntry> = {}
+    for (const [chatId, entry] of Object.entries(entries)) {
+      const id = chatId.trim()
+      if (!id) throw new HistoryFormatError(`映射文件中 ${bot} 包含空聊天 ID`)
+      if (!isRecord(entry)) throw new HistoryFormatError(`映射条目 ${bot}/${id} 必须是对象`)
+
+      let projects: string[]
+      if (entry.projects !== undefined) {
+        if (!Array.isArray(entry.projects)) {
+          throw new HistoryFormatError(`映射条目 ${bot}/${id} 的 projects 必须是字符串数组`)
+        }
+        for (const item of entry.projects) {
+          if (typeof item !== 'string') {
+            throw new HistoryFormatError(`映射条目 ${bot}/${id} 的 projects 元素必须是字符串`)
+          }
+        }
+        projects = normalizeProjects(entry.projects as string[])
+      } else if (entry.project === null) {
+        projects = []
+      } else if (typeof entry.project === 'string') {
+        const clean = normalizeProjectName(entry.project)
+        projects = clean ? [clean] : []
+      } else {
+        throw new HistoryFormatError(`映射条目 ${bot}/${id} 的 project 必须是字符串或 null`)
+      }
+      const project = projects[0] ?? null
+
+      let label: string | undefined
+      if (entry.label !== undefined && entry.label !== null) {
+        if (typeof entry.label !== 'string') {
+          throw new HistoryFormatError(`映射条目 ${bot}/${id} 的 label 必须是字符串`)
+        }
+        label = normalizeLabel(entry.label) || undefined
+      }
+      let hidden = false
+      if (entry.hidden !== undefined && entry.hidden !== null) {
+        if (typeof entry.hidden !== 'boolean') {
+          throw new HistoryFormatError(`映射条目 ${bot}/${id} 的 hidden 必须是布尔值`)
+        }
+        hidden = entry.hidden
+      }
+      let pinned = false
+      if (entry.pinned !== undefined && entry.pinned !== null) {
+        if (typeof entry.pinned !== 'boolean') {
+          throw new HistoryFormatError(`映射条目 ${bot}/${id} 的 pinned 必须是布尔值`)
+        }
+        pinned = entry.pinned
+      }
+      const updatedAt = entry.updatedAt === undefined ? 0 : entry.updatedAt
+      if (typeof updatedAt !== 'number' || !Number.isFinite(updatedAt)) {
+        throw new HistoryFormatError(`映射条目 ${bot}/${id} 的 updatedAt 必须是数字`)
+      }
+      const clean: ProjectChatMapEntry = { project, projects, updatedAt }
+      if (label) clean.label = label
+      if (hidden) clean.hidden = true
+      if (pinned) clean.pinned = true
+      cleanEntries[id] = clean
+    }
+    chats[bot] = cleanEntries
+  }
+  return aliases ? { version: 1, aliases, chats } : { version: 1, chats }
+}
+
+export function parseProjectChatMapText(text: string): ProjectChatMap {
+  let raw: unknown
+  try {
+    raw = JSON.parse(text.replace(/^\uFEFF/, ''))
+  } catch {
+    throw new HistoryFormatError('映射文件不是合法 JSON')
+  }
+  return parseProjectChatMap(raw)
+}
+
+export function withAssignment(
+  map: ProjectChatMap,
+  bot: string,
+  chatId: string,
+  project: string | null,
+  updatedAt: number
+): ProjectChatMap {
+  return withMeta(map, bot, chatId, { project }, updatedAt)
+}
+
+export function withMeta(
+  map: ProjectChatMap,
+  bot: string,
+  chatId: string,
+  patch: ChatMetaPatch,
+  updatedAt: number
+): ProjectChatMap {
+  const previous = map.chats[bot]?.[chatId]
+  let projects: string[]
+  if (patch.projects !== undefined) {
+    projects = normalizeProjects(patch.projects)
+  } else if (patch.project !== undefined) {
+    const clean = normalizeProjectName(patch.project)
+    projects = clean ? [clean] : []
+  } else {
+    projects = previous ? [...previous.projects] : []
+  }
+  const project = projects[0] ?? null
+  const label =
+    patch.label !== undefined
+      ? normalizeLabel(patch.label ?? '') || undefined
+      : previous?.label
+  const hidden = patch.hidden !== undefined ? patch.hidden : previous?.hidden === true
+  const pinned = patch.pinned !== undefined ? patch.pinned : previous?.pinned === true
+  const entry: ProjectChatMapEntry = { project, projects, updatedAt }
+  if (label) entry.label = label
+  if (hidden) entry.hidden = true
+  if (pinned) entry.pinned = true
+  const next: ProjectChatMap = {
+    version: 1,
+    ...(map.aliases ? { aliases: map.aliases } : {}),
+    chats: {
+      ...map.chats,
+      [bot]: { ...(map.chats[bot] ?? {}), [chatId]: entry }
+    }
+  }
+  return next
+}
+
+export function serializeMap(map: ProjectChatMap): string {
+  const chats: Record<string, Record<string, ProjectChatMapEntry>> = {}
+  for (const bot of Object.keys(map.chats).sort()) {
+    const entries = map.chats[bot]
+    const sorted: Record<string, ProjectChatMapEntry> = {}
+    for (const chatId of Object.keys(entries).sort()) {
+      const entry = entries[chatId]
+      const projects = normalizeProjects(entry.projects)
+      const project = projects[0] ?? null
+      const label = entry.label ? normalizeLabel(entry.label) : ''
+      const out: ProjectChatMapEntry = {
+        project,
+        projects,
+        ...(label ? { label } : {}),
+        ...(entry.hidden ? { hidden: true } : {}),
+        ...(entry.pinned ? { pinned: true } : {}),
+        updatedAt: entry.updatedAt
+      }
+      sorted[chatId] = out
+    }
+    if (Object.keys(sorted).length > 0) chats[bot] = sorted
+  }
+  const aliases: Record<string, string[]> = {}
+  if (map.aliases) {
+    for (const project of Object.keys(map.aliases).sort()) {
+      const list = map.aliases[project]?.map((item) => cleanText(item)).filter(Boolean) ?? []
+      if (list.length > 0) aliases[project] = list
+    }
+  }
+  const body =
+    Object.keys(aliases).length > 0
+      ? { version: 1, aliases, chats }
+      : { version: 1, chats }
+  return `${JSON.stringify(body, null, 2)}\n`
+}
+
+export function jointKey(bot: string, chatId: string): string {
+  return `${bot}\u001f${chatId}`
+}
+
+function baseName(value: string): string {
+  const parts = value.replace(/\\/g, '/').replace(/\/+$/, '').split('/')
+  return parts[parts.length - 1] || value
+}
+
+function cleanText(value: string | null | undefined): string {
+  return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : ''
+}
+
+export function clipText(value: string | null | undefined, max = 240): string | null {
+  const clean = cleanText(value)
+  if (!clean) return null
+  const chars = Array.from(clean)
+  return chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : clean
+}
+
+export function normalizeLabel(value: string | null | undefined): string {
+  const clean = cleanText(value)
+  if (!clean) return ''
+  const chars = Array.from(clean)
+  return chars.length > LABEL_MAX ? chars.slice(0, LABEL_MAX).join('') : clean
+}
+
+export function cleanMarkdownText(value: string | null | undefined): string {
+  if (typeof value !== 'string') return ''
+  let text = value.replace(/\r\n?/g, '\n')
+  text = text.replace(/```[^\n]*\n?/g, ' ')
+  text = text.replace(/!\[([^\]]*)\]\([^)]*\)/g, ' $1 ')
+  text = text.replace(/\[([^\]]+)\]\([^)]*\)/g, ' $1 ')
+  text = text.replace(/^[ \t]{0,3}(?:#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+|\d+[.)][ \t]+)/gm, ' ')
+  text = text.replace(/<[^>]+>/g, ' ')
+  text = text.replace(/\*\*|__|~~|[*`#]/g, ' ')
+  return text.replace(/\s+/g, ' ').trim()
+}
+
+function clipChars(value: string, max: number): string {
+  const chars = Array.from(value)
+  return chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : value
+}
+
+export function displayTitleFor(
+  chat: Pick<RawChat, 'id' | 'title' | 'lastAsked' | 'lastSaid'> & { label?: string | null }
+): string {
+  const label = cleanMarkdownText(chat.label)
+  if (label) return clipChars(label, 40)
+  const title = cleanMarkdownText(chat.title)
+  if (title) return clipChars(title, TITLE_MAX)
+  const asked = cleanMarkdownText(chat.lastAsked)
+  if (asked) return clipChars(asked, TITLE_MAX)
+  const said = cleanMarkdownText(chat.lastSaid)
+  if (said) return clipChars(said, TITLE_MAX)
+  return `聊天 ${chat.id.slice(0, 8)}`
+}
+
+export function chatPreviewFor(
+  chat: Pick<RawChat, 'title' | 'lastAsked' | 'lastSaid'> & { label?: string | null }
+): string | null {
+  const label = cleanMarkdownText(chat.label)
+  const title = cleanMarkdownText(chat.title)
+  const asked = cleanMarkdownText(chat.lastAsked)
+  const said = cleanMarkdownText(chat.lastSaid)
+  const headline = label || title || asked || said
+  let preview = ''
+  if (asked && asked !== headline) preview = asked
+  else if (said && said !== headline) preview = said
+  return preview ? clipChars(preview, PREVIEW_MAX) : null
+}
+
+export function repoProjectName(repo: CliRepo): string | null {
+  const name = repo.displayName.trim()
+  if (name && name !== '~') return name
+  if (name === '~') return null
+  const base = baseName(repo.path)
+  return base && base !== 'Windows' && base !== 'Users' ? base : null
+}
+
+export function projectNamesFromRepos(repos: readonly CliRepo[]): string[] {
+  const names = new Set<string>()
+  for (const repo of repos) {
+    const name = repoProjectName(repo)
+    if (name) names.add(name)
+  }
+  return [...names].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'))
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function nameMatches(text: string, alias: string): boolean {
+  if (alias.length < 2) return false
+  const pre = /^[a-z0-9]/.test(alias) ? '(?:^|[^a-z0-9])' : ''
+  const post = /[a-z0-9]$/.test(alias) ? '(?:$|[^a-z0-9])' : ''
+  return new RegExp(`${pre}${escapeRegExp(alias)}${post}`, 'i').test(text)
+}
+
+export type SuggestOptions = {
+  extraProjects?: readonly string[]
+  aliases?: Readonly<Record<string, readonly string[]>>
+}
+
+export function suggestProjects(
+  chat: Pick<RawChat, 'title' | 'lastAsked' | 'lastSaid'>,
+  repos: readonly CliRepo[],
+  options: SuggestOptions = {}
+): string[] {
+  const raw = [chat.title, chat.lastAsked, chat.lastSaid]
+    .filter((part): part is string => typeof part === 'string' && part.trim() !== '')
+    .join('\n')
+  if (!raw) return []
+  const text = raw.toLowerCase()
+  const slashText = text.replace(/\\/g, '/')
+  const hits = new Set<string>()
+  for (const repo of repos) {
+    const project = repoProjectName(repo)
+    if (!project) continue
+    const aliases = [project, baseName(repo.path)].filter(
+      (alias, index, all) => alias && alias !== '~' && all.indexOf(alias) === index
+    )
+    let hit = aliases.some((alias) => nameMatches(text, alias.toLowerCase()))
+    if (!hit) {
+      const pathAlias = repo.path.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+      if (pathAlias.length >= 4 && slashText.includes(pathAlias)) hit = true
+    }
+    if (hit) hits.add(project)
+  }
+  if (options.extraProjects) {
+    for (const rawProject of options.extraProjects) {
+      const project = normalizeProjectName(rawProject)
+      if (!project || project === '~' || hits.has(project)) continue
+      if (nameMatches(text, project.toLowerCase())) hits.add(project)
+    }
+  }
+  if (options.aliases) {
+    for (const [rawProject, aliasList] of Object.entries(options.aliases)) {
+      const project = normalizeProjectName(rawProject)
+      if (!project || hits.has(project) || !Array.isArray(aliasList)) continue
+      if (aliasList.some((alias) => nameMatches(text, cleanText(alias).toLowerCase()))) {
+        hits.add(project)
+      }
+    }
+  }
+  return [...hits].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN') || a.localeCompare(b))
+}
+
+export function suggestProject(
+  chat: Pick<RawChat, 'title' | 'lastAsked' | 'lastSaid'>,
+  repos: readonly CliRepo[],
+  options: SuggestOptions = {}
+): string | null {
+  const hits = suggestProjects(chat, repos, options)
+  return hits.length === 1 ? hits[0] : null
+}
+
+/** Resolve Orca's focused workspace display name to a known project name when possible. */
+export function resolveWorkspaceProject(
+  context: FocusedWorkspaceContext | null | undefined,
+  knownProjects: readonly string[],
+  botNames: readonly string[] = []
+): string | null {
+  if (!context) return null
+  const display = cleanText(context.displayName)
+  if (!display || display === '~') return null
+  const botSet = new Set(botNames.map((name) => name.trim().toLowerCase()))
+  const loweredDisplay = display.toLowerCase()
+  if (botSet.has(loweredDisplay)) return null
+
+  const exact = knownProjects.find((project) => project.toLowerCase() === loweredDisplay)
+  if (exact) return exact
+
+  const base = baseName(display).toLowerCase()
+  const exactBase = knownProjects.find((project) => project.toLowerCase() === base)
+  if (exactBase) return exactBase
+
+  const matched = knownProjects.filter((project) => nameMatches(loweredDisplay, project.toLowerCase()))
+  return matched.length === 1 ? matched[0] : null
+}
+
+const AUTOMATION_TITLE_RE =
+  /(?:\brun\s+\d+\b|定时任务|自动评估|素材评估|\bcron\b|\bautomation\b|\bscheduled\b)/i
+const AGENT_MAIL_PREFIX_RE = /^(?:────|----)\s*From:/i
+
+export function isOneOffChat(
+  chat: Pick<RawChat, 'home' | 'title' | 'lastAsked'> & {
+    pinned?: boolean
+    label?: string | null
+    projects?: readonly string[]
+  },
+  botNames: readonly string[] = []
+): boolean {
+  if (chat.home || chat.pinned || Boolean(chat.label) || (chat.projects && chat.projects.length > 0)) {
+    return false
+  }
+  const title = cleanText(chat.title)
+  if (title.toLowerCase() === 'home') return false
+  if (title) {
+    if (AUTOMATION_TITLE_RE.test(title)) return true
+    for (const name of botNames) {
+      const cleanName = name.trim()
+      if (!cleanName) continue
+      if (title.startsWith(`${cleanName}:`) || title.startsWith(`${cleanName}：`)) {
+        return true
+      }
+    }
+  }
+  const asked = cleanText(chat.lastAsked)
+  if (asked && AGENT_MAIL_PREFIX_RE.test(asked)) return true
+  return false
+}
+
+export function isImportantChat(
+  chat: Pick<HistoryChat, 'home' | 'pinned' | 'label' | 'projects'>
+): boolean {
+  return chat.pinned || chat.home || chat.projects.length > 0 || Boolean(chat.label)
+}
+
+function parseRepoBindingProjects(value: unknown): string[] {
+  if (typeof value === 'string') {
+    const clean = normalizeProjectName(value)
+    return clean ? [clean] : []
+  }
+  if (Array.isArray(value)) {
+    return normalizeProjects(value.filter((item): item is string => typeof item === 'string'))
+  }
+  if (isRecord(value)) {
+    if (Array.isArray(value.projects)) {
+      return normalizeProjects(value.projects.filter((item): item is string => typeof item === 'string'))
+    }
+    if (typeof value.project === 'string') {
+      const clean = normalizeProjectName(value.project)
+      return clean ? [clean] : []
+    }
+  }
+  return []
+}
+
+export function collectRepoBindings(
+  docs: readonly { source: string; markdown: string }[]
+): { bindings: RepoDocBindings; warnings: string[] } {
+  const seen = new Map<string, Set<string>>()
+  const warnings: string[] = []
+  for (const doc of docs) {
+    const blockPattern = /```[ \t]*orca-project-chat-map[ \t]*\r?\n([\s\S]*?)```/g
+    let match: RegExpExecArray | null
+    while ((match = blockPattern.exec(doc.markdown)) !== null) {
+      let raw: unknown
+      try {
+        raw = JSON.parse(match[1].replace(/^\uFEFF/, ''))
+      } catch {
+        warnings.push(`${doc.source}：orca-project-chat-map 块不是合法 JSON，已忽略`)
+        continue
+      }
+      if (!isRecord(raw)) {
+        warnings.push(`${doc.source}：orca-project-chat-map 块必须是 JSON 对象，已忽略`)
+        continue
+      }
+      for (const [chatId, value] of Object.entries(raw)) {
+        const id = chatId.trim()
+        const projects = parseRepoBindingProjects(value)
+        if (!id || projects.length === 0) {
+          warnings.push(`${doc.source}：忽略无效归属条目 ${id || '(空)'}`)
+          continue
+        }
+        const key = projects.join('\u001f')
+        const variants = seen.get(id) ?? new Set<string>()
+        variants.add(key)
+        seen.set(id, variants)
+      }
+    }
+  }
+  const byChatId: Record<string, string[]> = {}
+  const conflicts: string[] = []
+  for (const [chatId, variants] of seen) {
+    if (variants.size === 1) {
+      byChatId[chatId] = [...variants][0].split('\u001f')
+    } else {
+      conflicts.push(chatId)
+    }
+  }
+  return { bindings: { byChatId, conflicts }, warnings }
+}
+
+export type BuildSnapshotInput = {
+  now: number
+  bots: readonly CliBot[]
+  fetched: readonly { bot: string; chats: readonly RawChat[] }[]
+  repos: readonly CliRepo[]
+  map: ProjectChatMap
+  repoBindings: RepoDocBindings
+  botAvatars?: Readonly<Record<string, string>>
+  failures?: readonly SnapshotFailure[]
+  warnings?: readonly string[]
+}
+
+type SnapshotMeta = {
+  generatedAt: number
+  botNames: string[]
+  botAvatars?: Record<string, string>
+  baseProjects: string[]
+  failures: SnapshotFailure[]
+  warnings: string[]
+}
+
+export function sortChats(chats: HistoryChat[]): HistoryChat[] {
+  return chats.sort((a, b) => {
+    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1
+    if (a.home !== b.home) return a.home ? -1 : 1
+    return b.lastActivityAt - a.lastActivityAt || a.key.localeCompare(b.key)
+  })
+}
+
+export function groupChatsByBot(
+  chats: readonly HistoryChat[],
+  botOrder: readonly string[] = []
+): BotGroup[] {
+  const grouped = new Map<string, HistoryChat[]>()
+  for (const chat of chats) {
+    const list = grouped.get(chat.bot) ?? []
+    list.push(chat)
+    grouped.set(chat.bot, list)
+  }
+  const orderIndex = new Map<string, number>()
+  botOrder.forEach((name, idx) => orderIndex.set(name, idx))
+  return [...grouped.entries()]
+    .map(([bot, list]) => ({ bot, chats: sortChats([...list]) }))
+    .sort((a, b) => {
+      const aLatest = Math.max(...a.chats.map((c) => c.lastActivityAt))
+      const bLatest = Math.max(...b.chats.map((c) => c.lastActivityAt))
+      if (aLatest !== bLatest) return bLatest - aLatest
+      const aIdx = orderIndex.get(a.bot) ?? Number.MAX_SAFE_INTEGER
+      const bIdx = orderIndex.get(b.bot) ?? Number.MAX_SAFE_INTEGER
+      if (aIdx !== bIdx) return aIdx - bIdx
+      return a.bot.localeCompare(b.bot, 'zh-Hans-CN') || a.bot.localeCompare(b.bot)
+    })
+}
+
+function uniqueSorted(values: readonly string[]): string[] {
+  return [...new Set(values)].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN') || a.localeCompare(b))
+}
+
+function collectMapProjectNames(map: ProjectChatMap): string[] {
+  const names = new Set<string>()
+  for (const entries of Object.values(map.chats)) {
+    for (const entry of Object.values(entries)) {
+      for (const project of entry.projects) {
+        const clean = normalizeProjectName(project)
+        if (clean) names.add(clean)
+      }
+    }
+  }
+  if (map.aliases) {
+    for (const project of Object.keys(map.aliases)) {
+      const clean = normalizeProjectName(project)
+      if (clean) names.add(clean)
+    }
+  }
+  return [...names]
+}
+
+function composeSnapshot(meta: SnapshotMeta, chats: HistoryChat[]): HistorySnapshot {
+  const sortedAll = sortChats([...chats])
+  const grouped = new Map<string, HistoryChat[]>()
+  const unassigned: HistoryChat[] = []
+  let assignedCount = 0
+  for (const chat of sortedAll) {
+    if (chat.projects.length > 0) {
+      assignedCount += 1
+      for (const project of chat.projects) {
+        const list = grouped.get(project) ?? []
+        list.push(chat)
+        grouped.set(project, list)
+      }
+    } else {
+      unassigned.push(chat)
+    }
+  }
+  const groups: ProjectGroup[] = [...grouped.entries()]
+    .map(([project, list]) => ({ project, chats: sortChats(list) }))
+    .sort((a, b) => a.project.localeCompare(b.project, 'zh-Hans-CN') || a.project.localeCompare(b.project))
+  sortChats(unassigned)
+  return {
+    generatedAt: meta.generatedAt,
+    totalBots: meta.botNames.length,
+    botNames: [...meta.botNames],
+    ...(meta.botAvatars && Object.keys(meta.botAvatars).length > 0
+      ? { botAvatars: { ...meta.botAvatars } }
+      : {}),
+    totalChats: sortedAll.length,
+    closedCount: sortedAll.filter((chat) => chat.closed).length,
+    chats: sortedAll,
+    groups,
+    unassigned,
+    unassignedWithSuggestion: unassigned.filter((chat) => chat.suggestions.length > 0).length,
+    projects: uniqueSorted([...meta.baseProjects, ...groups.map((group) => group.project)]),
+    ledger: {
+      fetched: sortedAll.length,
+      assigned: assignedCount,
+      unassigned: unassigned.length,
+      reconciled: assignedCount + unassigned.length === sortedAll.length
+    },
+    failures: [...meta.failures],
+    warnings: [...meta.warnings]
+  }
+}
+
+export function buildSnapshot(input: BuildSnapshotInput): HistorySnapshot {
+  const conflictSet = new Set(input.repoBindings.conflicts)
+  const botNames = input.bots.map((bot) => bot.name)
+  const extraProjects = collectMapProjectNames(input.map)
+  const suggestOptions: SuggestOptions = {
+    extraProjects,
+    aliases: input.map.aliases
+  }
+  const chats: HistoryChat[] = []
+  for (const { bot, chats: rawChats } of input.fetched) {
+    for (const raw of rawChats) {
+      const explicit = input.map.chats[bot]?.[raw.id]
+      let projects: string[] = []
+      let source: AssignmentSource | null = null
+      let conflict: string | null = null
+      if (explicit) {
+        projects = normalizeProjects(explicit.projects)
+        if (projects.length > 0) source = 'map'
+      } else if (conflictSet.has(raw.id)) {
+        conflict = '多个仓库文档绑定了不同项目'
+      } else {
+        const bound = input.repoBindings.byChatId[raw.id]
+        if (bound && bound.length > 0) {
+          projects = normalizeProjects(bound)
+          if (projects.length > 0) source = 'repo-doc'
+        }
+      }
+      const project = projects[0] ?? null
+      const label = explicit?.label ?? null
+      const hidden = explicit?.hidden === true
+      const pinned = explicit?.pinned === true
+      const suggestions = suggestProjects(raw, input.repos, suggestOptions)
+      const suggestion = suggestions.length === 1 ? suggestions[0] : null
+      chats.push({
+        ...raw,
+        key: jointKey(bot, raw.id),
+        bot,
+        label,
+        hidden,
+        pinned,
+        isOneOff: isOneOffChat(
+          { home: raw.home, title: raw.title, lastAsked: raw.lastAsked, pinned, label, projects },
+          botNames
+        ),
+        title: clipText(raw.title, 160),
+        lastAsked: clipText(raw.lastAsked),
+        lastSaid: clipText(raw.lastSaid),
+        displayTitle: displayTitleFor({ ...raw, label }),
+        project,
+        projects,
+        source,
+        suggestion,
+        suggestions,
+        conflict
+      })
+    }
+  }
+  return composeSnapshot(
+    {
+      generatedAt: input.now,
+      botNames,
+      botAvatars: input.botAvatars ? { ...input.botAvatars } : undefined,
+      baseProjects: uniqueSorted([...projectNamesFromRepos(input.repos), ...extraProjects]),
+      failures: [...(input.failures ?? [])],
+      warnings: [...(input.warnings ?? [])]
+    },
+    chats
+  )
+}
+
+export function summarizeSnapshotForCache(
+  snapshot: HistorySnapshot,
+  savedAt: number
+): SnapshotCacheFile | null {
+  if (!Number.isFinite(savedAt) || savedAt < 0) return null
+  if (snapshot.totalChats > CACHE_CHAT_LIMIT || snapshot.groups.length > CACHE_GROUP_LIMIT) return null
+
+  const summarizeChat = (chat: HistoryChat): HistoryChat => {
+    const title = clipText(chat.title, 80)
+    const label = chat.label ?? null
+    const projects = normalizeProjects(chat.projects.length > 0 ? chat.projects : chat.project ? [chat.project] : [])
+    const suggestions = normalizeProjects(
+      chat.suggestions.length > 0 ? chat.suggestions : chat.suggestion ? [chat.suggestion] : []
+    )
+    return {
+      id: chat.id,
+      title,
+      lastActivityAt: chat.lastActivityAt,
+      lastAsked: null,
+      lastSaid: null,
+      home: chat.home,
+      self: chat.self,
+      closed: chat.closed,
+      reason: null,
+      key: chat.key,
+      bot: chat.bot,
+      label,
+      hidden: chat.hidden === true,
+      pinned: chat.pinned === true,
+      isOneOff: chat.isOneOff === true,
+      displayTitle: displayTitleFor({ id: chat.id, title, lastAsked: null, lastSaid: null, label }),
+      project: projects[0] ?? null,
+      projects,
+      source: projects.length > 0 ? chat.source : null,
+      suggestion: suggestions.length === 1 ? suggestions[0] : null,
+      suggestions,
+      conflict: chat.conflict
+    }
+  }
+
+  const canonical = deduplicateChats(snapshot)
+  if (canonical.length > CACHE_CHAT_LIMIT) return null
+  const summarizedChats = canonical.map(summarizeChat)
+  const composed = composeSnapshot(
+    {
+      generatedAt: snapshot.generatedAt,
+      botNames: snapshot.botNames.slice(0, 100),
+      botAvatars: sanitizeBotAvatars(snapshot.botAvatars),
+      baseProjects: snapshot.projects.slice(0, 500),
+      failures: snapshot.failures.slice(0, 50).map((failure) => ({
+        scope: clipText(failure.scope, 120) ?? '读取',
+        message: clipText(failure.message, 300) ?? ''
+      })),
+      warnings: snapshot.warnings.slice(0, 50).map((warning) => clipText(warning, 300) ?? '')
+    },
+    summarizedChats
+  )
+
+  return {
+    version: 1,
+    savedAt,
+    snapshot: composed
+  }
+}
+
+function parseCachedChat(value: unknown, botNames: readonly string[]): HistoryChat | null {
+  if (!isRecord(value)) return null
+  if (typeof value.id !== 'string' || typeof value.bot !== 'string') return null
+  const id = value.id.trim()
+  const bot = value.bot.trim()
+  if (!id || !bot || id.length > 256 || bot.length > 256) return null
+  if (typeof value.lastActivityAt !== 'number' || !Number.isFinite(value.lastActivityAt)) return null
+  const title = typeof value.title === 'string' ? clipText(value.title, 80) : null
+  const label = typeof value.label === 'string' ? normalizeLabel(value.label) || null : null
+  const hidden = value.hidden === true
+  const pinned = value.pinned === true
+  let projects: string[] = []
+  if (Array.isArray(value.projects)) {
+    projects = normalizeProjects(value.projects.filter((item): item is string => typeof item === 'string'))
+  } else if (typeof value.project === 'string' && value.project.trim()) {
+    const clean = normalizeProjectName(value.project)
+    if (clean) projects = [clean]
+  }
+  const project = projects[0] ?? null
+  const source = value.source === 'map' || value.source === 'repo-doc' ? value.source : null
+  let suggestions: string[] = []
+  if (Array.isArray(value.suggestions)) {
+    suggestions = normalizeProjects(value.suggestions.filter((item): item is string => typeof item === 'string'))
+  } else if (typeof value.suggestion === 'string') {
+    const clean = normalizeProjectName(value.suggestion)
+    if (clean) suggestions = [clean]
+  }
+  const isOneOff =
+    typeof value.isOneOff === 'boolean'
+      ? value.isOneOff
+      : isOneOffChat({ home: value.home === true, title, lastAsked: null, pinned, label, projects }, botNames)
+  return {
+    id,
+    title,
+    lastActivityAt: value.lastActivityAt,
+    lastAsked: null,
+    lastSaid: null,
+    home: value.home === true,
+    self: value.self === true,
+    closed: value.closed === true,
+    reason: null,
+    key: jointKey(bot, id),
+    bot,
+    label,
+    hidden,
+    pinned,
+    isOneOff,
+    displayTitle: displayTitleFor({ id, title, lastAsked: null, lastSaid: null, label }),
+    project,
+    projects,
+    source: projects.length > 0 ? source : null,
+    suggestion: suggestions.length === 1 ? suggestions[0] : null,
+    suggestions,
+    conflict: typeof value.conflict === 'string' ? clipText(value.conflict, 200) : null
+  }
+}
+
+export function parseSnapshotCache(raw: unknown): SnapshotCacheFile | null {
+  if (!isRecord(raw) || raw.version !== 1) return null
+  if (typeof raw.savedAt !== 'number' || !Number.isFinite(raw.savedAt) || raw.savedAt < 0) return null
+  if (!isRecord(raw.snapshot)) return null
+  const source = raw.snapshot
+  if (!Array.isArray(source.groups) || !Array.isArray(source.unassigned)) return null
+  if (source.groups.length > CACHE_GROUP_LIMIT || source.unassigned.length > CACHE_CHAT_LIMIT) return null
+
+  const botNames = Array.isArray(source.botNames)
+    ? [
+        ...new Set(
+          source.botNames
+            .filter((name): name is string => typeof name === 'string' && name.trim().length > 0)
+            .map((name) => name.trim().slice(0, 80))
+        )
+      ].slice(0, 100)
+    : []
+
+  const byKey = new Map<string, HistoryChat>()
+  if (Array.isArray(source.chats)) {
+    for (const value of source.chats) {
+      const chat = parseCachedChat(value, botNames)
+      if (!chat || byKey.has(chat.key)) continue
+      byKey.set(chat.key, chat)
+    }
+  } else {
+    for (const value of source.groups) {
+      if (!isRecord(value) || !Array.isArray(value.chats) || typeof value.project !== 'string') continue
+      const project = normalizeProjectName(value.project)
+      if (!project) continue
+      for (const rawChat of value.chats) {
+        const chat = parseCachedChat(rawChat, botNames)
+        if (!chat) continue
+        const existing = byKey.get(chat.key)
+        if (existing) {
+          const merged = normalizeProjects([...existing.projects, project, ...chat.projects])
+          existing.projects = merged
+          existing.project = merged[0] ?? null
+          existing.source = existing.source ?? chat.source ?? 'map'
+        } else {
+          const merged = normalizeProjects([project, ...chat.projects])
+          byKey.set(chat.key, {
+            ...chat,
+            projects: merged,
+            project: merged[0] ?? null,
+            source: chat.source ?? 'map'
+          })
+        }
+      }
+    }
+    for (const rawChat of source.unassigned) {
+      const chat = parseCachedChat(rawChat, botNames)
+      if (!chat || byKey.has(chat.key)) continue
+      byKey.set(chat.key, {
+        ...chat,
+        projects: [],
+        project: null,
+        source: null
+      })
+    }
+  }
+
+  const allChats = [...byKey.values()]
+  if (allChats.length > CACHE_CHAT_LIMIT) return null
+
+  const baseProjects: string[] = []
+  if (Array.isArray(source.projects)) {
+    for (const project of source.projects) {
+      const clean = typeof project === 'string' ? normalizeProjectName(project) : ''
+      if (clean) baseProjects.push(clean)
+    }
+  }
+  const failures: SnapshotFailure[] = Array.isArray(source.failures)
+    ? source.failures
+        .filter(isRecord)
+        .slice(0, 50)
+        .map((failure) => ({
+          scope: clipText(typeof failure.scope === 'string' ? failure.scope : null, 120) ?? '读取',
+          message: clipText(typeof failure.message === 'string' ? failure.message : null, 300) ?? ''
+        }))
+    : []
+  const warnings = Array.isArray(source.warnings)
+    ? source.warnings
+        .filter((warning): warning is string => typeof warning === 'string')
+        .slice(0, 50)
+        .map((warning) => clipText(warning, 300) ?? '')
+    : []
+  const generatedAt =
+    typeof source.generatedAt === 'number' && Number.isFinite(source.generatedAt)
+      ? source.generatedAt
+      : raw.savedAt
+
+  return {
+    version: 1,
+    savedAt: raw.savedAt,
+    snapshot: composeSnapshot(
+      {
+        generatedAt,
+        botNames,
+        botAvatars: sanitizeBotAvatars(source.botAvatars),
+        baseProjects,
+        failures,
+        warnings
+      },
+      allChats
+    )
+  }
+}
+
+function sanitizeBotAvatars(raw: unknown): Record<string, string> | undefined {
+  if (!isRecord(raw)) return undefined
+  const out: Record<string, string> = {}
+  for (const [bot, src] of Object.entries(raw)) {
+    const cleanBot = bot.trim()
+    if (!cleanBot || typeof src !== 'string') continue
+    const cleanSrc = src.trim().replace(/\\/g, '/')
+    if (!/^assets\/avatars\/[a-zA-Z0-9._-]+\.(?:png|jpe?g|webp)$/i.test(cleanSrc)) continue
+    out[cleanBot] = cleanSrc
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
+export function deduplicateChats(snapshot: HistorySnapshot): HistoryChat[] {
+  if (Array.isArray(snapshot.chats) && snapshot.chats.length > 0) {
+    return [...snapshot.chats]
+  }
+  const seen = new Set<string>()
+  const all: HistoryChat[] = []
+  for (const chat of [...snapshot.groups.flatMap((group) => group.chats), ...snapshot.unassigned]) {
+    if (seen.has(chat.key)) continue
+    seen.add(chat.key)
+    all.push(chat)
+  }
+  return all
+}
+
+function applyPatchToChat(
+  chat: HistoryChat,
+  patch: ChatMetaPatch,
+  botNames: readonly string[]
+): HistoryChat {
+  let projects = [...chat.projects]
+  let source = chat.source
+  let conflict = chat.conflict
+  if (patch.projects !== undefined) {
+    projects = normalizeProjects(patch.projects)
+    source = projects.length > 0 ? 'map' : null
+    conflict = null
+  } else if (patch.project !== undefined) {
+    const clean = normalizeProjectName(patch.project)
+    projects = clean ? [clean] : []
+    source = projects.length > 0 ? 'map' : null
+    conflict = null
+  }
+  const project = projects[0] ?? null
+  const label =
+    patch.label !== undefined ? normalizeLabel(patch.label ?? '') || null : chat.label
+  const hidden = patch.hidden !== undefined ? patch.hidden : chat.hidden
+  const pinned = patch.pinned !== undefined ? patch.pinned : chat.pinned
+  return {
+    ...chat,
+    project,
+    projects,
+    source,
+    conflict,
+    label,
+    hidden,
+    pinned,
+    isOneOff: isOneOffChat(
+      { home: chat.home, title: chat.title, lastAsked: chat.lastAsked, pinned, label, projects },
+      botNames
+    ),
+    displayTitle: displayTitleFor({
+      id: chat.id,
+      title: chat.title,
+      lastAsked: chat.lastAsked,
+      lastSaid: chat.lastSaid,
+      label
+    })
+  }
+}
+
+export function applyAssignment(
+  snapshot: HistorySnapshot,
+  key: string,
+  project: string
+): HistorySnapshot {
+  const clean = normalizeProjectName(project)
+  if (!clean) return snapshot
+  return applyChatMeta(snapshot, key, { project: clean })
+}
+
+export function applyClear(snapshot: HistorySnapshot, key: string): HistorySnapshot {
+  return applyChatMeta(snapshot, key, { projects: [] })
+}
+
+export function applyChatMeta(
+  snapshot: HistorySnapshot,
+  key: string,
+  patch: ChatMetaPatch
+): HistorySnapshot {
+  return applyBatchMeta(snapshot, [{ key, patch }])
+}
+
+export function applyBatchMeta(
+  snapshot: HistorySnapshot,
+  items: readonly { key: string; patch: ChatMetaPatch }[]
+): HistorySnapshot {
+  if (items.length === 0) return snapshot
+  const byKey = new Map<string, ChatMetaPatch>()
+  for (const item of items) byKey.set(item.key, item.patch)
+  let changed = false
+  const all = deduplicateChats(snapshot).map((chat) => {
+    const patch = byKey.get(chat.key)
+    if (!patch) return chat
+    changed = true
+    return applyPatchToChat(chat, patch, snapshot.botNames)
+  })
+  if (!changed) return snapshot
+  return composeSnapshot(
+    {
+      generatedAt: snapshot.generatedAt,
+      botNames: snapshot.botNames,
+      botAvatars: snapshot.botAvatars ? { ...snapshot.botAvatars } : undefined,
+      baseProjects: snapshot.projects,
+      failures: snapshot.failures,
+      warnings: snapshot.warnings
+    },
+    all
+  )
+}
+
+export async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  const results = new Array<R>(items.length)
+  let cursor = 0
+  const size = Math.max(1, Math.min(Number.isFinite(limit) ? Math.floor(limit) : 1, items.length))
+  const runners = Array.from({ length: size }, async () => {
+    while (cursor < items.length) {
+      const index = cursor++
+      results[index] = await worker(items[index], index)
+    }
+  })
+  await Promise.all(runners)
+  return results
+}

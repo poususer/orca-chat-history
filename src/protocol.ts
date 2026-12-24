@@ -1,0 +1,36 @@
+// The panel <-> worker contract, declared once so both sides and the tests share the types.
+import type {
+  AssignResult,
+  BatchUpdateResult,
+  ClearResult,
+  HistoryAssignInput,
+  HistoryBatchUpdateInput,
+  HistoryClearInput,
+  HistoryOpenInput,
+  HistoryUpdateMetaInput,
+  HistorySnapshot,
+  MetaResult,
+  OpenResult,
+  SnapshotCacheFile
+} from './core.ts'
+
+export {}
+
+declare module 'orca' {
+  interface PluginRequests {
+    /** Return the last saved lightweight snapshot summary without running the CLI. */
+    'history.cached': { output: SnapshotCacheFile | null }
+    /** Read every Bot's chats (including closed ones), merge the map and repo bindings. */
+    'history.snapshot': { output: HistorySnapshot }
+    /** Persist one chat's project assignment to ~/.orca/project-chat-map.json. */
+    'history.assign': { input: HistoryAssignInput; output: AssignResult }
+    /** Persist an explicit "unassigned" record for one chat. */
+    'history.clear': { input: HistoryClearInput; output: ClearResult }
+    /** Atomically update a chat's project tags, label, hidden and/or pinned flag in ~/.orca/project-chat-map.json. */
+    'history.updateMeta': { input: HistoryUpdateMetaInput; output: MetaResult }
+    /** Atomically apply metadata updates to multiple chats in a single write. */
+    'history.batchUpdate': { input: HistoryBatchUpdateInput; output: BatchUpdateResult }
+    /** Open a chat in its Bot's tab bar and focus it. */
+    'history.open': { input: HistoryOpenInput; output: OpenResult }
+  }
+}

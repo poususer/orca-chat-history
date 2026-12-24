@@ -1,0 +1,708 @@
+import { assert, test } from 'orca/testing'
+import {
+  applyAssignment,
+  applyBatchMeta,
+  applyChatMeta,
+  applyClear,
+  buildSnapshot,
+  chatPreviewFor,
+  cleanMarkdownText,
+  collectRepoBindings,
+  displayTitleFor,
+  emptyMap,
+  groupChatsByBot,
+  isImportantChat,
+  isOneOffChat,
+  jointKey,
+  mapWithConcurrency,
+  parseBotList,
+  parseChatList,
+  parseProjectChatMap,
+  parseProjectChatMapText,
+  parseRepoList,
+  parseSnapshotCache,
+  resolveWorkspaceProject,
+  serializeMap,
+  suggestProject,
+  suggestProjects,
+  summarizeSnapshotForCache,
+  TITLE_MAX,
+  PREVIEW_MAX,
+  withAssignment,
+  withMeta,
+  type CliBot,
+  type CliRepo,
+  type RawChat
+} from './core.ts'
+
+const bots: CliBot[] = [
+  { name: '梅丽', self: true },
+  { name: '基米氖', self: false }
+]
+const repos: CliRepo[] = [
+  { path: 'C:/agent_project/gem-trade-workspace/gem-trade', displayName: 'gem-trade' },
+  { path: 'C:/agent_project/XMapSeek', displayName: 'XMapSeek' },
+  { path: 'C:/agent_project/roxy-rag', displayName: 'roxy-rag' },
+  { path: 'C:\\Users\\Windows', displayName: '~' }
+]
+
+function rawChat(id: string, over: Partial<RawChat> = {}): RawChat {
+  return {
+    id,
+    title: null,
+    lastActivityAt: 1797523392395,
+    lastAsked: null,
+    lastSaid: null,
+    home: false,
+    self: false,
+    closed: false,
+    reason: null,
+    ...over
+  }
+}
+
+function snapshotOf(
+  fetched: { bot: string; chats: RawChat[] }[],
+  extra: Partial<Parameters<typeof buildSnapshot>[0]> = {}
+) {
+  return buildSnapshot({
+    now: 1797523500000,
+    bots,
+    fetched,
+    repos,
+    map: emptyMap(),
+    repoBindings: { byChatId: {}, conflicts: [] },
+    failures: [],
+    warnings: [],
+    ...extra
+  })
+}
+
+test('validates CLI JSON and keeps unreachable, closed, home and null fields', () => {
+  const parsedBots = parseBotList({
+    ok: true,
+    result: {
+      bots: [{ name: '梅丽', self: true }, { name: '基米氖' }],
+      unreachable: [{ name: '远端', reason: '离线' }, '旧节点']
+    }
+  })
+  assert.deepEqual(parsedBots.bots, [
+    { name: '梅丽', self: true },
+    { name: '基米氖', self: false }
+  ])
+  assert.deepEqual(parsedBots.unreachable, ['远端：离线', '旧节点'])
+  assert.throws(() => parseBotList({ ok: false, error: { message: '未登录' } }), /未登录/)
+  assert.throws(() => parseBotList({ ok: true, result: {} }), /bots/)
+  assert.throws(() => parseBotList({ ok: true, result: { bots: [{ name: 'A' }, { name: 'A' }] } }), /重复/)
+
+  const chats = parseChatList(
+    {
+      ok: true,
+      result: {
+        bot: '梅丽',
+        chats: [
+          { id: 'c1', title: null, lastActivityAt: 5, lastAsked: null, lastSaid: null, home: true, closed: true },
+          { id: 'c2', title: '普通', lastActivityAt: 6, self: true }
+        ]
+      }
+    },
+    '梅丽'
+  )
+  assert.equal(chats[0].closed, true)
+  assert.equal(chats[0].home, true)
+  assert.equal(chats[0].title, null)
+  assert.equal(chats[1].self, true)
+  assert.equal(chats[1].lastSaid, null)
+  assert.throws(
+    () =>
+      parseChatList(
+        { ok: true, result: { chats: [{ id: 'c1', lastActivityAt: 1 }, { id: 'c1', lastActivityAt: 2 }] } },
+        '梅丽'
+      ),
+    /重复/
+  )
+  assert.throws(
+    () => parseChatList({ ok: true, result: { chats: [{ id: 'c1', lastActivityAt: 'x' }] } }, '梅丽'),
+    /lastActivityAt/
+  )
+  assert.throws(
+    () => parseChatList({ ok: true, result: { chats: [{ id: 'c1', lastActivityAt: 1, closed: 'yes' }] } }, '梅丽'),
+    /closed/
+  )
+
+  assert.deepEqual(parseRepoList({ ok: true, result: { repos: [{ path: 'C:\\p\\demo' }] } }), [
+    { path: 'C:\\p\\demo', displayName: 'demo' }
+  ])
+  assert.throws(() => parseRepoList({ ok: true, result: { repos: [{ path: '' }] } }), /path/)
+})
+
+test('joint key separates same chat id across bots and display title falls back in order', () => {
+  const snap = snapshotOf([
+    {
+      bot: '梅丽',
+      chats: [
+        rawChat('same', { title: '   ', lastAsked: '问梅丽', lastSaid: '答梅丽', closed: true }),
+        rawChat('q-only', { lastAsked: '只有提问' }),
+        rawChat('a-only', { lastSaid: '只有回答' }),
+        rawChat('none-12345678')
+      ]
+    },
+    { bot: '基米氖', chats: [rawChat('same', { lastAsked: '问基米氖' })] }
+  ])
+  assert.notEqual(jointKey('梅丽', 'same'), jointKey('基米氖', 'same'))
+  assert.equal(snap.totalChats, 5)
+  assert.equal(snap.chats.length, 5)
+  assert.equal(snap.closedCount, 1)
+  assert.equal(new Set(snap.unassigned.map((chat) => chat.key)).size, 5)
+  const titles = snap.unassigned.map((chat) => chat.displayTitle)
+  assert.ok(titles.includes('问梅丽'))
+  assert.ok(titles.includes('只有提问'))
+  assert.ok(titles.includes('只有回答'))
+  assert.ok(titles.includes('聊天 none-123'))
+  assert.equal(displayTitleFor({ id: 'abcdef123456', title: '标题', lastAsked: '问', lastSaid: '答' }), '标题')
+  assert.equal(snap.ledger.fetched, 5)
+  assert.equal(snap.ledger.assigned + snap.ledger.unassigned, 5)
+  assert.equal(snap.ledger.reconciled, true)
+})
+
+test('attribution priority is explicit map, then repo doc, then suggestions (including multi-hit)', () => {
+  const map = withMeta(
+    withAssignment(emptyMap(), '梅丽', 'explicit-none', null, 11),
+    '梅丽',
+    'mapped',
+    { projects: ['gem-trade', 'XMapSeek'] },
+    10
+  )
+  const snap = snapshotOf(
+    [
+      {
+        bot: '梅丽',
+        chats: [
+          rawChat('mapped', { lastAsked: 'roxy-rag 与 XMapSeek 和 gem-trade' }),
+          rawChat('doc-bound', { lastAsked: 'roxy-rag 增量缓存' }),
+          rawChat('suggested', { lastAsked: 'roxy-rag 增量缓存与导入' }),
+          rawChat('explicit-none', { lastAsked: 'XMapSeek 设计' }),
+          rawChat('multi-hit', { lastAsked: 'gem-trade 与 XMapSeek 都提到' }),
+          rawChat('unknown', { lastAsked: '普通闲聊' })
+        ]
+      }
+    ],
+    {
+      map,
+      repoBindings: { byChatId: { 'doc-bound': ['XMapSeek'], 'explicit-none': ['XMapSeek'] }, conflicts: [] }
+    }
+  )
+  const byId = new Map(snap.chats.map((chat) => [chat.id, chat]))
+  assert.equal(byId.get('mapped')?.project, 'gem-trade')
+  assert.deepEqual(byId.get('mapped')?.projects, ['gem-trade', 'XMapSeek'])
+  assert.equal(byId.get('mapped')?.source, 'map')
+  assert.equal(byId.get('doc-bound')?.project, 'XMapSeek')
+  assert.deepEqual(byId.get('doc-bound')?.projects, ['XMapSeek'])
+  assert.equal(byId.get('doc-bound')?.source, 'repo-doc')
+  assert.equal(byId.get('explicit-none')?.project, null)
+  assert.deepEqual(byId.get('explicit-none')?.projects, [])
+  assert.equal(byId.get('explicit-none')?.source, null)
+  assert.equal(byId.get('suggested')?.suggestion, 'roxy-rag')
+  assert.deepEqual(byId.get('suggested')?.suggestions, ['roxy-rag'])
+  assert.equal(byId.get('multi-hit')?.suggestion, null)
+  assert.deepEqual(byId.get('multi-hit')?.suggestions, ['gem-trade', 'XMapSeek'])
+  assert.deepEqual(byId.get('unknown')?.suggestions, [])
+
+  // Multi-tagged chat appears in both project groups, yet ledger counts unique chats only once!
+  assert.deepEqual(
+    snap.groups.map((group) => [group.project, group.chats.map((chat) => chat.id).sort()]),
+    [
+      ['gem-trade', ['mapped']],
+      ['XMapSeek', ['doc-bound', 'mapped']]
+    ]
+  )
+  assert.equal(snap.unassigned.length, 4)
+  assert.equal(snap.unassignedWithSuggestion, 3)
+  assert.equal(snap.ledger.fetched, 6)
+  assert.equal(snap.ledger.assigned, 2)
+  assert.equal(snap.ledger.unassigned, 4)
+  assert.equal(snap.ledger.reconciled, true)
+})
+
+test('repo doc machine blocks support single and multi-project bindings and surface conflicts', () => {
+  const markdown = [
+    '# 项目记忆',
+    '说明文字里的 <chat-id> 不会被解析。',
+    '```json',
+    '{ "not": "our block" }',
+    '```',
+    '```orca-project-chat-map',
+    '{ "chat-a": "XMapSeek", "chat-b": { "project": "gem-trade" }, "chat-multi": ["gem-trade", "XMapSeek"] }',
+    '```'
+  ].join('\n')
+  const good = collectRepoBindings([
+    { source: 'XMapSeek', markdown },
+    { source: 'XMapSeek mirror', markdown: '```orca-project-chat-map\n{"chat-a":"XMapSeek"}\n```' }
+  ])
+  assert.deepEqual(good.bindings, {
+    byChatId: {
+      'chat-a': ['XMapSeek'],
+      'chat-b': ['gem-trade'],
+      'chat-multi': ['gem-trade', 'XMapSeek']
+    },
+    conflicts: []
+  })
+  assert.deepEqual(good.warnings, [])
+
+  const conflict = collectRepoBindings([
+    { source: 'A', markdown: '```orca-project-chat-map\n{"chat-c":"XMapSeek"}\n```' },
+    { source: 'B', markdown: '```orca-project-chat-map\n{"chat-c":"gem-trade"}\n```' }
+  ])
+  assert.deepEqual(conflict.bindings.conflicts, ['chat-c'])
+  assert.deepEqual(conflict.bindings.byChatId, {})
+  const snap = snapshotOf([{ bot: '梅丽', chats: [rawChat('chat-c')] }], {
+    repoBindings: conflict.bindings
+  })
+  assert.equal(snap.unassigned[0].project, null)
+  assert.match(snap.unassigned[0].conflict ?? '', /不同项目/)
+
+  const broken = collectRepoBindings([
+    { source: '坏文档', markdown: '```orca-project-chat-map\n{ not json }\n```' },
+    { source: '数组', markdown: '```orca-project-chat-map\n["x"]\n```' }
+  ])
+  assert.equal(broken.warnings.length, 2)
+  assert.deepEqual(broken.bindings, { byChatId: {}, conflicts: [] })
+})
+
+test('suggestions detect single and multiple projects safely without matching home folder alias', () => {
+  assert.equal(suggestProject({ title: 'Gem-Trade 修复', lastAsked: null, lastSaid: null }, repos), 'gem-trade')
+  assert.equal(suggestProject({ title: null, lastAsked: '存到 C:\\agent_project\\roxy-rag\\data', lastSaid: null }, repos), 'roxy-rag')
+  assert.equal(suggestProject({ title: 'gem-trade 与 XMapSeek', lastAsked: null, lastSaid: null }, repos), null)
+  assert.deepEqual(
+    suggestProjects({ title: 'gem-trade 与 XMapSeek', lastAsked: null, lastSaid: null }, repos),
+    ['gem-trade', 'XMapSeek']
+  )
+  assert.deepEqual(suggestProjects({ title: 'gem-trader 不是项目', lastAsked: null, lastSaid: null }, repos), [])
+  assert.deepEqual(suggestProjects({ title: 'Windows 用户目录 ~', lastAsked: null, lastSaid: null }, repos), [])
+  assert.deepEqual(suggestProjects({ title: null, lastAsked: null, lastSaid: null }, repos), [])
+})
+
+test('pinning, Home priority, Bot grouping and one-off detection work as expected', () => {
+  const map = withMeta(
+    withMeta(emptyMap(), '梅丽', 'c-pinned', { projects: ['XMapSeek'], pinned: true }, 1),
+    '梅丽',
+    'c-labeled-auto',
+    { label: '重要的素材评估' },
+    2
+  )
+  const snap = snapshotOf(
+    [
+      {
+        bot: '梅丽',
+        chats: [
+          rawChat('c-normal-new', { title: '普通讨论', lastActivityAt: 5000 }),
+          rawChat('c-home', { title: 'Home', home: true, lastActivityAt: 3000 }),
+          rawChat('c-pinned', { title: '核心主窗', lastActivityAt: 1000 }),
+          rawChat('c-auto', { title: '收件箱素材评估 run 1', lastActivityAt: 4000 }),
+          rawChat('c-crossbot', { title: '基米氖: 帮忙总结', lastActivityAt: 4500 }),
+          rawChat('c-labeled-auto', { title: '收件箱素材评估 run 2', lastActivityAt: 2000 })
+        ]
+      },
+      {
+        bot: '基米氖',
+        chats: [rawChat('c-jimi', { title: 'Home', home: true, lastActivityAt: 9000 })]
+      }
+    ],
+    { map }
+  )
+
+  const botGroups = groupChatsByBot(snap.chats, snap.botNames)
+  assert.deepEqual(
+    botGroups.map((g) => g.bot),
+    ['基米氖', '梅丽'],
+    'most recently active bot comes first'
+  )
+  const meiliOrder = botGroups[1].chats.map((c) => c.id)
+  assert.equal(meiliOrder[0], 'c-pinned', 'pinned chat sorts first')
+  assert.equal(meiliOrder[1], 'c-home', 'Home chat sorts second')
+
+  const byId = new Map(snap.chats.map((c) => [c.id, c]))
+  assert.equal(byId.get('c-auto')?.isOneOff, true)
+  assert.equal(byId.get('c-crossbot')?.isOneOff, true)
+  assert.equal(byId.get('c-labeled-auto')?.isOneOff, false, 'labeled chat promoted out of one-off')
+  assert.equal(byId.get('c-normal-new')?.isOneOff, false)
+  assert.equal(isOneOffChat({ home: false, title: '普通', lastAsked: '──── From: BOT' }, []), true)
+  assert.equal(isOneOffChat({ home: false, title: 'Home', lastAsked: '──── From: ORCA:SIDE-CHAT' }, []), false)
+
+  assert.equal(isImportantChat(byId.get('c-pinned')!), true)
+  assert.equal(isImportantChat(byId.get('c-home')!), true)
+  assert.equal(isImportantChat(byId.get('c-labeled-auto')!), true)
+  assert.equal(isImportantChat(byId.get('c-auto')!), false)
+  assert.equal(isImportantChat(byId.get('c-normal-new')!), false)
+})
+
+test('map text parsing, legacy migration, multi-project serialization and local transitions stay consistent', () => {
+  assert.throws(() => parseProjectChatMapText('{ nope'), /合法 JSON/)
+  assert.throws(() => parseProjectChatMapText('{"version":2,"chats":{}}'), /version 1/)
+  assert.throws(() => parseProjectChatMapText('{"version":1,"chats":{"梅丽":{"c":{"project":7}}}}'), /project/)
+  assert.throws(
+    () => parseProjectChatMapText('{"version":1,"chats":{"梅丽":{"c":{"projects":"bad"}}}}'),
+    /projects/
+  )
+  assert.throws(
+    () => parseProjectChatMapText('{"version":1,"chats":{"梅丽":{"c":{"project":null,"pinned":"yes"}}}}'),
+    /pinned/
+  )
+
+  const legacy = parseProjectChatMapText(
+    JSON.stringify({
+      version: 1,
+      chats: {
+        基米氖: { c1: { project: 'gem-trade', updatedAt: 1 } },
+        梅丽: { c2: { project: null, updatedAt: 2 } }
+      }
+    })
+  )
+  assert.deepEqual(legacy.chats['基米氖'].c1, { project: 'gem-trade', projects: ['gem-trade'], updatedAt: 1 })
+  assert.deepEqual(legacy.chats['梅丽'].c2, { project: null, projects: [], updatedAt: 2 })
+
+  const multi = withMeta(emptyMap(), '梅丽', 'c1', { projects: ['harness', 'video-understand-mcp', 'harness'], pinned: true }, 100)
+  const text = serializeMap(multi)
+  assert.equal(text.includes('\uFEFF'), false)
+  assert.match(text, /"project": "harness"/)
+  assert.match(text, /"projects": \[\s*"harness",\s*"video-understand-mcp"\s*\]/)
+  assert.match(text, /"pinned": true/)
+  assert.deepEqual(parseProjectChatMapText(text), multi)
+
+  const cleared = withAssignment(multi, '梅丽', 'c1', null, 200)
+  assert.deepEqual(cleared.chats['梅丽'].c1, { project: null, projects: [], pinned: true, updatedAt: 200 })
+
+  const snap = snapshotOf([{ bot: '梅丽', chats: [rawChat('c1', { lastAsked: 'roxy-rag 导入' })] }])
+  const moved = applyChatMeta(snap, jointKey('梅丽', 'c1'), { projects: ['我的项目', '第二个项目'] })
+  assert.equal(moved.groups.length, 2)
+  assert.equal(moved.chats[0].source, 'map')
+  assert.deepEqual(moved.chats[0].projects, ['我的项目', '第二个项目'])
+  assert.equal(moved.ledger.assigned, 1)
+  assert.equal(moved.ledger.unassigned, 0)
+  assert.equal(moved.ledger.reconciled, true)
+
+  const back = applyClear(moved, jointKey('梅丽', 'c1'))
+  assert.equal(back.groups.length, 0)
+  assert.equal(back.unassigned[0].project, null)
+  assert.deepEqual(back.unassigned[0].projects, [])
+  assert.equal(back.unassigned[0].suggestion, 'roxy-rag')
+  assert.equal(back.ledger.assigned + back.ledger.unassigned, back.ledger.fetched)
+  assert.equal(applyAssignment(snap, 'missing', 'x').totalChats, snap.totalChats)
+})
+
+test('failures and warnings are reported without breaking the ledger', () => {
+  const snap = snapshotOf([{ bot: '梅丽', chats: [rawChat('c1'), rawChat('c2', { closed: true })] }], {
+    failures: [{ scope: '聊天读取：爱夏', message: 'orca 调用超时（20000ms）' }],
+    warnings: ['提示']
+  })
+  assert.equal(snap.totalBots, 2)
+  assert.equal(snap.totalChats, 2)
+  assert.equal(snap.closedCount, 1)
+  assert.equal(snap.failures[0].scope, '聊天读取：爱夏')
+  assert.deepEqual(snap.warnings, ['提示'])
+  assert.equal(snap.ledger.reconciled, true)
+})
+
+test('cache summary drops chat bodies, keeps multi-project tags, pinned and round-trips', () => {
+  const map = withMeta(
+    emptyMap(),
+    '梅丽',
+    'chat-a',
+    { projects: ['XMapSeek', 'gem-trade'], label: '跨项目主窗', pinned: true },
+    10
+  )
+  const snap = snapshotOf(
+    [
+      {
+        bot: '梅丽',
+        chats: [
+          rawChat('chat-a', {
+            title: '设计评审',
+            lastAsked: 'SECRET_QUESTION_ALPHA',
+            lastSaid: 'SECRET_ANSWER_BETA'
+          }),
+          rawChat('chat-b', {
+            lastAsked: 'roxy-rag 与 gem-trade 的下一步',
+            lastSaid: 'SECRET_ANSWER_GAMMA'
+          })
+        ]
+      }
+    ],
+    { map }
+  )
+  const cached = summarizeSnapshotForCache(snap, 1797523600000)
+  assert.ok(cached, 'cache summary should be available')
+  assert.equal(cached.version, 1)
+  assert.equal(cached.savedAt, 1797523600000)
+  assert.equal(cached.snapshot.totalChats, 2)
+  assert.equal(cached.snapshot.groups.length, 2)
+  assert.equal(cached.snapshot.ledger.assigned, 1)
+  assert.equal(cached.snapshot.ledger.unassigned, 1)
+  assert.equal(cached.snapshot.ledger.reconciled, true)
+
+  const cachedA = cached.snapshot.chats.find((c) => c.id === 'chat-a')
+  assert.deepEqual(cachedA?.projects, ['XMapSeek', 'gem-trade'])
+  assert.equal(cachedA?.pinned, true)
+  assert.equal(cachedA?.label, '跨项目主窗')
+  const cachedB = cached.snapshot.chats.find((c) => c.id === 'chat-b')
+  assert.deepEqual(cachedB?.suggestions, ['gem-trade', 'roxy-rag'])
+
+  assert.ok(cached.snapshot.chats.every((chat) => chat.lastAsked === null && chat.lastSaid === null))
+  const text = JSON.stringify(cached)
+  assert.equal(text.includes('SECRET_QUESTION_ALPHA'), false)
+  assert.equal(text.includes('SECRET_ANSWER_BETA'), false)
+  assert.equal(text.includes('SECRET_ANSWER_GAMMA'), false)
+  assert.deepEqual(parseSnapshotCache(JSON.parse(text)), cached)
+})
+
+test('cache summary refuses oversized snapshots and invalid timestamps', () => {
+  const huge = snapshotOf([
+    {
+      bot: '梅丽',
+      chats: Array.from({ length: 2001 }, (_, index) => rawChat(`chat-${index}`))
+    }
+  ])
+  assert.equal(summarizeSnapshotForCache(huge, 1), null)
+  assert.equal(summarizeSnapshotForCache(snapshotOf([{ bot: '梅丽', chats: [] }]), Number.NaN), null)
+
+  let map = emptyMap()
+  const chats: RawChat[] = []
+  for (let index = 0; index < 501; index += 1) {
+    const id = `grouped-${index}`
+    chats.push(rawChat(id))
+    map = withAssignment(map, '梅丽', id, `project-${index}`, index)
+  }
+  const manyGroups = snapshotOf([{ bot: '梅丽', chats }], { map })
+  assert.equal(manyGroups.groups.length, 501)
+  assert.equal(summarizeSnapshotForCache(manyGroups, 1), null)
+})
+
+test('cache parser rejects bad shapes and merges legacy multi-group entries cleanly', () => {
+  assert.equal(parseSnapshotCache(null), null)
+  assert.equal(parseSnapshotCache({ version: 2, savedAt: 1, snapshot: {} }), null)
+  assert.equal(parseSnapshotCache({ version: 1, savedAt: -1, snapshot: {} }), null)
+
+  const parsed = parseSnapshotCache({
+    version: 1,
+    savedAt: 99,
+    snapshot: {
+      generatedAt: 'bad',
+      botNames: ['梅丽', '梅丽', '', '基米氖'],
+      totalChats: 999,
+      groups: [
+        {
+          project: 'XMapSeek',
+          chats: [
+            {
+              id: 'c1',
+              bot: '梅丽',
+              lastActivityAt: 10,
+              title: '标题',
+              project: 'XMapSeek',
+              lastAsked: 'SHOULD_NOT_SURVIVE',
+              lastSaid: 'SHOULD_NOT_SURVIVE_EITHER',
+              source: 'repo-doc'
+            },
+            { id: 'missing-bot', lastActivityAt: 12 }
+          ]
+        },
+        {
+          project: 'gem-trade',
+          chats: [{ id: 'c1', bot: '梅丽', lastActivityAt: 10, title: '标题', project: 'gem-trade' }]
+        }
+      ],
+      unassigned: [{ id: 'c1', bot: '梅丽', lastActivityAt: 12 }],
+      projects: ['XMapSeek', '其他项目'],
+      failures: [{ scope: '聊天读取', message: '超时' }],
+      warnings: ['提示']
+    }
+  })
+  assert.ok(parsed, 'valid partial cache should parse')
+  assert.equal(parsed.snapshot.generatedAt, 99)
+  assert.equal(parsed.snapshot.totalBots, 2)
+  assert.equal(parsed.snapshot.totalChats, 1)
+  assert.deepEqual(parsed.snapshot.chats[0].projects, ['XMapSeek', 'gem-trade'])
+  assert.equal(parsed.snapshot.unassigned.length, 0)
+  assert.equal(parsed.snapshot.ledger.assigned, 1)
+  assert.equal(parsed.snapshot.ledger.reconciled, true)
+  assert.equal(parsed.snapshot.chats[0].source, 'repo-doc')
+  assert.equal(JSON.stringify(parsed).includes('SHOULD_NOT_SURVIVE'), false)
+})
+
+test('mapWithConcurrency keeps order and never exceeds the limit', async () => {
+  const items = Array.from({ length: 10 }, (_, index) => index)
+  let active = 0
+  let peak = 0
+  const results = await mapWithConcurrency(items, 4, async (item) => {
+    active += 1
+    peak = Math.max(peak, active)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    active -= 1
+    return item * 2
+  })
+  assert.equal(peak, 4)
+  assert.deepEqual(results, items.map((item) => item * 2))
+  assert.deepEqual(await mapWithConcurrency([], 4, async () => 1), [])
+})
+
+test('markdown cleanup, short titles and previews stay single-line without repeating the title', () => {
+  assert.equal(
+    cleanMarkdownText('## 【项目移交与清场】 **防冲突** 与 `orca bot work list` 和 [文档](https://x)'),
+    '【项目移交与清场】 防冲突 与 orca bot work list 和 文档'
+  )
+  const long = '这是'.repeat(40)
+  const displayed = displayTitleFor({
+    id: 'id12345678',
+    title: `**${long}**`,
+    lastAsked: '询问内容',
+    lastSaid: '回答内容'
+  })
+  assert.equal(Array.from(displayed).length, TITLE_MAX)
+  assert.ok(displayed.endsWith('…'))
+  assert.equal(displayed.includes('*'), false)
+
+  const labeled = displayTitleFor({
+    id: 'abcdef123456',
+    title: 'Home',
+    lastAsked: '问',
+    lastSaid: '答',
+    label: ' 璀璨宝石 · V2-V4 主线 '
+  })
+  assert.equal(labeled, '璀璨宝石 · V2-V4 主线')
+
+  const fallback = {
+    title: null,
+    lastAsked: '**修复房间码** 的 `问题`',
+    lastSaid: '已经修好了，等待验证。'
+  }
+  assert.equal(displayTitleFor({ id: 'abcdef123456', ...fallback }), '修复房间码 的 问题')
+  assert.equal(chatPreviewFor(fallback), '已经修好了，等待验证。')
+
+  const preview = chatPreviewFor({ title: 'Home', lastAsked: `**${'问'.repeat(80)}**`, lastSaid: '答' })
+  assert.ok(preview)
+  assert.equal(Array.from(preview ?? '').length, PREVIEW_MAX)
+  assert.equal(preview?.startsWith('问'), true)
+  assert.equal(preview?.includes('*'), false)
+  assert.equal(chatPreviewFor({ title: 'Home', lastAsked: null, lastSaid: null }), null)
+  assert.equal(chatPreviewFor({ title: null, lastAsked: null, lastSaid: null }), null)
+})
+
+test('map label, hidden and pinned are optional, backward compatible and preserved by project edits', () => {
+  const legacy = parseProjectChatMapText(
+    JSON.stringify({
+      version: 1,
+      chats: { 基米氖: { c1: { project: 'gem-trade', updatedAt: 1 } } }
+    })
+  )
+  assert.deepEqual(legacy.chats['基米氖'].c1, { project: 'gem-trade', projects: ['gem-trade'], updatedAt: 1 })
+
+  const labeled = withMeta(
+    legacy,
+    '梅丽',
+    'c2',
+    { projects: [], label: '  璀璨宝石   ·   V2-V4 主线  ', hidden: true, pinned: true },
+    2
+  )
+  assert.deepEqual(labeled.chats['梅丽'].c2, {
+    project: null,
+    projects: [],
+    label: '璀璨宝石 · V2-V4 主线',
+    hidden: true,
+    pinned: true,
+    updatedAt: 2
+  })
+  const text = serializeMap(labeled)
+  assert.match(text, /"label": "璀璨宝石 · V2-V4 主线"/)
+  assert.match(text, /"hidden": true/)
+  assert.match(text, /"pinned": true/)
+  assert.deepEqual(parseProjectChatMapText(text), labeled)
+
+  const assigned = withAssignment(labeled, '梅丽', 'c2', 'gem-trade', 3)
+  assert.deepEqual(assigned.chats['梅丽'].c2, {
+    project: 'gem-trade',
+    projects: ['gem-trade'],
+    label: '璀璨宝石 · V2-V4 主线',
+    hidden: true,
+    pinned: true,
+    updatedAt: 3
+  })
+  const cleaned = withMeta(assigned, '梅丽', 'c2', { label: null, hidden: false, pinned: false }, 4)
+  assert.deepEqual(cleaned.chats['梅丽'].c2, { project: 'gem-trade', projects: ['gem-trade'], updatedAt: 4 })
+  assert.throws(
+    () =>
+      parseProjectChatMap({
+        version: 1,
+        chats: { 梅丽: { c: { project: null, label: 3, updatedAt: 1 } } }
+      }),
+    /label/
+  )
+  assert.throws(
+    () =>
+      parseProjectChatMap({
+        version: 1,
+        chats: { 梅丽: { c: { project: null, hidden: 'yes', updatedAt: 1 } } }
+      }),
+    /hidden/
+  )
+})
+
+test('suggestions include custom map projects and configured aliases, and resolveWorkspaceProject ignores bots', () => {
+  const map = parseProjectChatMapText(
+    JSON.stringify({
+      version: 1,
+      aliases: {
+        'gem-trade': ['璀璨宝石'],
+        'feiyu-dsh': ['大肥鱼']
+      },
+      chats: {
+        贝蒂: {
+          c0: { project: 'boardingpass-edu', projects: ['boardingpass-edu'], updatedAt: 1 }
+        }
+      }
+    })
+  )
+  assert.deepEqual(map.aliases, { 'gem-trade': ['璀璨宝石'], 'feiyu-dsh': ['大肥鱼'] })
+  assert.deepEqual(parseProjectChatMapText(serializeMap(map)), map)
+
+  const snap = snapshotOf(
+    [
+      {
+        bot: '梅丽',
+        chats: [
+          rawChat('c-alias', { lastAsked: '璀璨宝石 和 大肥鱼 联调' }),
+          rawChat('c-custom', { lastAsked: 'boardingpass-edu 首页改版' })
+        ]
+      }
+    ],
+    { map }
+  )
+  const byId = new Map(snap.chats.map((c) => [c.id, c]))
+  assert.deepEqual(byId.get('c-alias')?.suggestions, ['feiyu-dsh', 'gem-trade'])
+  assert.deepEqual(byId.get('c-custom')?.suggestions, ['boardingpass-edu'])
+  assert.ok(snap.projects.includes('boardingpass-edu'))
+
+  assert.equal(
+    resolveWorkspaceProject({ displayName: 'gem-trade', branch: 'main' }, snap.projects, ['梅丽', '基米氖']),
+    'gem-trade'
+  )
+  assert.equal(
+    resolveWorkspaceProject({ displayName: 'XMapSeek-feature', branch: 'feat/ui' }, snap.projects, ['梅丽']),
+    'XMapSeek'
+  )
+  assert.equal(
+    resolveWorkspaceProject({ displayName: '梅丽', branch: '' }, snap.projects, ['梅丽']),
+    null
+  )
+  assert.equal(
+    resolveWorkspaceProject({ displayName: '~', branch: '' }, snap.projects, ['梅丽']),
+    null
+  )
+
+  const batched = applyBatchMeta(snap, [
+    { key: jointKey('梅丽', 'c-alias'), patch: { projects: ['gem-trade', 'feiyu-dsh'] } },
+    { key: jointKey('梅丽', 'c-custom'), patch: { hidden: true } }
+  ])
+  assert.equal(batched.ledger.assigned, 1)
+  assert.equal(batched.chats.find((c) => c.id === 'c-custom')?.hidden, true)
+  assert.equal(batched.ledger.reconciled, true)
+})

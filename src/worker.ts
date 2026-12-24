@@ -1,0 +1,925 @@
+import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { copyFile, mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import type { OrcaWorkerApi } from 'orca/worker'
+import {
+  buildSnapshot,
+  clipText,
+  collectRepoBindings,
+  emptyMap,
+  jointKey,
+  mapWithConcurrency,
+  MAX_BATCH_UPDATES,
+  MAX_PROJECTS_PER_CHAT,
+  normalizeLabel,
+  normalizeProjectName,
+  normalizeProjects,
+  parseBotList,
+  parseChatList,
+  parseProjectChatMapText,
+  parseSnapshotCache,
+  parseRepoList,
+  PROJECT_NAME_MAX,
+  serializeMap,
+  summarizeSnapshotForCache,
+  withAssignment,
+  withMeta,
+  HistoryFormatError,
+  type AssignResult,
+  type BatchUpdateItem,
+  type BatchUpdateResult,
+  type ChatMetaPatch,
+  type ClearResult,
+  type CliBot,
+  type CliRepo,
+  type HistoryAssignInput,
+  type HistoryBatchUpdateInput,
+  type HistoryClearInput,
+  type HistoryOpenInput,
+  type HistorySnapshot,
+  type HistoryUpdateMetaInput,
+  type MetaResult,
+  type OpenResult,
+  type ProjectChatMap,
+  type RawChat,
+  type SnapshotCacheFile,
+  type SnapshotFailure
+} from './core.ts'
+
+const MAP_RELATIVE = ['.orca', 'project-chat-map.json']
+const CACHE_RELATIVE = ['.orca', 'project-chat-cache.json']
+const BOTS_RELATIVE = ['.orca', 'bots']
+const AVATAR_ASSET_DIR = ['assets', 'avatars']
+const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const DEFAULT_PLUGIN_KEY = 'local.project-history-panel'
+const PANEL_ID = 'project-history-panel'
+const BOT_CONCURRENCY = 4
+const LIST_TIMEOUT_MS = 30000
+const CHATS_TIMEOUT_MS = 30000
+const OPEN_TIMEOUT_MS = 20000
+const REOPEN_PANEL_TIMEOUT_MS = 8000
+const DEFAULT_REOPEN_DELAY_MS = 120
+const MAX_OUTPUT = 8 * 1024 * 1024
+const MAX_CACHE_BYTES = 2 * 1024 * 1024
+
+export type RunOrca = (
+  args: readonly string[],
+  options?: { timeoutMs?: number; signal?: AbortSignal }
+) => Promise<string>
+
+export type ResolvedOrca = { file: string; viaCmd: boolean }
+
+export class CliRunError extends Error {
+  code: string
+
+  constructor(message: string, code: string) {
+    super(message)
+    this.name = 'CliRunError'
+    this.code = code
+  }
+}
+
+export function mapPathFor(homeDir: string): string {
+  return path.join(homeDir, ...MAP_RELATIVE)
+}
+
+export function cachePathFor(homeDir: string): string {
+  return path.join(homeDir, ...CACHE_RELATIVE)
+}
+
+export function resolveOrcaCommand(
+  env: Record<string, string | undefined> = process.env,
+  platform: NodeJS.Platform = process.platform,
+  exists: (candidate: string) => boolean = existsSync
+): ResolvedOrca {
+  const configured = env.ORCA_CLI_COMMAND?.trim()
+  if (configured && exists(configured)) {
+    return { file: configured, viaCmd: platform === 'win32' && /\.(cmd|bat)$/i.test(configured) }
+  }
+  const pathValue = env.PATH ?? env.Path ?? ''
+  const joinPath = platform === 'win32' ? path.win32.join : path.posix.join
+  const dirs = pathValue
+    .split(platform === 'win32' ? ';' : ':')
+    .map((dir) => dir.trim().replace(/^"|"$/g, ''))
+    .filter(Boolean)
+  const names = platform === 'win32' ? ['orca.exe', 'orca.cmd', 'orca.bat'] : ['orca']
+  for (const name of names) {
+    for (const dir of dirs) {
+      const candidate = joinPath(dir, name)
+      if (exists(candidate)) {
+        return { file: candidate, viaCmd: platform === 'win32' && !/\.exe$/i.test(name) }
+      }
+    }
+  }
+  if (platform === 'win32' && env.LOCALAPPDATA) {
+    const fallback = joinPath(env.LOCALAPPDATA, 'Programs', 'orca', 'resources', 'bin', 'orca.exe')
+    if (exists(fallback)) return { file: fallback, viaCmd: false }
+  }
+  return { file: 'orca', viaCmd: false }
+}
+
+function quoteForCmd(value: string): string {
+  if (/["\r\n]/.test(value)) throw new CliRunError('命令行参数包含不支持的引号或换行', 'spawn_failed')
+  return `"${value}"`
+}
+
+function cliFailureText(stdout: string, stderr: string, code: number | null): string {
+  try {
+    const parsed: unknown = JSON.parse(stdout)
+    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+      const error = (parsed as Record<string, unknown>).error
+      if (typeof error === 'string' && error.trim()) return clipText(error, 400) ?? error
+      if (error && typeof error === 'object' && !Array.isArray(error)) {
+        const message = (error as Record<string, unknown>).message
+        if (typeof message === 'string' && message.trim()) return clipText(message, 400) ?? message
+      }
+    }
+  } catch {
+    // Fall through to raw stderr/stdout.
+  }
+  const detail = stderr.trim() || stdout.trim()
+  return detail ? (clipText(detail, 400) ?? detail) : `orca 退出码 ${code ?? 'unknown'}`
+}
+
+export function runOrcaCli(
+  args: readonly string[],
+  options: { timeoutMs?: number; signal?: AbortSignal; resolved?: ResolvedOrca } = {}
+): Promise<string> {
+  const resolved = options.resolved ?? resolveOrcaCommand()
+  const timeoutMs = options.timeoutMs ?? 20000
+  let file = resolved.file
+  let spawnArgs = [...args]
+  let verbatim = false
+  if (resolved.viaCmd) {
+    const commandLine = [resolved.file, ...args].map(quoteForCmd).join(' ')
+    file = process.env.ComSpec || 'cmd.exe'
+    spawnArgs = ['/d', '/s', '/c', `"${commandLine}"`]
+    verbatim = true
+  }
+  return new Promise((resolve, reject) => {
+    let child: ReturnType<typeof spawn>
+    try {
+      child = spawn(file, spawnArgs, {
+        windowsHide: true,
+        windowsVerbatimArguments: verbatim,
+        stdio: ['ignore', 'pipe', 'pipe']
+      })
+    } catch (error) {
+      reject(new CliRunError(messageOf(error), 'spawn_failed'))
+      return
+    }
+    let stdout = ''
+    let stderr = ''
+    let settled = false
+    let timedOut = false
+    let aborted = false
+    let tooLarge = false
+    const finish = (callback: () => void): void => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      options.signal?.removeEventListener('abort', onAbort)
+      callback()
+    }
+    const onAbort = (): void => {
+      aborted = true
+      child.kill()
+    }
+    const timer = setTimeout(() => {
+      timedOut = true
+      child.kill()
+    }, timeoutMs)
+    if (options.signal?.aborted) onAbort()
+    else options.signal?.addEventListener('abort', onAbort, { once: true })
+    child.stdout?.setEncoding('utf8')
+    child.stderr?.setEncoding('utf8')
+    child.stdout?.on('data', (chunk: string) => {
+      stdout += chunk
+      if (stdout.length > MAX_OUTPUT) {
+        tooLarge = true
+        child.kill()
+      }
+    })
+    child.stderr?.on('data', (chunk: string) => {
+      stderr += chunk
+    })
+    child.on('error', (error) => {
+      finish(() => reject(new CliRunError(messageOf(error), 'spawn_failed')))
+    })
+    child.on('close', (code) => {
+      finish(() => {
+        if (aborted) reject(new CliRunError('orca 调用已取消', 'aborted'))
+        else if (timedOut) reject(new CliRunError(`orca 调用超时（${timeoutMs}ms）`, 'timeout'))
+        else if (tooLarge) reject(new CliRunError('orca 输出超过 8 MiB 上限', 'output_too_large'))
+        else if (code !== 0) reject(new CliRunError(cliFailureText(stdout, stderr, code), 'cli_failed'))
+        else resolve(stdout)
+      })
+    })
+  })
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function messageOf(error: unknown): string {
+  if (error instanceof Error && error.message) return error.message
+  return String(error)
+}
+
+function errorCodeOf(error: unknown, fallback: string): string {
+  if (error instanceof HistoryFormatError) return 'bad_output'
+  if (isRecord(error) && typeof error.code === 'string' && error.code) return error.code
+  return fallback
+}
+
+function isMissingFile(error: unknown): boolean {
+  return isRecord(error) && error.code === 'ENOENT'
+}
+
+function parseJsonOutput(text: string, label: string): unknown {
+  try {
+    return JSON.parse(text.replace(/^\uFEFF/, ''))
+  } catch {
+    throw new HistoryFormatError(`${label} 返回的不是合法 JSON`)
+  }
+}
+
+function cliErrorFromParsed(parsed: unknown): string | null {
+  if (!isRecord(parsed) || parsed.ok !== false) return null
+  const error = parsed.error
+  if (typeof error === 'string' && error.trim()) return error.trim()
+  if (isRecord(error) && typeof error.message === 'string' && error.message.trim()) {
+    return error.message.trim()
+  }
+  return 'orca 返回 ok:false'
+}
+
+function validateMetaUpdate(
+  input: unknown
+): { ok: true; bot: string; chatId: string; patch: ChatMetaPatch } | { ok: false; error: string } {
+  if (!isRecord(input)) return { ok: false, error: '请求参数必须是对象' }
+  const rawBot = input.bot
+  const rawChatId = input.chatId
+  if (typeof rawBot !== 'string' || rawBot.trim() === '') {
+    return { ok: false, error: '缺少或无效的 bot' }
+  }
+  if (typeof rawChatId !== 'string' || rawChatId.trim() === '') {
+    return { ok: false, error: '缺少或无效的 chatId' }
+  }
+  const bot = rawBot.trim()
+  const chatId = rawChatId.trim()
+  if (/[\r\n]/.test(bot) || /^[-\r\n]/.test(chatId) || /[\r\n]/.test(chatId)) {
+    return { ok: false, error: 'Bot 名或聊天 ID 包含不支持的字符' }
+  }
+  const hasProjects = input.projects !== undefined
+  const hasProject = input.project !== undefined
+  const hasLabel = input.label !== undefined
+  const hasHidden = input.hidden !== undefined
+  const hasPinned = input.pinned !== undefined
+  if (!hasProjects && !hasProject && !hasLabel && !hasHidden && !hasPinned) {
+    return { ok: false, error: '至少需要修改 projects、project、label、hidden 或 pinned 之一' }
+  }
+  const patch: ChatMetaPatch = {}
+  if (hasProjects) {
+    if (!Array.isArray(input.projects)) {
+      return { ok: false, error: 'projects 必须是字符串数组' }
+    }
+    if (input.projects.length > MAX_PROJECTS_PER_CHAT) {
+      return { ok: false, error: `单条对话最多支持 ${MAX_PROJECTS_PER_CHAT} 个项目标签` }
+    }
+    const cleaned: string[] = []
+    for (const item of input.projects) {
+      if (typeof item !== 'string') {
+        return { ok: false, error: 'projects 中的项目名必须是字符串' }
+      }
+      const valid = normalizeProjectName(item)
+      if (!valid) {
+        return { ok: false, error: `项目名不能为空、不能超过 ${PROJECT_NAME_MAX} 个字符或包含换行` }
+      }
+      cleaned.push(valid)
+    }
+    patch.projects = normalizeProjects(cleaned)
+  } else if (hasProject) {
+    if (input.project === null) patch.projects = []
+    else if (typeof input.project === 'string') {
+      const project = normalizeProjectName(input.project)
+      if (!project) {
+        return { ok: false, error: `项目名不能为空、不能超过 ${PROJECT_NAME_MAX} 个字符或包含换行` }
+      }
+      patch.projects = [project]
+    } else {
+      return { ok: false, error: 'project 必须是字符串或 null' }
+    }
+  }
+  if (hasLabel) {
+    if (input.label === null) patch.label = null
+    else if (typeof input.label === 'string') patch.label = normalizeLabel(input.label) || null
+    else return { ok: false, error: 'label 必须是字符串或 null' }
+  }
+  if (hasHidden) {
+    if (typeof input.hidden !== 'boolean') {
+      return { ok: false, error: 'hidden 必须是布尔值' }
+    }
+    patch.hidden = input.hidden
+  }
+  if (hasPinned) {
+    if (typeof input.pinned !== 'boolean') {
+      return { ok: false, error: 'pinned 必须是布尔值' }
+    }
+    patch.pinned = input.pinned
+  }
+  return { ok: true, bot, chatId, patch }
+}
+
+export type LoadSnapshotOptions = {
+  run: RunOrca
+  homeDir: string
+  pluginDir?: string
+  now?: () => number
+  signal?: AbortSignal
+  concurrency?: number
+}
+
+const AVATAR_FILES = ['avatar.png', 'avatar.webp', 'avatar.jpg', 'avatar.jpeg']
+
+export async function syncBotAvatars(
+  homeDir: string,
+  pluginDir: string
+): Promise<Record<string, string>> {
+  const botsRoot = path.join(homeDir, ...BOTS_RELATIVE)
+  let entries: string[]
+  try {
+    entries = await readdir(botsRoot)
+  } catch {
+    return {}
+  }
+  const destDir = path.join(pluginDir, ...AVATAR_ASSET_DIR)
+  const avatars: Record<string, string> = {}
+  let dirReady = false
+
+  for (const dirName of entries) {
+    if (!/^[a-zA-Z0-9._-]+$/.test(dirName)) continue
+    const botDir = path.join(botsRoot, dirName)
+    let botName = ''
+    try {
+      const raw = JSON.parse((await readFile(path.join(botDir, 'bot.json'), 'utf8')).replace(/^\uFEFF/, ''))
+      if (isRecord(raw) && typeof raw.name === 'string' && raw.name.trim()) {
+        botName = raw.name.trim()
+      }
+    } catch {
+      continue
+    }
+    if (!botName) continue
+    let sourceFile: string | null = null
+    let ext = '.png'
+    for (const candidate of AVATAR_FILES) {
+      const full = path.join(botDir, candidate)
+      if (existsSync(full)) {
+        sourceFile = full
+        ext = path.extname(candidate).toLowerCase()
+        break
+      }
+    }
+    if (!sourceFile) continue
+    const fileName = `${dirName}${ext}`
+    const destPath = path.join(destDir, fileName)
+    try {
+      const srcStat = await stat(sourceFile)
+      let needCopy = true
+      try {
+        const dstStat = await stat(destPath)
+        if (dstStat.size === srcStat.size && dstStat.mtimeMs >= srcStat.mtimeMs) {
+          needCopy = false
+        }
+      } catch {
+        needCopy = true
+      }
+      if (needCopy) {
+        if (!dirReady) {
+          await mkdir(destDir, { recursive: true })
+          dirReady = true
+        }
+        await copyFile(sourceFile, destPath)
+      }
+      avatars[botName] = `assets/avatars/${fileName}`
+    } catch {
+      // Best-effort avatar copy; never break snapshot loading.
+    }
+  }
+  return avatars
+}
+
+export async function loadSnapshot(options: LoadSnapshotOptions): Promise<HistorySnapshot> {
+  const { run, homeDir, signal } = options
+  const now = options.now ?? Date.now
+  const concurrency = options.concurrency ?? BOT_CONCURRENCY
+  const failures: SnapshotFailure[] = []
+  const warnings: string[] = []
+
+  const botListPromise = (async (): Promise<{ bots: CliBot[]; unreachable: string[] }> => {
+    try {
+      const raw = await run(['bot', 'list', '--json'], { timeoutMs: LIST_TIMEOUT_MS, signal })
+      return parseBotList(parseJsonOutput(raw, 'orca bot list'))
+    } catch (error) {
+      failures.push({ scope: 'Bot 列表', message: messageOf(error) })
+      return { bots: [], unreachable: [] }
+    }
+  })()
+
+  const repoListPromise = (async (): Promise<CliRepo[]> => {
+    try {
+      const raw = await run(['repo', 'list', '--json'], { timeoutMs: LIST_TIMEOUT_MS, signal })
+      return parseRepoList(parseJsonOutput(raw, 'orca repo list'))
+    } catch (error) {
+      failures.push({ scope: '项目列表', message: messageOf(error) })
+      return []
+    }
+  })()
+
+  const mapPromise = (async (): Promise<{ map: ProjectChatMap; error?: string }> => {
+    try {
+      const text = await readFile(mapPathFor(homeDir), 'utf8')
+      return { map: parseProjectChatMapText(text) }
+    } catch (error) {
+      if (isMissingFile(error)) return { map: emptyMap() }
+      return { map: emptyMap(), error: messageOf(error) }
+    }
+  })()
+
+  const botList = await botListPromise
+
+  type ChatFetchResult =
+    | { bot: string; chats: RawChat[] }
+    | { bot: string; error: string }
+  const chatsPromise = mapWithConcurrency(botList.bots, concurrency, async (bot): Promise<ChatFetchResult> => {
+    try {
+      const raw = await run(
+        ['bot', 'chats', '--bot', bot.name, '--all', '--json'],
+        { timeoutMs: CHATS_TIMEOUT_MS, signal }
+      )
+      return {
+        bot: bot.name,
+        chats: parseChatList(parseJsonOutput(raw, `orca bot chats（${bot.name}）`), bot.name)
+      }
+    } catch (error) {
+      return { bot: bot.name, error: messageOf(error) }
+    }
+  })
+
+  const docsPromise = repoListPromise.then((repos) =>
+    mapWithConcurrency(repos, concurrency, async (repo) => {
+      const docPath = path.join(repo.path, 'docs', 'PROJECT-MEMORY.md')
+      try {
+        return { source: repo.displayName || repo.path, markdown: await readFile(docPath, 'utf8') }
+      } catch (error) {
+        if (!isMissingFile(error)) warnings.push(`读取 ${docPath} 失败：${messageOf(error)}`)
+        return null
+      }
+    })
+  )
+
+  const avatarsPromise = syncBotAvatars(homeDir, options.pluginDir ?? PLUGIN_ROOT)
+
+  const [chatResults, docs, mapResult, repos, botAvatars] = await Promise.all([
+    chatsPromise,
+    docsPromise,
+    mapPromise,
+    repoListPromise,
+    avatarsPromise
+  ])
+
+  if (mapResult.error) failures.push({ scope: '归属映射', message: mapResult.error })
+  const fetched: { bot: string; chats: RawChat[] }[] = []
+  for (const result of chatResults) {
+    if ('error' in result) failures.push({ scope: `聊天读取：${result.bot}`, message: result.error })
+    else fetched.push({ bot: result.bot, chats: result.chats })
+  }
+  for (const item of botList.unreachable) failures.push({ scope: '不可达 Bot', message: item })
+
+  const collected = collectRepoBindings(
+    docs.filter((doc): doc is { source: string; markdown: string } => doc !== null)
+  )
+  warnings.push(...collected.warnings)
+
+  return buildSnapshot({
+    now: now(),
+    bots: botList.bots,
+    fetched,
+    repos,
+    map: mapResult.map,
+    repoBindings: collected.bindings,
+    botAvatars,
+    failures,
+    warnings
+  })
+}
+
+async function writeTextAtomic(targetPath: string, text: string): Promise<void> {
+  const dir = path.dirname(targetPath)
+  await mkdir(dir, { recursive: true })
+  const tempPath = path.join(
+    dir,
+    `.${path.basename(targetPath)}.${process.pid}.${Date.now().toString(36)}.${Math.random().toString(36).slice(2, 8)}.tmp`
+  )
+  try {
+    await writeFile(tempPath, text, { encoding: 'utf8' })
+    await rename(tempPath, targetPath)
+  } catch (error) {
+    await unlink(tempPath).catch(() => {})
+    throw error
+  }
+}
+
+export async function writeMapAtomic(mapPath: string, map: ProjectChatMap): Promise<void> {
+  await writeTextAtomic(mapPath, serializeMap(map))
+}
+
+async function readCachedSnapshot(cachePath: string): Promise<SnapshotCacheFile | null> {
+  try {
+    const bytes = await readFile(cachePath)
+    if (bytes.length > MAX_CACHE_BYTES) return null
+    let raw: unknown
+    try {
+      raw = JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/, ''))
+    } catch {
+      return null
+    }
+    return parseSnapshotCache(raw)
+  } catch (error) {
+    if (!isMissingFile(error)) return null
+    return null
+  }
+}
+
+export type ProjectHistory = {
+  cached(): Promise<SnapshotCacheFile | null>
+  snapshot(): Promise<HistorySnapshot>
+  assign(input: HistoryAssignInput): Promise<AssignResult>
+  clear(input: HistoryClearInput): Promise<ClearResult>
+  updateMeta(input: HistoryUpdateMetaInput): Promise<MetaResult>
+  batchUpdate(input: HistoryBatchUpdateInput): Promise<BatchUpdateResult>
+  open(input: HistoryOpenInput, signal?: AbortSignal): Promise<OpenResult>
+}
+
+export type HistoryDeps = {
+  run?: RunOrca
+  homeDir?: string
+  pluginDir?: string
+  now?: () => number
+  concurrency?: number
+  log?: (message: string) => void
+  pluginKey?: string
+  reopenPanelDelayMs?: number
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0) return Promise.resolve()
+  return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve()
+      return
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    const onAbort = (): void => {
+      clearTimeout(timer)
+      resolve()
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
+  const run: RunOrca = deps.run ?? ((args, options) => runOrcaCli(args, options))
+  const homeDir = deps.homeDir ?? os.homedir()
+  const now = deps.now ?? (() => Date.now())
+  const log = deps.log ?? (() => {})
+  const reopenPanelDelayMs = deps.reopenPanelDelayMs ?? DEFAULT_REOPEN_DELAY_MS
+  let resolvedPluginKey = deps.pluginKey ?? DEFAULT_PLUGIN_KEY
+  const mapPath = mapPathFor(homeDir)
+  const cachePath = cachePathFor(homeDir)
+  let writeQueue: Promise<unknown> = Promise.resolve()
+  let snapshotInFlight: Promise<HistorySnapshot> | null = null
+
+  const discoverPluginKey = async (signal?: AbortSignal): Promise<string | null> => {
+    try {
+      const raw = await run(['plugin', 'list', '--json'], {
+        timeoutMs: REOPEN_PANEL_TIMEOUT_MS,
+        signal
+      })
+      const parsed = parseJsonOutput(raw, 'orca plugin list')
+      if (!isRecord(parsed) || !isRecord(parsed.result) || !Array.isArray(parsed.result.plugins)) {
+        return null
+      }
+      for (const item of parsed.result.plugins) {
+        if (!isRecord(item) || typeof item.pluginKey !== 'string' || !Array.isArray(item.panels)) {
+          continue
+        }
+        if (item.panels.some((panel) => isRecord(panel) && panel.id === PANEL_ID)) {
+          return item.pluginKey
+        }
+      }
+    } catch {
+      // Ignore discovery failure; reopening the panel is best-effort.
+    }
+    return null
+  }
+
+  const reopenHistoryPanel = async (signal?: AbortSignal): Promise<void> => {
+    const attemptOpen = async (key: string): Promise<boolean> => {
+      try {
+        const raw = await run(['plugin', 'open', key, '--panel', PANEL_ID, '--json'], {
+          timeoutMs: REOPEN_PANEL_TIMEOUT_MS,
+          signal
+        })
+        const parsed = parseJsonOutput(raw, '打开项目历史侧边栏')
+        return cliErrorFromParsed(parsed) === null
+      } catch {
+        return false
+      }
+    }
+
+    await sleep(reopenPanelDelayMs, signal)
+    if (signal?.aborted) return
+    if (await attemptOpen(resolvedPluginKey)) return
+
+    // If the plugin key changed (e.g. non-dev install) or target workspace was still mounting, retry once.
+    const discovered = await discoverPluginKey(signal)
+    if (discovered && discovered !== resolvedPluginKey) {
+      resolvedPluginKey = discovered
+    }
+    await sleep(reopenPanelDelayMs, signal)
+    if (signal?.aborted) return
+    const ok = await attemptOpen(resolvedPluginKey)
+    if (!ok) log(`history.open: best-effort sidebar reopen skipped (${resolvedPluginKey})`)
+  }
+
+  const readMapStrict = async (): Promise<ProjectChatMap> => {
+    try {
+      return parseProjectChatMapText(await readFile(mapPath, 'utf8'))
+    } catch (error) {
+      if (isMissingFile(error)) return emptyMap()
+      throw error
+    }
+  }
+
+  const enqueueWrite = <T>(task: () => Promise<T>): Promise<T> => {
+    const next = writeQueue.then(task, task)
+    writeQueue = next.catch(() => undefined)
+    return next
+  }
+
+  const snapshot = (): Promise<HistorySnapshot> => {
+    if (snapshotInFlight) {
+      log('history.snapshot: joined in-flight refresh')
+      return snapshotInFlight
+    }
+    const startedAt = Date.now()
+    const task = (async (): Promise<HistorySnapshot> => {
+      const result = await loadSnapshot({
+        run,
+        homeDir,
+        pluginDir: deps.pluginDir,
+        now,
+        concurrency: deps.concurrency
+      })
+      const elapsed = Date.now() - startedAt
+      const cache = summarizeSnapshotForCache(result, result.generatedAt)
+      const usable = cache !== null && (result.totalChats > 0 || result.failures.length === 0)
+      if (usable && cache) {
+        try {
+          await writeTextAtomic(cachePath, `${JSON.stringify(cache)}\n`)
+          log(
+            `history.snapshot refreshed in ${elapsed}ms (${result.totalChats} chats, ${result.failures.length} failures); cache saved`
+          )
+        } catch (error) {
+          log(
+            `history.snapshot refreshed in ${elapsed}ms (${result.totalChats} chats, ${result.failures.length} failures); cache write failed: ${messageOf(error)}`
+          )
+        }
+      } else {
+        log(
+          `history.snapshot refreshed in ${elapsed}ms (${result.totalChats} chats, ${result.failures.length} failures); cache skipped`
+        )
+      }
+      return result
+    })()
+    snapshotInFlight = task
+    const clear = (): void => {
+      if (snapshotInFlight === task) snapshotInFlight = null
+    }
+    void task.then(clear, clear)
+    return task
+  }
+
+  const cleanInput = (
+    input: unknown,
+    fields: readonly string[]
+  ): { ok: true; values: Record<string, string> } | { ok: false; error: string } => {
+    if (!isRecord(input)) return { ok: false, error: '请求参数必须是对象' }
+    const values: Record<string, string> = {}
+    for (const field of fields) {
+      const raw = input[field]
+      if (typeof raw !== 'string' || raw.trim() === '') {
+        return { ok: false, error: `缺少或无效的 ${field}` }
+      }
+      values[field] = raw.trim()
+    }
+    return { ok: true, values }
+  }
+
+  return {
+    async cached() {
+      const cache = await readCachedSnapshot(cachePath)
+      log(
+        cache
+          ? `history.cached hit (${cache.snapshot.totalChats} chats, savedAt=${cache.savedAt})`
+          : 'history.cached miss'
+      )
+      return cache
+    },
+
+    snapshot,
+
+    async assign(input) {
+      if (!isRecord(input)) return { ok: false, error: '请求参数必须是对象', code: 'invalid_input' }
+      const checked = cleanInput(input, ['bot', 'chatId', 'project'])
+      if (!checked.ok) return { ok: false, error: checked.error, code: 'invalid_input' }
+      const bot = checked.values.bot
+      const chatId = checked.values.chatId
+      const project = normalizeProjectName(checked.values.project)
+      if (!project) {
+        return {
+          ok: false,
+          error: `项目名不能为空、不能超过 ${PROJECT_NAME_MAX} 个字符或包含换行`,
+          code: 'invalid_input'
+        }
+      }
+      let label: string | null | undefined
+      if (input.label !== undefined) {
+        if (input.label === null) label = null
+        else if (typeof input.label === 'string') label = normalizeLabel(input.label) || null
+        else return { ok: false, error: 'label 必须是字符串或 null', code: 'invalid_input' }
+      }
+      return enqueueWrite(async (): Promise<AssignResult> => {
+        let map: ProjectChatMap
+        try {
+          map = await readMapStrict()
+        } catch (error) {
+          return { ok: false, error: `读取映射文件失败：${messageOf(error)}`, code: 'map_invalid' }
+        }
+        const updatedAt = now()
+        try {
+          const patch: ChatMetaPatch = { project }
+          if (label !== undefined) patch.label = label
+          await writeMapAtomic(mapPath, withMeta(map, bot, chatId, patch, updatedAt))
+        } catch (error) {
+          return { ok: false, error: `写入映射文件失败：${messageOf(error)}`, code: 'write_failed' }
+        }
+        return { ok: true, key: jointKey(bot, chatId), project, projects: [project], updatedAt }
+      })
+    },
+
+    async clear(input) {
+      const checked = cleanInput(input, ['bot', 'chatId'])
+      if (!checked.ok) return { ok: false, error: checked.error, code: 'invalid_input' }
+      const bot = checked.values.bot
+      const chatId = checked.values.chatId
+      return enqueueWrite(async (): Promise<ClearResult> => {
+        let map: ProjectChatMap
+        try {
+          map = await readMapStrict()
+        } catch (error) {
+          return { ok: false, error: `读取映射文件失败：${messageOf(error)}`, code: 'map_invalid' }
+        }
+        const updatedAt = now()
+        try {
+          await writeMapAtomic(mapPath, withAssignment(map, bot, chatId, null, updatedAt))
+        } catch (error) {
+          return { ok: false, error: `写入映射文件失败：${messageOf(error)}`, code: 'write_failed' }
+        }
+        return { ok: true, key: jointKey(bot, chatId), updatedAt }
+      })
+    },
+
+    async updateMeta(input) {
+      const checked = validateMetaUpdate(input)
+      if (!checked.ok) return { ok: false, error: checked.error, code: 'invalid_input' }
+      const { bot, chatId, patch } = checked
+      return enqueueWrite(async (): Promise<MetaResult> => {
+        let map: ProjectChatMap
+        try {
+          map = await readMapStrict()
+        } catch (error) {
+          return { ok: false, error: `读取映射文件失败：${messageOf(error)}`, code: 'map_invalid' }
+        }
+        const updatedAt = now()
+        const next = withMeta(map, bot, chatId, patch, updatedAt)
+        try {
+          await writeMapAtomic(mapPath, next)
+        } catch (error) {
+          return { ok: false, error: `写入映射文件失败：${messageOf(error)}`, code: 'write_failed' }
+        }
+        const saved = next.chats[bot]?.[chatId]
+        const savedProjects = saved ? [...saved.projects] : []
+        return {
+          ok: true,
+          key: jointKey(bot, chatId),
+          project: savedProjects[0] ?? null,
+          projects: savedProjects,
+          label: saved?.label ?? null,
+          hidden: saved?.hidden === true,
+          pinned: saved?.pinned === true,
+          updatedAt
+        }
+      })
+    },
+
+    async batchUpdate(input) {
+      if (!isRecord(input) || !Array.isArray(input.updates) || input.updates.length === 0) {
+        return { ok: false, error: 'updates 必须是非空数组', code: 'invalid_input' }
+      }
+      if (input.updates.length > MAX_BATCH_UPDATES) {
+        return { ok: false, error: `单次批量更新最多支持 ${MAX_BATCH_UPDATES} 条`, code: 'invalid_input' }
+      }
+      const parsed: { bot: string; chatId: string; patch: ChatMetaPatch }[] = []
+      for (const item of input.updates) {
+        const checked = validateMetaUpdate(item)
+        if (!checked.ok) return { ok: false, error: checked.error, code: 'invalid_input' }
+        parsed.push({ bot: checked.bot, chatId: checked.chatId, patch: checked.patch })
+      }
+      return enqueueWrite(async (): Promise<BatchUpdateResult> => {
+        let map: ProjectChatMap
+        try {
+          map = await readMapStrict()
+        } catch (error) {
+          return { ok: false, error: `读取映射文件失败：${messageOf(error)}`, code: 'map_invalid' }
+        }
+        const updatedAt = now()
+        let next = map
+        for (const item of parsed) {
+          next = withMeta(next, item.bot, item.chatId, item.patch, updatedAt)
+        }
+        try {
+          await writeMapAtomic(mapPath, next)
+        } catch (error) {
+          return { ok: false, error: `写入映射文件失败：${messageOf(error)}`, code: 'write_failed' }
+        }
+        const updated: BatchUpdateItem[] = parsed.map((item) => {
+          const saved = next.chats[item.bot]?.[item.chatId]
+          const savedProjects = saved ? [...saved.projects] : []
+          return {
+            key: jointKey(item.bot, item.chatId),
+            project: savedProjects[0] ?? null,
+            projects: savedProjects,
+            label: saved?.label ?? null,
+            hidden: saved?.hidden === true,
+            pinned: saved?.pinned === true
+          }
+        })
+        return { ok: true, updated, updatedAt }
+      })
+    },
+
+    async open(input, signal) {
+      const checked = cleanInput(input, ['bot', 'chatId'])
+      if (!checked.ok) return { ok: false, error: checked.error, code: 'invalid_input' }
+      const bot = checked.values.bot
+      const chatId = checked.values.chatId
+      if (/^[-\r\n]/.test(chatId) || /[\r\n]/.test(bot)) {
+        return { ok: false, error: 'Bot 名或聊天 ID 包含不支持的字符', code: 'invalid_input' }
+      }
+      try {
+        const raw = await run(
+          ['bot', 'chats', 'open', chatId, '--bot', bot, '--focus', '--json'],
+          { timeoutMs: OPEN_TIMEOUT_MS, signal }
+        )
+        const parsed = parseJsonOutput(raw, '打开聊天')
+        const failure = cliErrorFromParsed(parsed)
+        if (failure) return { ok: false, error: failure, code: 'cli_failed' }
+        // Automatically open/switch the target Bot's right sidebar to Project History (best-effort).
+        await reopenHistoryPanel(signal)
+        return { ok: true }
+      } catch (error) {
+        return { ok: false, error: messageOf(error), code: errorCodeOf(error, 'open_failed') }
+      }
+    }
+  }
+}
+
+export default function activate(orca: OrcaWorkerApi): void {
+  const history = createProjectHistory({ log: (message) => orca.log(message) })
+  orca.panels.handle('history.cached', () => history.cached())
+  orca.panels.handle('history.snapshot', () => history.snapshot())
+  orca.panels.handle('history.assign', (input) => history.assign(input))
+  orca.panels.handle('history.clear', (input) => history.clear(input))
+  orca.panels.handle('history.updateMeta', (input) => history.updateMeta(input))
+  orca.panels.handle('history.batchUpdate', (input) => history.batchUpdate(input))
+  orca.panels.handle('history.open', (input, ctx) => history.open(input, ctx.signal))
+}
