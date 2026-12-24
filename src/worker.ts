@@ -6,6 +6,27 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { OrcaWorkerApi } from 'orca/worker'
 import {
+  AI_ENGINE_MODES,
+  AiRunError,
+  applyAiSettingsPatch,
+  detectAiClis,
+  listAvailableAiModels,
+  loadAiSettings,
+  parseCodebuddyJsonResult,
+  runConfiguredAi,
+  saveAiSettings,
+  toPublicAiSettings,
+  type AiEngineMode,
+  type AiSettingsPatch,
+  type AiSettingsUpdateResult,
+  type CliAvailability,
+  type ListAiModelsInput,
+  type ListAiModelsResult,
+  type PublicAiSettings,
+  type StoredAiSettings
+} from './ai.ts'
+export { parseCodebuddyJsonResult } from './ai.ts'
+import {
   AI_LABEL_SYSTEM_PROMPT,
   buildBatchLabelsPrompt,
   buildSingleLabelPrompt,
@@ -91,35 +112,28 @@ const BOT_CONCURRENCY = 4
 const LIST_TIMEOUT_MS = 30000
 const CHATS_TIMEOUT_MS = 30000
 const OPEN_TIMEOUT_MS = 20000
-const AI_LABEL_TIMEOUT_MS = 40000
 const REOPEN_PANEL_TIMEOUT_MS = 8000
 const DEFAULT_REOPEN_DELAY_MS = 120
 const MAX_OUTPUT = 8 * 1024 * 1024
 const MAX_CACHE_BYTES = 2 * 1024 * 1024
-/** Strictly 0-credit free CodeBuddy CLI models (verified credit=0). */
-export const FREE_AI_MODELS = ['hy4flash-free', 'deepseek-v4.1-flash'] as const
 
 export type RunOrca = (
   args: readonly string[],
   options?: { timeoutMs?: number; signal?: AbortSignal }
 ) => Promise<string>
 
-export type RunFreeAi = (input: {
-  model: string
+export type RunConfiguredAiFn = (input: {
+  settings: StoredAiSettings
   systemPrompt: string
   userPrompt: string
-  timeoutMs?: number
   signal?: AbortSignal
-}) => Promise<string>
+}) => Promise<{ raw: string; model: string; provider: AiEngineMode }>
 
 export type ReadSessionExcerpts = (
   sessionIds: readonly string[]
 ) => Promise<Record<string, ChatExcerpt[]>>
 
 export type ResolvedOrca = { file: string; viaCmd: boolean }
-export type ResolvedCodebuddy =
-  | { kind: 'node-script'; node: string; script: string }
-  | { kind: 'exec'; file: string; viaCmd: boolean }
 
 export class CliRunError extends Error {
   code: string
@@ -263,205 +277,6 @@ export function resolveOrcaCommand(
     if (exists(fallback)) return { file: fallback, viaCmd: false }
   }
   return { file: 'orca', viaCmd: false }
-}
-
-export function resolveCodebuddyCommand(
-  env: Record<string, string | undefined> = process.env,
-  platform: NodeJS.Platform = process.platform,
-  exists: (candidate: string) => boolean = existsSync
-): ResolvedCodebuddy | null {
-  const joinPath = platform === 'win32' ? path.win32.join : path.posix.join
-  const configured = env.CODEBUDDY_CLI_COMMAND?.trim()
-  if (configured && exists(configured)) {
-    return { kind: 'exec', file: configured, viaCmd: platform === 'win32' && /\.(cmd|bat)$/i.test(configured) }
-  }
-  const pathValue = env.PATH ?? env.Path ?? ''
-  const dirs = pathValue
-    .split(platform === 'win32' ? ';' : ':')
-    .map((dir) => dir.trim().replace(/^"|"$/g, ''))
-    .filter(Boolean)
-  if (platform === 'win32' && env.APPDATA) {
-    const npmDir = joinPath(env.APPDATA, 'npm')
-    if (!dirs.some((d) => d.toLowerCase() === npmDir.toLowerCase())) dirs.push(npmDir)
-  }
-  // Prefer launching the JS entry directly with node so Windows avoids cmd.exe quoting quirks.
-  for (const dir of dirs) {
-    const script = joinPath(dir, 'node_modules', '@tencent-ai', 'codebuddy-code', 'bin', 'codebuddy')
-    if (exists(script)) {
-      return { kind: 'node-script', node: process.execPath, script }
-    }
-  }
-  const names = platform === 'win32' ? ['codebuddy.exe', 'codebuddy.cmd', 'codebuddy.bat'] : ['codebuddy']
-  for (const name of names) {
-    for (const dir of dirs) {
-      const candidate = joinPath(dir, name)
-      if (exists(candidate)) {
-        return { kind: 'exec', file: candidate, viaCmd: platform === 'win32' && !/\.exe$/i.test(name) }
-      }
-    }
-  }
-  return null
-}
-
-export function parseCodebuddyJsonResult(stdout: string, stderr: string): string {
-  const combinedErr = `${stderr}\n${stdout}`
-  if (/\b429\b|frequency limit|rate limit|too many requests/i.test(combinedErr)) {
-    throw new CliRunError('免费模型当前触发频率限制，请稍后重试', 'rate_limited')
-  }
-  const cleanOut = stdout.replace(/^\uFEFF/, '').trim()
-  if (!cleanOut) {
-    throw new CliRunError(clipText(stderr, 260) ?? '免费模型未返回内容', 'empty_output')
-  }
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(cleanOut)
-  } catch {
-    throw new CliRunError(clipText(stderr || cleanOut, 260) ?? '免费模型返回格式异常', 'ai_failed')
-  }
-  const items = Array.isArray(parsed) ? parsed : [parsed]
-  for (let i = items.length - 1; i >= 0; i--) {
-    const item = items[i]
-    if (!isRecord(item) || item.type !== 'result') continue
-    if (item.is_error === true) {
-      const msg = typeof item.result === 'string' && item.result.trim() ? item.result.trim() : '免费模型返回错误'
-      if (/\b429\b|frequency limit|rate limit/i.test(msg)) {
-        throw new CliRunError('免费模型当前触发频率限制，请稍后重试', 'rate_limited')
-      }
-      throw new CliRunError(clipText(msg, 260) ?? msg, 'ai_failed')
-    }
-    if (typeof item.result === 'string' && item.result.trim()) {
-      return item.result.trim()
-    }
-  }
-  throw new CliRunError('免费模型未输出有效标题结果', 'empty_output')
-}
-
-export function runCodebuddyFreeAi(
-  input: {
-    model: string
-    systemPrompt: string
-    userPrompt: string
-    timeoutMs?: number
-    signal?: AbortSignal
-  },
-  resolvedOverride?: ResolvedCodebuddy | null
-): Promise<string> {
-  const resolved = resolvedOverride !== undefined ? resolvedOverride : resolveCodebuddyCommand()
-  if (!resolved) {
-    return Promise.reject(new CliRunError('本机未检测到 codebuddy CLI，无法使用免费 AI 生成', 'cli_missing'))
-  }
-  const timeoutMs = input.timeoutMs ?? AI_LABEL_TIMEOUT_MS
-  const cliArgs = [
-    '-p',
-    '--output-format',
-    'json',
-    '--no-session-persistence',
-    '--tools',
-    '',
-    '--strict-mcp-config',
-    '--setting-sources',
-    'user',
-    '--max-turns',
-    '1',
-    '--model',
-    input.model
-  ]
-
-  let file: string
-  let spawnArgs: string[]
-  let verbatim = false
-  if (resolved.kind === 'node-script') {
-    file = resolved.node
-    spawnArgs = [resolved.script, ...cliArgs]
-  } else if (resolved.viaCmd) {
-    const commandLine = [resolved.file, ...cliArgs].map(quoteForCmd).join(' ')
-    file = process.env.ComSpec || 'cmd.exe'
-    spawnArgs = ['/d', '/s', '/c', `"${commandLine}"`]
-    verbatim = true
-  } else {
-    file = resolved.file
-    spawnArgs = cliArgs
-  }
-
-  const fullPrompt = `${input.systemPrompt}\n\n${input.userPrompt}\n`
-
-  return new Promise((resolve, reject) => {
-    let child: ReturnType<typeof spawn>
-    try {
-      child = spawn(file, spawnArgs, {
-        cwd: os.tmpdir(),
-        windowsHide: true,
-        windowsVerbatimArguments: verbatim,
-        stdio: ['pipe', 'pipe', 'pipe']
-      })
-    } catch (error) {
-      reject(new CliRunError(messageOf(error), 'spawn_failed'))
-      return
-    }
-    let stdout = ''
-    let stderr = ''
-    let settled = false
-    let timedOut = false
-    let aborted = false
-    let tooLarge = false
-    const finish = (cb: () => void): void => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      input.signal?.removeEventListener('abort', onAbort)
-      cb()
-    }
-    const onAbort = (): void => {
-      aborted = true
-      child.kill()
-    }
-    const timer = setTimeout(() => {
-      timedOut = true
-      child.kill()
-    }, timeoutMs)
-    if (input.signal?.aborted) onAbort()
-    else input.signal?.addEventListener('abort', onAbort, { once: true })
-
-    child.stdout?.setEncoding('utf8')
-    child.stderr?.setEncoding('utf8')
-    child.stdout?.on('data', (chunk: string) => {
-      stdout += chunk
-      if (stdout.length > MAX_OUTPUT) {
-        tooLarge = true
-        child.kill()
-      }
-    })
-    child.stderr?.on('data', (chunk: string) => {
-      stderr += chunk
-    })
-    child.on('error', (error) => {
-      finish(() => reject(new CliRunError(messageOf(error), 'spawn_failed')))
-    })
-    child.on('close', (code) => {
-      finish(() => {
-        if (aborted) reject(new CliRunError('AI 生成已取消', 'aborted'))
-        else if (timedOut) reject(new CliRunError(`免费模型响应超时（${Math.round(timeoutMs / 1000)}s）`, 'timeout'))
-        else if (tooLarge) reject(new CliRunError('免费模型输出过大', 'output_too_large'))
-        else {
-          try {
-            const text = parseCodebuddyJsonResult(stdout, stderr)
-            resolve(text)
-          } catch (error) {
-            if (code !== 0 && !(error instanceof CliRunError)) {
-              reject(new CliRunError(cliFailureText(stdout, stderr, code), 'ai_failed'))
-            } else {
-              reject(error)
-            }
-          }
-        }
-      })
-    })
-    try {
-      child.stdin?.end(fullPrompt, 'utf8')
-    } catch {
-      // Ignore broken pipe if child exited immediately; close handler will report error.
-    }
-  })
 }
 
 function quoteForCmd(value: string): string {
@@ -913,6 +728,9 @@ export type ProjectHistory = {
     input: HistoryBatchGenerateLabelsInput,
     signal?: AbortSignal
   ): Promise<BatchGenerateLabelsResult>
+  getAiSettings(): Promise<PublicAiSettings>
+  updateAiSettings(patch: AiSettingsPatch): Promise<AiSettingsUpdateResult>
+  listAiModels(input?: ListAiModelsInput): Promise<ListAiModelsResult>
   getUiState(): PanelUiState
   setUiState(patch: PanelUiStatePatch): PanelUiState
 }
@@ -924,10 +742,11 @@ export type LiveStatusHost = {
 
 export type HistoryDeps = {
   run?: RunOrca
-  runAi?: RunFreeAi
+  runAi?: RunConfiguredAiFn
+  detectClis?: () => CliAvailability
+  fetchImpl?: typeof fetch
   readExcerpts?: ReadSessionExcerpts
   sessionDbPath?: string
-  aiModels?: readonly string[]
   homeDir?: string
   pluginDir?: string
   now?: () => number
@@ -959,10 +778,17 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 
 export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
   const run: RunOrca = deps.run ?? ((args, options) => runOrcaCli(args, options))
-  const runAi: RunFreeAi = deps.runAi ?? ((input) => runCodebuddyFreeAi(input))
-  const aiModels = deps.aiModels && deps.aiModels.length > 0 ? deps.aiModels : FREE_AI_MODELS
   const homeDir = deps.homeDir ?? os.homedir()
   const log = deps.log ?? (() => {})
+  const detectClis = deps.detectClis ?? (() => detectAiClis(homeDir))
+  const runAi: RunConfiguredAiFn =
+    deps.runAi ??
+    ((input) =>
+      runConfiguredAi({
+        ...input,
+        clis: detectClis(),
+        fetchImpl: deps.fetchImpl
+      }))
   const readExcerpts: ReadSessionExcerpts =
     deps.readExcerpts ??
     ((ids) =>
@@ -1360,17 +1186,72 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
       }
     },
 
+    async getAiSettings() {
+      const stored = await loadAiSettings(homeDir)
+      return toPublicAiSettings(stored, detectClis())
+    },
+
+    async updateAiSettings(patch) {
+      if (!isRecord(patch)) return { ok: false, error: '设置参数必须是对象' }
+      if (patch.mode !== undefined && !(AI_ENGINE_MODES as readonly string[]).includes(String(patch.mode))) {
+        return { ok: false, error: '不支持的 AI 引擎模式' }
+      }
+      return enqueueWrite(async (): Promise<AiSettingsUpdateResult> => {
+        try {
+          const current = await loadAiSettings(homeDir)
+          const next = applyAiSettingsPatch(current, patch as AiSettingsPatch)
+          await saveAiSettings(homeDir, next)
+          return { ok: true, settings: toPublicAiSettings(next, detectClis()) }
+        } catch (error) {
+          return { ok: false, error: `保存 AI 设置失败：${messageOf(error)}` }
+        }
+      })
+    },
+
+    async listAiModels(input) {
+      const stored = await loadAiSettings(homeDir)
+      const overridePatch: AiSettingsPatch = {}
+      if (input?.mode && (AI_ENGINE_MODES as readonly string[]).includes(input.mode)) {
+        overridePatch.mode = input.mode
+      }
+      if (typeof input?.apiBase === 'string') overridePatch.apiBase = input.apiBase
+      if (typeof input?.apiKey === 'string' && input.apiKey.trim()) overridePatch.apiKey = input.apiKey
+      const effective = applyAiSettingsPatch(stored, overridePatch)
+      try {
+        return await listAvailableAiModels({
+          mode: effective.mode,
+          settings: effective,
+          homeDir,
+          clis: detectClis(),
+          fetchImpl: deps.fetchImpl
+        })
+      } catch (error) {
+        return { ok: false, error: messageOf(error), models: [] }
+      }
+    },
+
     async generateLabel(input, signal) {
       if (!isRecord(input)) return { ok: false, error: '请求参数必须是对象', code: 'invalid_input' }
       const checked = cleanInput(input, ['bot', 'chatId'])
       if (!checked.ok) return { ok: false, error: checked.error, code: 'invalid_input' }
+      const aiSettings = await loadAiSettings(homeDir)
+      if (aiSettings.mode === 'off') {
+        return {
+          ok: false,
+          error: '尚未开启 AI 标题引擎，请点击右上角 ⚙ 选择本机 CLI 或 HTTP API',
+          code: 'ai_not_configured'
+        }
+      }
+
       const providedExcerpts = Array.isArray(input.excerpts)
         ? (input.excerpts as ChatExcerpt[])
         : undefined
       const loadedExcerpts =
         providedExcerpts && providedExcerpts.length > 0
           ? providedExcerpts
-          : (await readExcerpts([checked.values.chatId]))[checked.values.chatId]
+          : aiSettings.useMultiTurnContext
+            ? (await readExcerpts([checked.values.chatId]))[checked.values.chatId]
+            : undefined
       const ctx = extractLabelContext({
         bot: checked.values.bot,
         chatId: checked.values.chatId,
@@ -1395,41 +1276,24 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
       }
 
       const userPrompt = buildSingleLabelPrompt(ctx)
-      let lastError: unknown = null
-      for (const model of aiModels) {
-        if (signal?.aborted) return { ok: false, error: 'AI 生成已取消', code: 'aborted' }
-        try {
-          const startedAt = Date.now()
-          const raw = await runAi({
-            model,
-            systemPrompt: AI_LABEL_SYSTEM_PROMPT,
-            userPrompt,
-            timeoutMs: AI_LABEL_TIMEOUT_MS,
-            signal
-          })
-          const label = sanitizeGeneratedLabel(raw)
-          if (!label) {
-            lastError = new CliRunError('免费模型返回空标题', 'empty_output')
-            continue
-          }
-          log(`history.generateLabel ok via ${model} in ${Date.now() - startedAt}ms -> "${label}"`)
-          return { ok: true, label, model, source: 'ai' }
-        } catch (error) {
-          lastError = error
-          const code = errorCodeOf(error, 'ai_failed')
-          log(`history.generateLabel failed via ${model} (${code}): ${messageOf(error)}`)
-          if (code === 'aborted' || code === 'cli_missing') {
-            return { ok: false, error: messageOf(error), code }
-          }
+      try {
+        const startedAt = Date.now()
+        const out = await runAi({
+          settings: aiSettings,
+          systemPrompt: AI_LABEL_SYSTEM_PROMPT,
+          userPrompt,
+          signal
+        })
+        const label = sanitizeGeneratedLabel(out.raw)
+        if (!label) {
+          return { ok: false, error: '模型返回了空标题', code: 'empty_output' }
         }
-      }
-
-      const fb = fallbackLabelForChat(ctx)
-      if (fb) return { ok: true, label: fb, model: 'rule-fallback', source: 'fallback' }
-      return {
-        ok: false,
-        error: lastError ? messageOf(lastError) : '免费模型生成失败',
-        code: lastError ? errorCodeOf(lastError, 'ai_failed') : 'ai_failed'
+        log(`history.generateLabel ok via ${out.provider}/${out.model} in ${Date.now() - startedAt}ms -> "${label}"`)
+        return { ok: true, label, model: out.model, source: 'ai' }
+      } catch (error) {
+        const code = error instanceof AiRunError ? error.code : errorCodeOf(error, 'ai_failed')
+        log(`history.generateLabel failed (${code}): ${messageOf(error)}`)
+        return { ok: false, error: messageOf(error), code }
       }
     },
 
@@ -1442,6 +1306,15 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
           ok: false,
           error: `单次批量生成最多支持 ${MAX_BATCH_LABEL_CHATS} 条对话`,
           code: 'invalid_input'
+        }
+      }
+
+      const aiSettings = await loadAiSettings(homeDir)
+      if (aiSettings.mode === 'off') {
+        return {
+          ok: false,
+          error: '尚未开启 AI 标题引擎，请点击右上角 ⚙ 选择本机 CLI 或 HTTP API',
+          code: 'ai_not_configured'
         }
       }
 
@@ -1463,9 +1336,11 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
         validRawItems.push({ bot: checked.values.bot, chatId: checked.values.chatId, raw: rawItem })
       }
 
-      const idsToLoad = validRawItems
-        .filter((item) => !Array.isArray(item.raw.excerpts) || item.raw.excerpts.length === 0)
-        .map((item) => item.chatId)
+      const idsToLoad = aiSettings.useMultiTurnContext
+        ? validRawItems
+            .filter((item) => !Array.isArray(item.raw.excerpts) || item.raw.excerpts.length === 0)
+            .map((item) => item.chatId)
+        : []
       const excerptsBySession = idsToLoad.length > 0 ? await readExcerpts(idsToLoad) : {}
 
       for (const item of validRawItems) {
@@ -1519,62 +1394,44 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
 
       const expectedIds = aiCandidates.map((_, index) => `c${index + 1}`)
       const userPrompt = buildBatchLabelsPrompt(aiCandidates)
-      let lastError: unknown = null
 
-      for (const model of aiModels) {
-        if (signal?.aborted) return { ok: false, error: 'AI 生成已取消', code: 'aborted' }
-        try {
-          const startedAt = Date.now()
-          const raw = await runAi({
-            model,
-            systemPrompt: AI_LABEL_SYSTEM_PROMPT,
-            userPrompt,
-            timeoutMs: AI_LABEL_TIMEOUT_MS,
-            signal
-          })
-          const parsed = parseBatchLabelsOutput(raw, expectedIds)
-          const aiItems: GeneratedLabelItem[] = []
-          let skippedForAttempt = skipped
-          for (let index = 0; index < aiCandidates.length; index++) {
-            const ctx = aiCandidates[index]
-            const key = jointKey(ctx.bot, ctx.chatId)
-            const label = parsed[`c${index + 1}`]
-            if (label) {
-              aiItems.push({ key, bot: ctx.bot, chatId: ctx.chatId, label, source: 'ai' })
+      try {
+        const startedAt = Date.now()
+        const out = await runAi({
+          settings: aiSettings,
+          systemPrompt: AI_LABEL_SYSTEM_PROMPT,
+          userPrompt,
+          signal
+        })
+        const parsed = parseBatchLabelsOutput(out.raw, expectedIds)
+        const aiItems: GeneratedLabelItem[] = []
+        let totalSkipped = skipped
+        for (let index = 0; index < aiCandidates.length; index++) {
+          const ctx = aiCandidates[index]
+          const key = jointKey(ctx.bot, ctx.chatId)
+          const label = parsed[`c${index + 1}`]
+          if (label) {
+            aiItems.push({ key, bot: ctx.bot, chatId: ctx.chatId, label, source: 'ai' })
+          } else {
+            const fb = fallbackLabelForChat(ctx)
+            if (fb) {
+              aiItems.push({ key, bot: ctx.bot, chatId: ctx.chatId, label: fb, source: 'fallback' })
             } else {
-              const fb = fallbackLabelForChat(ctx)
-              if (fb) {
-                aiItems.push({ key, bot: ctx.bot, chatId: ctx.chatId, label: fb, source: 'fallback' })
-              } else {
-                skippedForAttempt += 1
-              }
+              totalSkipped += 1
             }
           }
-          if (aiItems.length === 0 && fallbackItems.length === 0) {
-            lastError = new CliRunError('免费模型未返回可解析的批量标题', 'empty_output')
-            continue
-          }
-          log(
-            `history.batchGenerateLabels ok via ${model} in ${Date.now() - startedAt}ms (${aiItems.length} ai, ${fallbackItems.length} fallback, ${skippedForAttempt} skipped)`
-          )
-          return { ok: true, items: [...aiItems, ...fallbackItems], skipped: skippedForAttempt, model }
-        } catch (error) {
-          lastError = error
-          const code = errorCodeOf(error, 'ai_failed')
-          log(`history.batchGenerateLabels failed via ${model} (${code}): ${messageOf(error)}`)
-          if (code === 'aborted' || code === 'cli_missing') {
-            return { ok: false, error: messageOf(error), code }
-          }
         }
-      }
-
-      if (fallbackItems.length > 0) {
-        return { ok: true, items: fallbackItems, skipped: skipped + aiCandidates.length, model: 'rule-fallback' }
-      }
-      return {
-        ok: false,
-        error: lastError ? messageOf(lastError) : '免费模型批量生成失败',
-        code: lastError ? errorCodeOf(lastError, 'ai_failed') : 'ai_failed'
+        if (aiItems.length === 0 && fallbackItems.length === 0) {
+          return { ok: false, error: '模型未返回可解析的批量标题 JSON', code: 'empty_output' }
+        }
+        log(
+          `history.batchGenerateLabels ok via ${out.provider}/${out.model} in ${Date.now() - startedAt}ms (${aiItems.length} ai, ${fallbackItems.length} fallback, ${totalSkipped} skipped)`
+        )
+        return { ok: true, items: [...aiItems, ...fallbackItems], skipped: totalSkipped, model: out.model }
+      } catch (error) {
+        const code = error instanceof AiRunError ? error.code : errorCodeOf(error, 'ai_failed')
+        log(`history.batchGenerateLabels failed (${code}): ${messageOf(error)}`)
+        return { ok: false, error: messageOf(error), code }
       }
     },
 
@@ -1708,6 +1565,9 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('history.batchGenerateLabels', (input, ctx) =>
     history.batchGenerateLabels(input, ctx.signal)
   )
+  orca.panels.handle('history.getAiSettings', () => history.getAiSettings())
+  orca.panels.handle('history.updateAiSettings', (input) => history.updateAiSettings(input))
+  orca.panels.handle('history.listAiModels', (input) => history.listAiModels(input))
   orca.panels.handle('history.getUiState', () => history.getUiState())
   orca.panels.handle('history.setUiState', (input) => history.setUiState(input))
 }

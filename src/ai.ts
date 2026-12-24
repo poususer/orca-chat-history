@@ -1,0 +1,949 @@
+// Configurable, tool-less AI engine for chat title generation.
+// Modeled after orca-video-reader's Quarantined Reader: zero hardcoded vendor lock-in,
+// supports local agent CLIs (Codex, Antigravity, Claude Code, CodeBuddy) and any OpenAI-compatible HTTP API / Ollama.
+
+import { execFileSync, spawn } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { chmod, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { clipText } from './core.ts'
+
+export const AI_ENGINE_MODES = [
+  'off',
+  'cli_codex',
+  'cli_agy',
+  'cli_claude',
+  'cli_codebuddy',
+  'http'
+] as const
+
+export type AiEngineMode = (typeof AI_ENGINE_MODES)[number]
+
+export type AiHttpPresetId = 'siliconflow' | 'dashscope' | 'deepseek' | 'openai' | 'ollama' | 'custom'
+
+export type AiHttpPreset = {
+  id: AiHttpPresetId
+  label: string
+  apiBase: string
+  model: string
+  needsKey: boolean
+}
+
+export const AI_HTTP_PRESETS: readonly AiHttpPreset[] = [
+  {
+    id: 'siliconflow',
+    label: '硅基流动 SiliconFlow',
+    apiBase: 'https://api.siliconflow.cn/v1',
+    model: 'Qwen/Qwen2.5-7B-Instruct',
+    needsKey: true
+  },
+  {
+    id: 'dashscope',
+    label: '阿里云百炼 DashScope',
+    apiBase: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    model: 'qwen-turbo',
+    needsKey: true
+  },
+  {
+    id: 'deepseek',
+    label: 'DeepSeek',
+    apiBase: 'https://api.deepseek.com/v1',
+    model: 'deepseek-chat',
+    needsKey: true
+  },
+  {
+    id: 'openai',
+    label: 'OpenAI',
+    apiBase: 'https://api.openai.com/v1',
+    model: 'gpt-4o-mini',
+    needsKey: true
+  },
+  {
+    id: 'ollama',
+    label: '本机 Ollama（免 Key）',
+    apiBase: 'http://127.0.0.1:11434/v1',
+    model: 'qwen2.5:7b',
+    needsKey: false
+  },
+  {
+    id: 'custom',
+    label: '自定义 OpenAI 兼容接口',
+    apiBase: '',
+    model: '',
+    needsKey: true
+  }
+]
+
+export type CliAvailability = {
+  codex: { ready: boolean; path: string | null }
+  agy: { ready: boolean; path: string | null }
+  claude: { ready: boolean; path: string | null }
+  codebuddy: { ready: boolean; path: string | null }
+}
+
+export type StoredAiSettings = {
+  version: 1
+  mode: AiEngineMode
+  model: string
+  apiBase: string
+  apiKey: string
+  apiKeysBySlot: Record<string, string>
+  useMultiTurnContext: boolean
+}
+
+export type PublicAiSettings = {
+  mode: AiEngineMode
+  model: string
+  apiBase: string
+  hasApiKey: boolean
+  apiKeyMasked: string
+  apiKeysMasked: Record<string, string>
+  useMultiTurnContext: boolean
+  clis: CliAvailability
+}
+
+export type AiSettingsPatch = {
+  mode?: AiEngineMode
+  model?: string
+  apiBase?: string
+  apiKey?: string
+  clearApiKey?: boolean
+  useMultiTurnContext?: boolean
+}
+
+export type ListAiModelsInput = {
+  mode?: AiEngineMode
+  apiBase?: string
+  apiKey?: string
+}
+
+export type ListAiModelsResult =
+  | { ok: true; source: string; models: string[] }
+  | { ok: false; error: string; models: string[] }
+
+export type AiSettingsUpdateResult =
+  | { ok: true; settings: PublicAiSettings }
+  | { ok: false; error: string }
+
+export class AiRunError extends Error {
+  code: string
+
+  constructor(message: string, code: string) {
+    super(message)
+    this.name = 'AiRunError'
+    this.code = code
+  }
+}
+
+const AI_SETTINGS_RELATIVE = ['.orca', 'project-history-ai.json']
+const AI_CLI_TIMEOUT_MS = 60_000
+const AI_HTTP_TIMEOUT_MS = 30_000
+const MAX_CLI_STDOUT = 4 * 1024 * 1024
+const MODEL_NAME_RE = /^[A-Za-z0-9._:/-]+$/
+
+export function aiSettingsPathFor(homeDir: string): string {
+  return path.join(homeDir, ...AI_SETTINGS_RELATIVE)
+}
+
+export function defaultStoredAiSettings(): StoredAiSettings {
+  return {
+    version: 1,
+    mode: 'off',
+    model: '',
+    apiBase: AI_HTTP_PRESETS[0].apiBase,
+    apiKey: '',
+    apiKeysBySlot: {},
+    useMultiTurnContext: true
+  }
+}
+
+export function detectHttpPresetSlot(apiBase: string): AiHttpPresetId {
+  const clean = String(apiBase || '').trim().replace(/\/+$/, '').toLowerCase()
+  if (!clean) return 'custom'
+  for (const preset of AI_HTTP_PRESETS) {
+    if (preset.apiBase && preset.apiBase.toLowerCase() === clean) return preset.id
+  }
+  if (/siliconflow\.cn/i.test(clean)) return 'siliconflow'
+  if (/dashscope\.aliyuncs\.com/i.test(clean)) return 'dashscope'
+  if (/api\.deepseek\.com/i.test(clean)) return 'deepseek'
+  if (/api\.openai\.com/i.test(clean)) return 'openai'
+  if (/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(clean)) return 'ollama'
+  return 'custom'
+}
+
+export function maskSecret(secret: string): string {
+  const s = String(secret || '').trim()
+  if (!s) return ''
+  if (s.length <= 8) return `${s.slice(0, 2)}••••`
+  return `${s.slice(0, 4)}••••${s.slice(-4)}`
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+export function normalizeStoredAiSettings(raw: unknown): StoredAiSettings {
+  const base = defaultStoredAiSettings()
+  if (!isRecord(raw)) return base
+  const mode =
+    typeof raw.mode === 'string' && (AI_ENGINE_MODES as readonly string[]).includes(raw.mode)
+      ? (raw.mode as AiEngineMode)
+      : 'off'
+  const model = typeof raw.model === 'string' ? raw.model.trim().slice(0, 120) : ''
+  const apiBase =
+    typeof raw.apiBase === 'string' && raw.apiBase.trim()
+      ? raw.apiBase.trim().slice(0, 300)
+      : base.apiBase
+  const apiKey = typeof raw.apiKey === 'string' ? raw.apiKey.trim() : ''
+  const apiKeysBySlot: Record<string, string> = {}
+  if (isRecord(raw.apiKeysBySlot)) {
+    for (const [slot, val] of Object.entries(raw.apiKeysBySlot)) {
+      if (typeof val === 'string' && val.trim() && slot.length <= 32) {
+        apiKeysBySlot[slot] = val.trim()
+      }
+    }
+  }
+  const activeSlot = detectHttpPresetSlot(apiBase)
+  if (apiKey && !apiKeysBySlot[activeSlot]) {
+    apiKeysBySlot[activeSlot] = apiKey
+  }
+  const useMultiTurnContext =
+    typeof raw.useMultiTurnContext === 'boolean' ? raw.useMultiTurnContext : true
+  return {
+    version: 1,
+    mode,
+    model,
+    apiBase,
+    apiKey: apiKeysBySlot[activeSlot] || apiKey,
+    apiKeysBySlot,
+    useMultiTurnContext
+  }
+}
+
+export function applyAiSettingsPatch(
+  current: StoredAiSettings,
+  patch: AiSettingsPatch
+): StoredAiSettings {
+  const next: StoredAiSettings = {
+    ...current,
+    apiKeysBySlot: { ...current.apiKeysBySlot }
+  }
+  if (patch.mode !== undefined && (AI_ENGINE_MODES as readonly string[]).includes(patch.mode)) {
+    next.mode = patch.mode
+  }
+  if (typeof patch.model === 'string') {
+    next.model = patch.model.trim().slice(0, 120)
+  }
+  if (typeof patch.apiBase === 'string') {
+    next.apiBase = patch.apiBase.trim().slice(0, 300)
+  }
+  if (typeof patch.useMultiTurnContext === 'boolean') {
+    next.useMultiTurnContext = patch.useMultiTurnContext
+  }
+  const slot = detectHttpPresetSlot(next.apiBase)
+  if (patch.clearApiKey === true) {
+    delete next.apiKeysBySlot[slot]
+    next.apiKey = ''
+  } else if (typeof patch.apiKey === 'string' && patch.apiKey.trim()) {
+    const cleanKey = patch.apiKey.trim()
+    next.apiKeysBySlot[slot] = cleanKey
+    next.apiKey = cleanKey
+  } else {
+    next.apiKey = next.apiKeysBySlot[slot] || ''
+  }
+  return next
+}
+
+export function toPublicAiSettings(
+  stored: StoredAiSettings,
+  clis: CliAvailability
+): PublicAiSettings {
+  const slot = detectHttpPresetSlot(stored.apiBase)
+  const effectiveKey = stored.apiKeysBySlot[slot] || stored.apiKey || ''
+  const apiKeysMasked: Record<string, string> = {}
+  for (const [k, v] of Object.entries(stored.apiKeysBySlot)) {
+    const m = maskSecret(v)
+    if (m) apiKeysMasked[k] = m
+  }
+  return {
+    mode: stored.mode,
+    model: stored.model,
+    apiBase: stored.apiBase,
+    hasApiKey: Boolean(effectiveKey),
+    apiKeyMasked: maskSecret(effectiveKey),
+    apiKeysMasked,
+    useMultiTurnContext: stored.useMultiTurnContext,
+    clis
+  }
+}
+
+export async function loadAiSettings(homeDir: string): Promise<StoredAiSettings> {
+  const filePath = aiSettingsPathFor(homeDir)
+  try {
+    const text = await readFile(filePath, 'utf8')
+    return normalizeStoredAiSettings(JSON.parse(text.replace(/^\uFEFF/, '')))
+  } catch {
+    return defaultStoredAiSettings()
+  }
+}
+
+export async function saveAiSettings(homeDir: string, settings: StoredAiSettings): Promise<void> {
+  const targetPath = aiSettingsPathFor(homeDir)
+  const dir = path.dirname(targetPath)
+  await mkdir(dir, { recursive: true })
+  const tempPath = path.join(
+    dir,
+    `.${path.basename(targetPath)}.${process.pid}.${Date.now().toString(36)}.tmp`
+  )
+  try {
+    await writeFile(tempPath, `${JSON.stringify(settings, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 })
+    await rename(tempPath, targetPath)
+    if (process.platform !== 'win32') {
+      await chmod(targetPath, 0o600).catch(() => {})
+    }
+  } catch (error) {
+    await unlink(tempPath).catch(() => {})
+    throw error
+  }
+}
+
+function findCliBinary(
+  name: string,
+  extraPaths: readonly string[] = [],
+  options: { allowShellShim?: boolean } = {}
+): string | null {
+  const allowShellShim = options.allowShellShim !== false
+  const isWin = process.platform === 'win32'
+  const candidates: string[] = []
+  for (const p of extraPaths) {
+    if (p && existsSync(p)) candidates.push(p)
+  }
+  try {
+    const out = execFileSync(isWin ? 'where.exe' : 'which', [name], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 3000,
+      windowsHide: true
+    })
+    for (const line of String(out || '').split(/\r?\n/)) {
+      const p = line.trim()
+      if (p && existsSync(p)) candidates.push(p)
+    }
+  } catch {
+    // not on PATH
+  }
+  if (candidates.length === 0) return null
+  if (isWin) {
+    const exe = candidates.find((p) => /\.exe$/i.test(p))
+    if (exe) return exe
+    if (!allowShellShim) return null
+    const cmd = candidates.find((p) => /\.(cmd|bat)$/i.test(p))
+    if (cmd) return cmd
+    const nonPs1 = candidates.find((p) => !/\.ps1$/i.test(p))
+    if (nonPs1) return nonPs1
+  }
+  return candidates[0]
+}
+
+export function detectAiClis(
+  homeDir: string = os.homedir(),
+  env: Record<string, string | undefined> = process.env
+): CliAvailability {
+  const isWin = process.platform === 'win32'
+  const appData = env.APPDATA || path.join(homeDir, 'AppData', 'Roaming')
+  const localAppData = env.LOCALAPPDATA || path.join(homeDir, 'AppData', 'Local')
+
+  const codex = findCliBinary(
+    'codex',
+    isWin
+      ? [path.join(appData, 'npm', 'codex.cmd')]
+      : ['/opt/homebrew/bin/codex', '/usr/local/bin/codex']
+  )
+  // Strictly require native .exe for agy on Windows because --print passes text in argv.
+  const agy = findCliBinary(
+    'agy',
+    isWin
+      ? [
+          path.join(localAppData, 'Microsoft', 'WinGet', 'Links', 'agy.exe'),
+          path.join(localAppData, 'Programs', 'Antigravity', 'agy.exe')
+        ]
+      : ['/opt/homebrew/bin/agy', '/usr/local/bin/agy'],
+    { allowShellShim: false }
+  )
+  const claude = findCliBinary(
+    'claude',
+    isWin
+      ? [path.join(homeDir, '.local', 'bin', 'claude.exe'), path.join(appData, 'npm', 'claude.cmd')]
+      : [
+          path.join(homeDir, '.local', 'bin', 'claude'),
+          '/opt/homebrew/bin/claude',
+          '/usr/local/bin/claude'
+        ]
+  )
+  const codebuddyScript = path.join(
+    appData,
+    'npm',
+    'node_modules',
+    '@tencent-ai',
+    'codebuddy-code',
+    'bin',
+    'codebuddy'
+  )
+  const codebuddy =
+    isWin && existsSync(codebuddyScript)
+      ? codebuddyScript
+      : findCliBinary(
+          'codebuddy',
+          isWin
+            ? [path.join(appData, 'npm', 'codebuddy.cmd')]
+            : ['/opt/homebrew/bin/codebuddy', '/usr/local/bin/codebuddy']
+        )
+
+  return {
+    codex: { ready: Boolean(codex), path: codex },
+    agy: { ready: Boolean(agy), path: agy },
+    claude: { ready: Boolean(claude), path: claude },
+    codebuddy: { ready: Boolean(codebuddy), path: codebuddy }
+  }
+}
+
+export function parseCodebuddyJsonResult(stdout: string, stderr: string): string {
+  const combinedErr = `${stderr}\n${stdout}`
+  if (/\b429\b|frequency limit|rate limit|too many requests/i.test(combinedErr)) {
+    throw new AiRunError('模型当前触发频率限制，请稍后重试或切换模型', 'rate_limited')
+  }
+  const cleanOut = stdout.replace(/^\uFEFF/, '').trim()
+  if (!cleanOut) {
+    throw new AiRunError(clipText(stderr, 260) ?? 'CodeBuddy CLI 未返回内容', 'empty_output')
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(cleanOut)
+  } catch {
+    throw new AiRunError(clipText(stderr || cleanOut, 260) ?? 'CodeBuddy CLI 返回格式异常', 'ai_failed')
+  }
+  const items = Array.isArray(parsed) ? parsed : [parsed]
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i]
+    if (!isRecord(item) || item.type !== 'result') continue
+    if (item.is_error === true) {
+      const msg =
+        typeof item.result === 'string' && item.result.trim() ? item.result.trim() : 'CodeBuddy 返回错误'
+      if (/\b429\b|frequency limit|rate limit/i.test(msg)) {
+        throw new AiRunError('模型当前触发频率限制，请稍后重试或切换模型', 'rate_limited')
+      }
+      throw new AiRunError(clipText(msg, 260) ?? msg, 'ai_failed')
+    }
+    if (typeof item.result === 'string' && item.result.trim()) {
+      return item.result.trim()
+    }
+  }
+  throw new AiRunError('CodeBuddy CLI 未输出有效文本结果', 'empty_output')
+}
+
+export function resolveHttpConfig(settings: StoredAiSettings): {
+  apiBase: string
+  apiKey: string
+  model: string
+  isLocal: boolean
+} {
+  const apiBase = String(settings.apiBase || '').trim() || AI_HTTP_PRESETS[0].apiBase
+  const slot = detectHttpPresetSlot(apiBase)
+  const apiKey = String(settings.apiKeysBySlot[slot] || settings.apiKey || '').trim()
+  let model = String(settings.model || '').trim()
+  if (!model) {
+    const preset = AI_HTTP_PRESETS.find((p) => p.id === slot)
+    model = preset?.model || AI_HTTP_PRESETS[0].model
+  }
+  const isLocal = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(apiBase)
+  return { apiBase, apiKey, model, isLocal }
+}
+
+export type SpawnIsolatedCli = (
+  cliPath: string,
+  args: readonly string[],
+  options: {
+    cwd: string
+    stdinText?: string | null
+    timeoutMs?: number
+    signal?: AbortSignal
+    allowShellShim?: boolean
+    viaNodeScript?: boolean
+  }
+) => Promise<{ stdout: string; stderr: string; code: number | null }>
+
+export function spawnIsolatedCli(
+  cliPath: string,
+  args: readonly string[],
+  options: {
+    cwd: string
+    stdinText?: string | null
+    timeoutMs?: number
+    signal?: AbortSignal
+    allowShellShim?: boolean
+    viaNodeScript?: boolean
+  }
+): Promise<{ stdout: string; stderr: string; code: number | null }> {
+  return new Promise((resolve, reject) => {
+    const allowShellShim = options.allowShellShim !== false
+    const isWinCmd = process.platform === 'win32' && /\.(cmd|bat)$/i.test(cliPath)
+    if (isWinCmd && !allowShellShim) {
+      reject(
+        new AiRunError(
+          '安全限制：禁止通过 .cmd/.bat 包装脚本传递不可信文本参数，请使用原生可执行文件或改用其他模式',
+          'unsafe_cli_shim'
+        )
+      )
+      return
+    }
+
+    let bin: string
+    let finalArgs: string[]
+    if (options.viaNodeScript) {
+      bin = process.execPath
+      finalArgs = [cliPath, ...args]
+    } else if (isWinCmd) {
+      bin = process.env.ComSpec || 'cmd.exe'
+      finalArgs = ['/d', '/v:off', '/c', cliPath, ...args]
+    } else {
+      bin = cliPath
+      finalArgs = [...args]
+    }
+
+    let child: ReturnType<typeof spawn>
+    try {
+      child = spawn(bin, finalArgs, {
+        cwd: options.cwd,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        windowsHide: true
+      })
+    } catch (error) {
+      reject(new AiRunError(error instanceof Error ? error.message : String(error), 'spawn_failed'))
+      return
+    }
+
+    let stdout = ''
+    let stderr = ''
+    let settled = false
+    let timedOut = false
+    let aborted = false
+    let tooLarge = false
+    const timeoutMs = options.timeoutMs ?? AI_CLI_TIMEOUT_MS
+
+    const finish = (cb: () => void): void => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      options.signal?.removeEventListener('abort', onAbort)
+      cb()
+    }
+    const onAbort = (): void => {
+      aborted = true
+      try {
+        child.kill()
+      } catch {}
+    }
+    const timer = setTimeout(() => {
+      timedOut = true
+      try {
+        child.kill()
+      } catch {}
+    }, timeoutMs)
+
+    if (options.signal?.aborted) onAbort()
+    else options.signal?.addEventListener('abort', onAbort, { once: true })
+
+    child.stdout?.setEncoding('utf8')
+    child.stderr?.setEncoding('utf8')
+    child.stdout?.on('data', (chunk: string) => {
+      stdout += chunk
+      if (stdout.length > MAX_CLI_STDOUT) {
+        tooLarge = true
+        try {
+          child.kill()
+        } catch {}
+      }
+    })
+    child.stderr?.on('data', (chunk: string) => {
+      stderr += chunk
+    })
+    child.on('error', (error) => {
+      finish(() => reject(new AiRunError(error.message, 'spawn_failed')))
+    })
+    child.on('close', (code) => {
+      finish(() => {
+        if (aborted) reject(new AiRunError('AI 生成已取消', 'aborted'))
+        else if (timedOut) reject(new AiRunError(`CLI 模型响应超时（${Math.round(timeoutMs / 1000)}s）`, 'timeout'))
+        else if (tooLarge) reject(new AiRunError('CLI 模型输出过大', 'output_too_large'))
+        else if (code !== 0 && !stdout.trim()) {
+          reject(
+            new AiRunError(
+              clipText(stderr.trim(), 280) ?? `CLI 模型退出码 ${code ?? 'unknown'}`,
+              /\b429\b|rate limit|frequency limit/i.test(stderr) ? 'rate_limited' : 'ai_failed'
+            )
+          )
+        } else {
+          resolve({ stdout, stderr, code })
+        }
+      })
+    })
+
+    try {
+      if (options.stdinText !== undefined && options.stdinText !== null) {
+        child.stdin?.end(options.stdinText, 'utf8')
+      } else {
+        child.stdin?.end()
+      }
+    } catch {
+      // Close handler will report child failure.
+    }
+  })
+}
+
+export async function runConfiguredAi(options: {
+  settings: StoredAiSettings
+  systemPrompt: string
+  userPrompt: string
+  signal?: AbortSignal
+  clis?: CliAvailability
+  fetchImpl?: typeof fetch
+  spawnImpl?: SpawnIsolatedCli
+}): Promise<{ raw: string; model: string; provider: AiEngineMode }> {
+  const { settings, systemPrompt, userPrompt, signal } = options
+  const mode = settings.mode
+  if (mode === 'off') {
+    throw new AiRunError('尚未开启 AI 起名引擎，请先点击右上角 ⚙ 选择本机 CLI 或 HTTP API', 'ai_not_configured')
+  }
+
+  if (mode === 'http') {
+    const cfg = resolveHttpConfig(settings)
+    if (!cfg.isLocal && !/^https:\/\//i.test(cfg.apiBase)) {
+      throw new AiRunError('HTTP 接口地址仅支持 https:// 或本机 localhost / 127.0.0.1', 'invalid_config')
+    }
+    if (!cfg.isLocal && !cfg.apiKey) {
+      throw new AiRunError('尚未填写该平台的 API Key，请在 ⚙ AI 设置中配置', 'ai_not_configured')
+    }
+    const endpoint = `${cfg.apiBase.replace(/\/+$/, '')}/chat/completions`
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+    if (cfg.apiKey) headers.Authorization = `Bearer ${cfg.apiKey}`
+    const fetchFn = options.fetchImpl ?? globalThis.fetch
+    const timeoutSignal = AbortSignal.timeout(AI_HTTP_TIMEOUT_MS)
+    const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal
+
+    let res: Response
+    try {
+      res = await fetchFn(endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          model: cfg.model,
+          temperature: 0.2,
+          max_tokens: 400,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userPrompt }
+          ]
+        }),
+        signal: combinedSignal
+      })
+    } catch (error) {
+      if (signal?.aborted) throw new AiRunError('AI 生成已取消', 'aborted')
+      throw new AiRunError(
+        `HTTP 请求失败：${error instanceof Error ? error.message : String(error)}`,
+        'http_failed'
+      )
+    }
+
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => '')
+      throw new AiRunError(
+        `HTTP 接口返回 ${res.status}：${clipText(errBody, 220) ?? res.statusText}`,
+        res.status === 429 ? 'rate_limited' : 'http_failed'
+      )
+    }
+    const data = (await res.json()) as {
+      model?: string
+      choices?: Array<{ message?: { content?: string } }>
+    }
+    const content = data?.choices?.[0]?.message?.content
+    if (!content || !content.trim()) {
+      throw new AiRunError('HTTP 模型未返回文本内容', 'empty_output')
+    }
+    return { raw: content.trim(), model: data.model || cfg.model, provider: 'http' }
+  }
+
+  // CLI modes: always isolated inside a fresh empty temporary directory (zero access to repo or .env).
+  const detected = options.clis ?? detectAiClis()
+  const cliKey =
+    mode === 'cli_codex'
+      ? 'codex'
+      : mode === 'cli_agy'
+        ? 'agy'
+        : mode === 'cli_claude'
+          ? 'claude'
+          : mode === 'cli_codebuddy'
+            ? 'codebuddy'
+            : null
+  if (!cliKey) throw new AiRunError(`不支持的 AI 引擎模式：${mode}`, 'invalid_config')
+  const binInfo = detected[cliKey]
+  if (!binInfo?.ready || !binInfo.path) {
+    throw new AiRunError(`本机未检测到 ${cliKey} CLI，请先安装登录或在 ⚙ AI 设置中切换其他引擎`, 'cli_missing')
+  }
+
+  const safeModel = String(settings.model || '').trim()
+  if (safeModel && !MODEL_NAME_RE.test(safeModel)) {
+    throw new AiRunError(`非法的模型名称：${safeModel}`, 'invalid_config')
+  }
+
+  const spawnFn = options.spawnImpl ?? spawnIsolatedCli
+  const emptyDir = mkdtempSync(path.join(os.tmpdir(), 'orca-hist-ai-'))
+  const combinedPrompt = `${systemPrompt}\n\n${userPrompt}\n`
+
+  try {
+    if (mode === 'cli_claude') {
+      const args = ['-p', '--tools', '', '--disable-slash-commands', '--no-session-persistence']
+      if (safeModel) args.push('--model', safeModel)
+      const { stdout } = await spawnFn(binInfo.path, args, {
+        cwd: emptyDir,
+        stdinText: combinedPrompt,
+        signal
+      })
+      return { raw: stdout.trim(), model: safeModel || 'claude-default', provider: mode }
+    }
+
+    if (mode === 'cli_codex') {
+      const outPath = path.join(emptyDir, 'label-out.txt')
+      const args = [
+        'exec',
+        '--sandbox',
+        'read-only',
+        '--skip-git-repo-check',
+        '--ephemeral',
+        '-o',
+        outPath
+      ]
+      if (safeModel) args.push('-m', safeModel)
+      args.push('-')
+      const { stdout } = await spawnFn(binInfo.path, args, {
+        cwd: emptyDir,
+        stdinText: combinedPrompt,
+        signal
+      })
+      const fileOut = existsSync(outPath) ? readFileSync(outPath, 'utf8').trim() : ''
+      return { raw: fileOut || stdout.trim(), model: safeModel || 'codex-default', provider: mode }
+    }
+
+    if (mode === 'cli_codebuddy') {
+      const targetModel = safeModel || 'hy4flash-free'
+      const args = [
+        '-p',
+        '--output-format',
+        'json',
+        '--no-session-persistence',
+        '--tools',
+        '',
+        '--strict-mcp-config',
+        '--setting-sources',
+        'user',
+        '--max-turns',
+        '1',
+        '--model',
+        targetModel
+      ]
+      const viaNodeScript = !/\.(exe|cmd|bat)$/i.test(binInfo.path) && /codebuddy-code[\\/]+bin[\\/]+codebuddy$/i.test(binInfo.path)
+      const { stdout, stderr } = await spawnFn(binInfo.path, args, {
+        cwd: emptyDir,
+        stdinText: combinedPrompt,
+        signal,
+        viaNodeScript
+      })
+      const result = parseCodebuddyJsonResult(stdout, stderr)
+      return { raw: result, model: targetModel, provider: mode }
+    }
+
+    // cli_agy
+    if (/\.(cmd|bat)$/i.test(binInfo.path)) {
+      throw new AiRunError(
+        '安全限制：Antigravity 模式拒绝通过 .cmd/.bat 包装脚本传参，请安装原生 agy.exe 或切换其他引擎',
+        'unsafe_cli_shim'
+      )
+    }
+    const agyPrompt =
+      combinedPrompt.length > 24000 ? `${combinedPrompt.slice(0, 24000)}\n...(truncated)` : combinedPrompt
+    const args = ['--sandbox', '--disable-slash-commands']
+    if (safeModel) args.push('--model', safeModel)
+    args.push('--print', agyPrompt)
+    const { stdout } = await spawnFn(binInfo.path, args, {
+      cwd: emptyDir,
+      stdinText: null,
+      signal,
+      allowShellShim: false
+    })
+    return { raw: stdout.trim(), model: safeModel || 'agy-default', provider: mode }
+  } finally {
+    try {
+      rmSync(emptyDir, { recursive: true, force: true })
+    } catch {
+      // ignore cleanup error
+    }
+  }
+}
+
+function dedupeModels(list: readonly string[]): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const item of list) {
+    const clean = String(item || '').trim()
+    if (!clean || seen.has(clean)) continue
+    seen.add(clean)
+    out.push(clean)
+  }
+  return out
+}
+
+async function fetchOpenAiModels(
+  apiBase: string,
+  apiKey: string,
+  fetchImpl: typeof fetch
+): Promise<string[]> {
+  const base = String(apiBase || '').trim().replace(/\/+$/, '')
+  if (!base) return []
+  const isLocal = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(base)
+  if (!isLocal && !/^https:\/\//i.test(base)) return []
+  const url = /\/v\d+$/i.test(base) ? `${base}/models` : `${base}/v1/models`
+  const headers: Record<string, string> = {}
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`
+  const res = await fetchImpl(url, { headers, signal: AbortSignal.timeout(6000) })
+  if (!res.ok) return []
+  const data = (await res.json()) as { data?: unknown[]; models?: unknown[] }
+  const arr = Array.isArray(data?.data) ? data.data : Array.isArray(data?.models) ? data.models : []
+  return arr
+    .map((x) => {
+      if (typeof x === 'string') return x.trim()
+      if (isRecord(x)) return String(x.id || x.name || '').trim()
+      return ''
+    })
+    .filter(Boolean)
+}
+
+export async function listAvailableAiModels(options: {
+  mode: AiEngineMode
+  settings: StoredAiSettings
+  homeDir?: string
+  clis?: CliAvailability
+  fetchImpl?: typeof fetch
+}): Promise<ListAiModelsResult> {
+  const { mode, settings } = options
+  const homeDir = options.homeDir ?? os.homedir()
+  const fetchFn = options.fetchImpl ?? globalThis.fetch
+
+  if (mode === 'off') return { ok: true, source: 'none', models: [] }
+
+  if (mode === 'http') {
+    const cfg = resolveHttpConfig(settings)
+    try {
+      const remote = await fetchOpenAiModels(cfg.apiBase, cfg.apiKey, fetchFn)
+      if (remote.length > 0) {
+        return {
+          ok: true,
+          source: 'remote',
+          models: dedupeModels([cfg.model, ...remote]).slice(0, 80)
+        }
+      }
+    } catch {
+      // fall through to curated presets
+    }
+    return {
+      ok: true,
+      source: 'preset',
+      models: dedupeModels([
+        cfg.model,
+        ...AI_HTTP_PRESETS.map((p) => p.model).filter(Boolean)
+      ])
+    }
+  }
+
+  if (mode === 'cli_codebuddy') {
+    return {
+      ok: true,
+      source: 'preset',
+      models: dedupeModels([settings.model, 'hy4flash-free', 'deepseek-v4.1-flash'])
+    }
+  }
+
+  if (mode === 'cli_codex') {
+    const found: string[] = []
+    try {
+      const cfgPath = path.join(homeDir, '.codex', 'config.toml')
+      if (existsSync(cfgPath)) {
+        const raw = readFileSync(cfgPath, 'utf8')
+        const m = raw.match(/^\s*model\s*=\s*"([^"]+)"/m)
+        if (m) found.push(m[1])
+        const b = raw.match(/^\s*base_url\s*=\s*"([^"]+)"/m)
+        if (b && /^https?:\/\/(127\.0\.0\.1|localhost)/i.test(b[1])) {
+          const localModels = await fetchOpenAiModels(b[1], '', fetchFn).catch(() => [])
+          found.push(...localModels)
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return {
+      ok: true,
+      source: found.length > 0 ? 'local-config' : 'preset',
+      models: dedupeModels([settings.model, ...found, 'gpt-5.4-mini', 'gpt-4.1-mini', 'o4-mini']).slice(0, 80)
+    }
+  }
+
+  if (mode === 'cli_claude') {
+    const found: string[] = []
+    try {
+      const cfgPath = path.join(homeDir, '.claude', 'settings.json')
+      if (existsSync(cfgPath)) {
+        const j = JSON.parse(readFileSync(cfgPath, 'utf8')) as Record<string, unknown>
+        if (typeof j.model === 'string') found.push(j.model)
+        const envObj = isRecord(j.env) ? j.env : null
+        const baseUrl = typeof envObj?.ANTHROPIC_BASE_URL === 'string' ? envObj.ANTHROPIC_BASE_URL : ''
+        if (baseUrl && /^https?:\/\/(127\.0\.0\.1|localhost)/i.test(baseUrl)) {
+          const localModels = await fetchOpenAiModels(baseUrl, '', fetchFn).catch(() => [])
+          found.push(...localModels)
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return {
+      ok: true,
+      source: found.length > 0 ? 'local-config' : 'preset',
+      models: dedupeModels([settings.model, ...found, 'claude-haiku-4-5', 'claude-sonnet-4-6']).slice(0, 80)
+    }
+  }
+
+  // cli_agy
+  const found: string[] = []
+  try {
+    const detected = options.clis ?? detectAiClis(homeDir)
+    if (detected.agy.ready && detected.agy.path) {
+      const out = execFileSync(detected.agy.path, ['models'], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+        timeout: 6000,
+        windowsHide: true
+      })
+      for (const line of String(out || '').split(/\r?\n/)) {
+        const m = line.trim().match(/^([a-zA-Z0-9._/-]{3,60})\b/)
+        if (m && !/^(Model|Name|Fetching|Available|ID|---)/i.test(m[1])) {
+          found.push(m[1])
+        }
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return {
+    ok: true,
+    source: found.length > 0 ? 'cli' : 'preset',
+    models: dedupeModels([settings.model, ...found, 'flash_lite', 'flash', 'pro']).slice(0, 80)
+  }
+}

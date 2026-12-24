@@ -4,7 +4,6 @@ import path from 'node:path'
 import { assert, test } from 'orca/testing'
 import {
   cachePathFor,
-  CliRunError,
   createProjectHistory,
   mapPathFor,
   parseCodebuddyJsonResult,
@@ -15,6 +14,7 @@ import {
   writeMapAtomic,
   type RunOrca
 } from './worker.ts'
+import { AiRunError } from './ai.ts'
 import { emptyMap, jointKey, withAssignment } from './core.ts'
 
 async function tempHome(): Promise<string> {
@@ -706,37 +706,61 @@ test('parseCodebuddyJsonResult extracts result and blocks 429 rate-limit errors'
 
   assert.throws(
     () => parseCodebuddyJsonResult('', '429 usage exceeds frequency limit'),
-    (err: unknown) => err instanceof CliRunError && err.code === 'rate_limited'
+    (err: unknown) => err instanceof AiRunError && err.code === 'rate_limited'
   )
   assert.throws(
     () => parseCodebuddyJsonResult(JSON.stringify([{ type: 'result', is_error: true, result: 'bad' }]), ''),
-    (err: unknown) => err instanceof CliRunError && err.code === 'ai_failed'
+    (err: unknown) => err instanceof AiRunError && err.code === 'ai_failed'
   )
 })
 
-test('generateLabel and batchGenerateLabels support free model fallback, context guard and batch parsing', async () => {
+test('generateLabel and batchGenerateLabels respect configured AI mode, context guard and batch parsing', async () => {
   const home = await tempHome()
   try {
-    const calledModels: string[] = []
+    let aiCallCount = 0
     const history = createProjectHistory({
       run: async () => '{}',
       homeDir: home,
       readExcerpts: async () => ({}),
-      aiModels: ['hy4flash-free', 'deepseek-v4.1-flash'],
-      runAi: async ({ model, userPrompt }) => {
-        calledModels.push(model)
-        if (userPrompt.includes('模拟 CD 流水线') && model === 'hy4flash-free') {
-          throw new CliRunError('429 limit', 'rate_limited')
-        }
+      runAi: async ({ settings, userPrompt }) => {
+        aiCallCount += 1
         if (userPrompt.includes('请根据下面 JSON 数组中')) {
-          return JSON.stringify({
-            c1: 'XMapSeek 首版开源发布',
-            c2: 'Q 版洛琪希绿幕基准图'
-          })
+          return {
+            raw: JSON.stringify({
+              c1: 'XMapSeek 首版开源发布',
+              c2: 'Q 版洛琪希绿幕基准图'
+            }),
+            model: settings.model || 'test-model',
+            provider: settings.mode
+          }
         }
-        return '「璀璨宝石 CD 流水线落地」'
+        return {
+          raw: '「璀璨宝石 CD 流水线落地」',
+          model: settings.model || 'test-model',
+          provider: settings.mode
+        }
       }
     })
+
+    // 0. Default mode is off -> cleanly returns ai_not_configured without invoking AI
+    const offRes = await history.generateLabel({
+      bot: '维里奈',
+      chatId: 'c-off',
+      title: 'Home',
+      lastSaid: '璀璨宝石的模拟 CD 流水线已经落盘。',
+      home: true
+    })
+    assert.equal(offRes.ok, false)
+    if (!offRes.ok) assert.equal(offRes.code, 'ai_not_configured')
+    assert.equal(aiCallCount, 0)
+
+    // Enable configured AI engine via updateAiSettings
+    const upd = await history.updateAiSettings({
+      mode: 'cli_codebuddy',
+      model: 'hy4flash-free',
+      useMultiTurnContext: true
+    })
+    assert.equal(upd.ok, true)
 
     // 1. Empty Home chat with no project -> insufficient_context without calling AI
     const emptyRes = await history.generateLabel({
@@ -750,7 +774,7 @@ test('generateLabel and batchGenerateLabels support free model fallback, context
     })
     assert.equal(emptyRes.ok, false)
     if (!emptyRes.ok) assert.equal(emptyRes.code, 'insufficient_context')
-    assert.equal(calledModels.length, 0)
+    assert.equal(aiCallCount, 0)
 
     // 2. Low-signal Home chat with project -> clean rule fallback without calling AI
     const fbRes = await history.generateLabel({
@@ -763,9 +787,9 @@ test('generateLabel and batchGenerateLabels support free model fallback, context
       home: true
     })
     assert.deepEqual(fbRes, { ok: true, label: 'gem-trade · 主窗', model: 'rule-fallback', source: 'fallback' })
-    assert.equal(calledModels.length, 0)
+    assert.equal(aiCallCount, 0)
 
-    // 3. Single AI call with primary model rate-limited -> falls back to second free model
+    // 3. Single AI call via user-configured mode
     const singleRes = await history.generateLabel({
       bot: '维里奈',
       chatId: 'c-rate-limit',
@@ -778,10 +802,10 @@ test('generateLabel and batchGenerateLabels support free model fallback, context
     assert.deepEqual(singleRes, {
       ok: true,
       label: '璀璨宝石 CD 流水线落地',
-      model: 'deepseek-v4.1-flash',
+      model: 'hy4flash-free',
       source: 'ai'
     })
-    assert.deepEqual(calledModels, ['hy4flash-free', 'deepseek-v4.1-flash'])
+    assert.equal(aiCallCount, 1)
 
     // 4. Batch-in-one call mixes AI items, fallback items and skipped empty chats
     const batchRes = await history.batchGenerateLabels({
@@ -881,12 +905,16 @@ test('readLocalSessionExcerpts reads head/middle/tail turns from SQLite journal_
       run: async () => '{}',
       homeDir: home,
       sessionDbPath: dbPath,
-      aiModels: ['hy4flash-free'],
-      runAi: async ({ userPrompt }) => {
+      runAi: async ({ settings, userPrompt }) => {
         capturedPrompt = userPrompt
-        return '无职转生洛琪希RAG与绿幕图'
+        return {
+          raw: '无职转生洛琪希RAG与绿幕图',
+          model: settings.model || 'hy4flash-free',
+          provider: settings.mode
+        }
       }
     })
+    await history.updateAiSettings({ mode: 'cli_codebuddy', model: 'hy4flash-free', useMultiTurnContext: true })
     const res = await history.generateLabel({
       bot: '爱夏',
       chatId: 's1',
@@ -898,6 +926,21 @@ test('readLocalSessionExcerpts reads head/middle/tail turns from SQLite journal_
     assert.equal(res.ok, true)
     assert.match(capturedPrompt, /无职转生全卷小说 RAG/)
     assert.match(capturedPrompt, /纯绿幕动作基准图/)
+
+    // When useMultiTurnContext is turned off, excerpts from DB are not injected
+    capturedPrompt = ''
+    await history.updateAiSettings({ useMultiTurnContext: false })
+    const resOff = await history.generateLabel({
+      bot: '爱夏',
+      chatId: 's1',
+      title: 'Home',
+      lastAsked: '好的',
+      lastSaid: '只看最后一轮的普通回复内容',
+      home: true
+    })
+    assert.equal(resOff.ok, true)
+    assert.equal(capturedPrompt.includes('无职转生全卷小说 RAG'), false)
+    assert.match(capturedPrompt, /只看最后一轮的普通回复内容/)
   } finally {
     await rm(home, { recursive: true, force: true })
   }

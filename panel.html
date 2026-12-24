@@ -1485,6 +1485,262 @@
         display: none;
       }
 
+      /* ── AI Engine Settings Modal (Zero native selects/checkboxes) ─ */
+      .icon-btn.has-dot {
+        position: relative;
+      }
+
+      .icon-btn.has-dot::after {
+        content: '';
+        position: absolute;
+        right: 3px;
+        bottom: 3px;
+        width: 5.5px;
+        height: 5.5px;
+        border-radius: 50%;
+        background: var(--pulse-done);
+        box-shadow: 0 0 0 1.4px var(--bg);
+      }
+
+      .settings-body {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 10px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 11px;
+      }
+
+      .settings-body::-webkit-scrollbar {
+        width: 5px;
+      }
+
+      .settings-body::-webkit-scrollbar-thumb {
+        background: var(--border-strong);
+        border-radius: 99px;
+      }
+
+      .mode-list {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        padding: 3px;
+        border: 1px solid var(--border-hairline);
+        border-radius: var(--radius-md);
+        background: var(--surface-drawer);
+      }
+
+      .mode-opt {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        width: 100%;
+        padding: 6px 8px;
+        border: 1px solid transparent;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--fg);
+        font: 480 12px/1.2 inherit;
+        cursor: pointer;
+        text-align: left;
+        transition: background 90ms ease, border-color 90ms ease;
+      }
+
+      .mode-opt:hover {
+        background: var(--surface-subtle);
+      }
+
+      .mode-opt.selected {
+        background: var(--bg);
+        border-color: var(--accent-border);
+        font-weight: 560;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+      }
+
+      .mode-opt-left {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+
+      .mode-opt-radio {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        border: 1.5px solid var(--border-strong);
+        flex-shrink: 0;
+        position: relative;
+      }
+
+      .mode-opt.selected .mode-opt-radio {
+        border-color: var(--accent);
+      }
+
+      .mode-opt.selected .mode-opt-radio::after {
+        content: '';
+        position: absolute;
+        inset: 2px;
+        border-radius: 50%;
+        background: var(--accent);
+      }
+
+      .mode-badge {
+        font-size: 10.5px;
+        font-weight: 500;
+        padding: 1px 6px;
+        border-radius: 99px;
+        background: var(--surface-subtle);
+        color: var(--fg-tertiary);
+        flex-shrink: 0;
+      }
+
+      .mode-badge.ready {
+        background: rgba(16, 185, 129, 0.12);
+        color: #059669;
+      }
+
+      html.dark .mode-badge.ready {
+        background: rgba(52, 211, 153, 0.16);
+        color: #6ee7b7;
+      }
+
+      .preset-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 4px;
+      }
+
+      .preset-btn {
+        height: 27px;
+        padding: 0 8px;
+        border-radius: 6px;
+        border: 1px solid var(--border-hairline);
+        background: var(--bg);
+        color: var(--fg-secondary);
+        font: 500 11.5px/1 inherit;
+        cursor: pointer;
+        text-align: left;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        transition: border-color 100ms ease, background 100ms ease, color 100ms ease;
+      }
+
+      .preset-btn:hover {
+        background: var(--surface-subtle);
+        color: var(--fg);
+      }
+
+      .preset-btn.selected {
+        border-color: var(--accent-border);
+        background: var(--accent-soft);
+        color: var(--accent);
+        font-weight: 560;
+      }
+
+      .model-suggestions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        max-height: 74px;
+        overflow-y: auto;
+        padding-top: 2px;
+      }
+
+      .model-chip {
+        height: 21px;
+        padding: 0 7px;
+        border-radius: 99px;
+        border: 1px solid var(--border-hairline);
+        background: var(--bg);
+        color: var(--fg-secondary);
+        font: 500 11px/1 inherit;
+        cursor: pointer;
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        transition: border-color 100ms ease, color 100ms ease, background 100ms ease;
+      }
+
+      .model-chip:hover {
+        border-color: var(--accent-border);
+        color: var(--fg);
+      }
+
+      .model-chip.selected {
+        border-color: var(--accent-border);
+        background: var(--accent-soft);
+        color: var(--accent);
+      }
+
+      .switch-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 7px 9px;
+        border-radius: var(--radius-md);
+        border: 1px solid var(--border-hairline);
+        background: var(--surface-drawer);
+        cursor: pointer;
+        text-align: left;
+        width: 100%;
+      }
+
+      .switch-text {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+      }
+
+      .switch-title {
+        font-size: 12px;
+        font-weight: 550;
+        color: var(--fg);
+      }
+
+      .switch-desc {
+        font-size: 11px;
+        color: var(--fg-tertiary);
+        line-height: 1.3;
+      }
+
+      .switch-pill {
+        width: 30px;
+        height: 17px;
+        border-radius: 99px;
+        background: var(--border-strong);
+        position: relative;
+        flex-shrink: 0;
+        transition: background 140ms ease;
+      }
+
+      .switch-pill::after {
+        content: '';
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        width: 13px;
+        height: 13px;
+        border-radius: 50%;
+        background: #fff;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+        transition: transform 140ms var(--ease-spring);
+      }
+
+      .switch-row.on .switch-pill {
+        background: var(--accent);
+      }
+
+      .switch-row.on .switch-pill::after {
+        transform: translateX(13px);
+      }
+
       .selected-tray {
         flex-shrink: 0;
         max-height: 54px;
@@ -2231,6 +2487,15 @@
               <path d="M13.5 2.8v2.7h-2.7" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
           </button>
+          <button id="settingsBtn" class="icon-btn" title="AI 标题引擎设置">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45">
+              <circle cx="8" cy="8" r="2.2" />
+              <path
+                d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1"
+                stroke-linecap="round"
+              />
+            </svg>
+          </button>
         </div>
 
         <div class="seg-track" role="tablist" aria-label="视图切换">
@@ -2294,10 +2559,61 @@
 
         const FONT_SCALES = ['compact', 'standard', 'comfort']
         const FONT_LABELS = { compact: 'A-', standard: 'A', comfort: 'A+' }
+        const AI_HTTP_PRESETS = [
+          { id: 'siliconflow', label: '硅基流动', apiBase: 'https://api.siliconflow.cn/v1', model: 'Qwen/Qwen2.5-7B-Instruct', needsKey: true },
+          { id: 'dashscope', label: '阿里云百炼', apiBase: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-turbo', needsKey: true },
+          { id: 'deepseek', label: 'DeepSeek', apiBase: 'https://api.deepseek.com/v1', model: 'deepseek-chat', needsKey: true },
+          { id: 'openai', label: 'OpenAI', apiBase: 'https://api.openai.com/v1', model: 'gpt-4o-mini', needsKey: true },
+          { id: 'ollama', label: '本机 Ollama', apiBase: 'http://127.0.0.1:11434/v1', model: 'qwen2.5:7b', needsKey: false },
+          { id: 'custom', label: '自定义接口', apiBase: '', model: '', needsKey: true }
+        ]
+        const AI_MODE_LABELS = {
+          off: '已关闭',
+          cli_codex: 'Codex CLI',
+          cli_agy: 'Antigravity CLI',
+          cli_claude: 'Claude Code CLI',
+          cli_codebuddy: 'CodeBuddy CLI',
+          http: 'HTTP API'
+        }
+
+        function detectHttpPresetId(apiBase) {
+          const clean = String(apiBase || '').trim().replace(/\/+$/, '').toLowerCase()
+          if (!clean) return 'custom'
+          const exact = AI_HTTP_PRESETS.find((p) => p.apiBase && p.apiBase.toLowerCase() === clean)
+          if (exact) return exact.id
+          if (/siliconflow\.cn/i.test(clean)) return 'siliconflow'
+          if (/dashscope\.aliyuncs\.com/i.test(clean)) return 'dashscope'
+          if (/api\.deepseek\.com/i.test(clean)) return 'deepseek'
+          if (/api\.openai\.com/i.test(clean)) return 'openai'
+          if (/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(clean)) return 'ollama'
+          return 'custom'
+        }
 
         const state = {
           snapshot: null,
           liveStatus: { updatedAt: 0, byBot: {}, byProject: {} },
+          aiSettings: {
+            mode: 'off',
+            model: '',
+            apiBase: AI_HTTP_PRESETS[0].apiBase,
+            hasApiKey: false,
+            apiKeyMasked: '',
+            apiKeysMasked: {},
+            useMultiTurnContext: true,
+            clis: {
+              codex: { ready: false, path: null },
+              agy: { ready: false, path: null },
+              claude: { ready: false, path: null },
+              codebuddy: { ready: false, path: null }
+            }
+          },
+          settingsOpen: false,
+          settingsReturnEditKey: null,
+          settingsDraft: null,
+          settingsModels: [],
+          settingsModelsBusy: false,
+          settingsModelsTip: '',
+          settingsSaving: false,
           loading: true,
           refreshing: false,
           batchBusy: false,
@@ -2339,6 +2655,7 @@
         const $clearSearchBtn = document.getElementById('clearSearchBtn')
         const $importantBtn = document.getElementById('importantBtn')
         const $refreshBtn = document.getElementById('refreshBtn')
+        const $settingsBtn = document.getElementById('settingsBtn')
         const $segIndicator = document.getElementById('segIndicator')
         const $segBtns = Array.from(document.querySelectorAll('.seg-btn'))
         const $triageBadge = document.getElementById('triageBadge')
@@ -2767,6 +3084,11 @@
           $importantBtn.classList.toggle('active', state.onlyImportant)
           $importantBtn.querySelector('path').setAttribute('fill', state.onlyImportant ? 'currentColor' : 'none')
           $refreshBtn.classList.toggle('spinning', state.refreshing)
+          const aiOn = state.aiSettings && state.aiSettings.mode !== 'off'
+          $settingsBtn.classList.toggle('has-dot', Boolean(aiOn))
+          $settingsBtn.title = aiOn
+            ? `AI 标题引擎：${AI_MODE_LABELS[state.aiSettings.mode] || state.aiSettings.mode}`
+            : 'AI 标题引擎设置（未开启）'
 
           const hasQuery = state.query.length > 0
           $clearSearchBtn.style.display = hasQuery ? 'inline-flex' : 'none'
@@ -3153,7 +3475,149 @@
           return true
         }
 
+        function renderSettingsModalHtml() {
+          const d = state.settingsDraft || {
+            mode: state.aiSettings.mode || 'off',
+            model: state.aiSettings.model || '',
+            apiBase: state.aiSettings.apiBase || AI_HTTP_PRESETS[0].apiBase,
+            apiKeyInput: '',
+            clearApiKey: false,
+            useMultiTurnContext: state.aiSettings.useMultiTurnContext !== false
+          }
+          const clis = state.aiSettings.clis || {}
+          const modeOptions = [
+            { id: 'off', label: '关闭', badge: '', ready: false },
+            { id: 'cli_codex', label: '本机 Codex CLI', badge: clis.codex?.ready ? '已就绪 ✓' : '未检测到', ready: Boolean(clis.codex?.ready) },
+            { id: 'cli_agy', label: '本机 Antigravity CLI', badge: clis.agy?.ready ? '已就绪 ✓' : '未检测到', ready: Boolean(clis.agy?.ready) },
+            { id: 'cli_claude', label: '本机 Claude Code CLI', badge: clis.claude?.ready ? '已就绪 ✓' : '未检测到', ready: Boolean(clis.claude?.ready) },
+            { id: 'cli_codebuddy', label: '本机 CodeBuddy CLI', badge: clis.codebuddy?.ready ? '已就绪 ✓' : '未检测到', ready: Boolean(clis.codebuddy?.ready) },
+            { id: 'http', label: 'HTTP API / 本机 Ollama', badge: '通用 · 1-2s', ready: true }
+          ]
+          const presetId = detectHttpPresetId(d.apiBase)
+          const activePreset = AI_HTTP_PRESETS.find((p) => p.id === presetId) || AI_HTTP_PRESETS[5]
+          const savedMasked = !d.clearApiKey
+            ? (state.aiSettings.apiKeysMasked?.[presetId] || (presetId === detectHttpPresetId(state.aiSettings.apiBase) ? state.aiSettings.apiKeyMasked : ''))
+            : ''
+          const modelSuggestions = [...new Set([d.model, ...state.settingsModels].filter(Boolean))].slice(0, 12)
+
+          return `
+            <div class="modal-backdrop" data-backdrop-settings="1">
+              <div class="edit-modal" data-settings-modal="1" role="dialog" aria-modal="true" aria-label="AI 标题引擎设置">
+                <div class="modal-head">
+                  <div class="modal-head-main">
+                    <span class="modal-title">AI 标题引擎设置</span>
+                    <span class="modal-subtitle">${esc(AI_MODE_LABELS[d.mode] || d.mode)}</span>
+                  </div>
+                  <button type="button" class="drawer-close" data-action="close-settings" title="关闭 (Esc)">
+                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4l8 8M12 4l-8 8" stroke-linecap="round"/></svg>
+                  </button>
+                </div>
+
+                <div class="settings-body">
+                  <div class="drawer-field">
+                    <div class="drawer-label-row">
+                      <span class="drawer-label">运行引擎</span>
+                      <span class="drawer-meta">仅用于提炼标题 · 零工具隔离</span>
+                    </div>
+                    <div class="mode-list" role="radiogroup" aria-label="AI 引擎模式">
+                      ${modeOptions
+                        .map(
+                          (opt) => `<button type="button" role="radio" aria-checked="${d.mode === opt.id}" class="mode-opt ${d.mode === opt.id ? 'selected' : ''}" data-action="set-ai-mode" data-mode="${esc(opt.id)}">
+                            <span class="mode-opt-left"><span class="mode-opt-radio"></span><span>${esc(opt.label)}</span></span>
+                            ${opt.badge ? `<span class="mode-badge ${opt.ready ? 'ready' : ''}">${esc(opt.badge)}</span>` : ''}
+                          </button>`
+                        )
+                        .join('')}
+                    </div>
+                  </div>
+
+                  ${
+                    d.mode === 'http'
+                      ? `<div class="drawer-field">
+                          <div class="drawer-label-row">
+                            <span class="drawer-label">接口平台</span>
+                            <span class="drawer-meta">兼容 OpenAI 协议</span>
+                          </div>
+                          <div class="preset-grid">
+                            ${AI_HTTP_PRESETS.map(
+                              (p) => `<button type="button" class="preset-btn ${presetId === p.id ? 'selected' : ''}" data-action="set-http-preset" data-preset="${esc(p.id)}">${esc(p.label)}</button>`
+                            ).join('')}
+                          </div>
+                        </div>
+                        ${
+                          presetId === 'custom'
+                            ? `<div class="drawer-field">
+                                <div class="drawer-label-row"><span class="drawer-label">API Base URL</span></div>
+                                <input class="field" data-settings-field="apiBase" placeholder="https://api.example.com/v1" value="${esc(d.apiBase || '')}" autocomplete="off" />
+                              </div>`
+                            : ''
+                        }
+                        ${
+                          activePreset.needsKey
+                            ? `<div class="drawer-field">
+                                <div class="drawer-label-row">
+                                  <span class="drawer-label">${savedMasked ? `API Key（已存 ${esc(savedMasked)}）` : 'API Key'}</span>
+                                  ${savedMasked ? '<button type="button" class="drawer-link" data-action="clear-ai-key">清除</button>' : '<span class="drawer-meta">仅存本机 0600</span>'}
+                                </div>
+                                <input class="field" type="password" data-settings-field="apiKeyInput" placeholder="${savedMasked ? '留空保持已保存的 Key' : '粘贴 API Key（sk-...）'}" value="${esc(d.apiKeyInput || '')}" autocomplete="off" />
+                              </div>`
+                            : ''
+                        }`
+                      : ''
+                  }
+
+                  ${
+                    d.mode !== 'off'
+                      ? `<div class="drawer-field">
+                          <div class="drawer-label-row">
+                            <span class="drawer-label">模型名称</span>
+                            <div style="display:inline-flex;align-items:center;gap:6px">
+                              ${state.settingsModelsTip ? `<span class="drawer-meta">${esc(state.settingsModelsTip)}</span>` : ''}
+                              <button type="button" class="drawer-link" style="color:var(--accent)" data-action="fetch-ai-models" ${state.settingsModelsBusy ? 'disabled' : ''}>${state.settingsModelsBusy ? '拉取中…' : '↻ 拉取模型'}</button>
+                            </div>
+                          </div>
+                          <input class="field" data-settings-field="model" placeholder="${d.mode === 'cli_codebuddy' ? '默认 hy4flash-free（可留空）' : '留空使用默认模型，或点选下方推荐'}" value="${esc(d.model || '')}" autocomplete="off" />
+                          ${
+                            modelSuggestions.length > 0
+                              ? `<div class="model-suggestions">${modelSuggestions
+                                  .map(
+                                    (m) => `<button type="button" class="model-chip ${d.model === m ? 'selected' : ''}" data-action="pick-ai-model" data-model="${esc(m)}" title="${esc(m)}">${esc(m)}</button>`
+                                  )
+                                  .join('')}</div>`
+                              : ''
+                          }
+                        </div>`
+                      : ''
+                  }
+
+                  <button type="button" role="switch" aria-checked="${d.useMultiTurnContext}" class="switch-row ${d.useMultiTurnContext ? 'on' : ''}" data-action="toggle-multiturn">
+                    <span class="switch-text">
+                      <span class="switch-title">读取本机多轮对话上下文</span>
+                      <span class="switch-desc">只读抽样开头/中段/结尾对话提升标题准确度，关闭后仅用最后一轮</span>
+                    </span>
+                    <span class="switch-pill"></span>
+                  </button>
+                </div>
+
+                <div class="modal-foot">
+                  <span class="drawer-meta">${d.mode === 'off' ? 'AI 起名已关闭' : '保存后立即生效'}</span>
+                  <div style="display:flex;gap:5px">
+                    <button type="button" class="btn ghost xs" data-action="close-settings">取消</button>
+                    <button type="button" class="btn primary xs" data-action="save-settings" ${state.settingsSaving ? 'disabled' : ''}>${state.settingsSaving ? '保存中…' : '保存'}</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          `
+        }
+
         function renderEditModal(force = false) {
+          if (state.settingsOpen) {
+            if (!force && renderedModalKey === '__settings__') return
+            renderedModalKey = '__settings__'
+            $modalLayer.innerHTML = renderSettingsModalHtml()
+            return
+          }
           const key = state.editingKey
           if (!key) {
             if (renderedModalKey !== null) {
@@ -3179,9 +3643,12 @@
           }
           const avatarSrc = state.snapshot?.botAvatars?.[chat.bot] || ''
           const aiBusy = state.aiGeneratingKey === chat.key
+          const aiEnabled = state.aiSettings.mode !== 'off'
           const aiBtnInner = aiBusy
             ? '<span class="ai-spin"></span><span>生成中…</span>'
-            : '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 1.6l1.3 3.7L13 6.6l-3.7 1.3L8 11.6 6.7 7.9 3 6.6l3.7-1.3L8 1.6z" stroke-linejoin="round"/><path d="M12.6 10.6l.6 1.7 1.7.6-1.7.6-.6 1.7-.6-1.7-1.7-.6 1.7-.6.6-1.7z" stroke-linejoin="round"/></svg><span>AI 生成</span>'
+            : aiEnabled
+              ? '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 1.6l1.3 3.7L13 6.6l-3.7 1.3L8 11.6 6.7 7.9 3 6.6l3.7-1.3L8 1.6z" stroke-linejoin="round"/><path d="M12.6 10.6l.6 1.7 1.7.6-1.7.6-.6 1.7-.6-1.7-1.7-.6 1.7-.6.6-1.7z" stroke-linejoin="round"/></svg><span>AI 生成</span>'
+              : '<span>⚙ 配置 AI</span>'
           $modalLayer.innerHTML = `
             <div class="modal-backdrop" data-backdrop-key="${esc(chat.key)}">
               <div class="edit-modal" data-modal-key="${esc(chat.key)}" role="dialog" aria-modal="true" aria-label="编辑对话">
@@ -3221,7 +3688,7 @@
                   <div class="drawer-field">
                     <div class="drawer-label-row">
                       <span class="drawer-label">备注名称</span>
-                      <button type="button" class="ai-gen-btn" data-role="ai-gen-btn" data-action="ai-generate-label" data-key="${esc(chat.key)}" title="综合多轮历史上下文，用 0 元免费模型生成标题" ${aiBusy ? 'disabled' : ''}>${aiBtnInner}</button>
+                      <button type="button" class="ai-gen-btn" data-role="ai-gen-btn" data-action="ai-generate-label" data-key="${esc(chat.key)}" title="${aiEnabled ? `用 ${AI_MODE_LABELS[state.aiSettings.mode] || state.aiSettings.mode} 生成标题` : '点击配置 AI 标题引擎'}" ${aiBusy ? 'disabled' : ''}>${aiBtnInner}</button>
                     </div>
                     <input class="field" data-field="label" data-key="${esc(chat.key)}" placeholder="留空显示原标题，或点右上「AI 生成」" value="${esc(draft.label || '')}" maxlength="80" />
                     <div class="drawer-error" data-role="ai-gen-error">${esc(state.aiGenError || '')}</div>
@@ -3244,6 +3711,120 @@
           })
         }
 
+        async function refreshAiSettings() {
+          if (!window.orca?.plugin) return
+          try {
+            const res = await window.orca.plugin.request('history.getAiSettings', undefined, { timeoutMs: 8000 })
+            if (res) {
+              state.aiSettings = res
+              renderHeaderControls()
+              if (state.settingsOpen) renderEditModal(true)
+              if (state.tab === 'triage') renderList()
+            }
+          } catch {}
+        }
+
+        async function openSettingsModal(returnEditKey = null) {
+          state.settingsReturnEditKey = returnEditKey
+          state.settingsOpen = true
+          state.settingsModels = []
+          state.settingsModelsTip = ''
+          state.settingsDraft = {
+            mode: state.aiSettings.mode || 'off',
+            model: state.aiSettings.model || '',
+            apiBase: state.aiSettings.apiBase || AI_HTTP_PRESETS[0].apiBase,
+            apiKeyInput: '',
+            clearApiKey: false,
+            useMultiTurnContext: state.aiSettings.useMultiTurnContext !== false
+          }
+          renderEditModal(true)
+          await refreshAiSettings()
+          if (state.settingsOpen && state.settingsDraft) {
+            state.settingsDraft.mode = state.aiSettings.mode || 'off'
+            state.settingsDraft.model = state.aiSettings.model || ''
+            state.settingsDraft.apiBase = state.aiSettings.apiBase || AI_HTTP_PRESETS[0].apiBase
+            state.settingsDraft.useMultiTurnContext = state.aiSettings.useMultiTurnContext !== false
+            renderEditModal(true)
+            if (state.settingsDraft.mode !== 'off') void fetchSettingsModels()
+          }
+        }
+
+        function closeSettingsModal() {
+          const returnKey = state.settingsReturnEditKey
+          state.settingsOpen = false
+          state.settingsDraft = null
+          state.settingsReturnEditKey = null
+          if (returnKey && findChatByKey(returnKey)) {
+            state.editingKey = returnKey
+          }
+          renderEditModal(true)
+          renderHeaderControls()
+          if (state.tab === 'triage') renderList()
+        }
+
+        async function fetchSettingsModels() {
+          if (!state.settingsDraft || state.settingsDraft.mode === 'off' || state.settingsModelsBusy) return
+          state.settingsModelsBusy = true
+          state.settingsModelsTip = ''
+          renderEditModal(true)
+          try {
+            const res = await window.orca.plugin.request(
+              'history.listAiModels',
+              {
+                mode: state.settingsDraft.mode,
+                apiBase: state.settingsDraft.apiBase,
+                apiKey: state.settingsDraft.apiKeyInput || undefined
+              },
+              { timeoutMs: 12000 }
+            )
+            if (res.ok) {
+              state.settingsModels = res.models || []
+              state.settingsModelsTip = `已加载 ${state.settingsModels.length} 个`
+            } else {
+              state.settingsModelsTip = res.error || '拉取失败'
+            }
+          } catch (err) {
+            state.settingsModelsTip = err?.message || '拉取失败'
+          } finally {
+            state.settingsModelsBusy = false
+            if (state.settingsOpen) renderEditModal(true)
+          }
+        }
+
+        async function saveSettingsModal() {
+          if (!state.settingsDraft || state.settingsSaving) return
+          state.settingsSaving = true
+          renderEditModal(true)
+          try {
+            const d = state.settingsDraft
+            const patch = {
+              mode: d.mode,
+              model: (d.model || '').trim(),
+              apiBase: (d.apiBase || '').trim(),
+              useMultiTurnContext: Boolean(d.useMultiTurnContext)
+            }
+            if (d.clearApiKey) patch.clearApiKey = true
+            else if (d.apiKeyInput && d.apiKeyInput.trim()) patch.apiKey = d.apiKeyInput.trim()
+            const res = await window.orca.plugin.request('history.updateAiSettings', patch, { timeoutMs: 8000 })
+            if (!res.ok) {
+              showToast(`保存失败：${res.error}`)
+              return
+            }
+            state.aiSettings = res.settings
+            showToast(
+              res.settings.mode === 'off'
+                ? '已关闭 AI 标题引擎'
+                : `已保存 AI 引擎：${AI_MODE_LABELS[res.settings.mode] || res.settings.mode}`
+            )
+            closeSettingsModal()
+          } catch (err) {
+            showToast(`保存失败：${err?.message || String(err)}`)
+          } finally {
+            state.settingsSaving = false
+            if (state.settingsOpen) renderEditModal(true)
+          }
+        }
+
         function syncModalAiUi(key) {
           const modal = $modalLayer.querySelector(`.edit-modal[data-modal-key="${CSS.escape(key)}"]`)
           if (!modal) return
@@ -3261,6 +3842,10 @@
 
         async function generateLabelForDraft(chat) {
           if (!chat || state.aiGeneratingKey === chat.key) return
+          if (state.aiSettings.mode === 'off') {
+            void openSettingsModal(chat.key)
+            return
+          }
           const draft = state.drafts[chat.key] || {
             projects: [...chat.projects],
             filter: '',
@@ -3284,7 +3869,7 @@
                 lastSaid: chat.lastSaid,
                 home: chat.home
               },
-              { timeoutMs: 45000 }
+              { timeoutMs: 65000 }
             )
             if (token !== state.aiGenToken || state.editingKey !== chat.key) return
             if (!res.ok) {
@@ -3301,7 +3886,7 @@
             showToast(
               res.source === 'fallback'
                 ? '已按项目自动补全标题，可修改后保存'
-                : '已由 0 元免费模型生成标题，可修改后保存'
+                : `已由 ${res.model} 生成标题，可修改后保存`
             )
           } catch (err) {
             if (token !== state.aiGenToken || state.editingKey !== chat.key) return
@@ -3820,11 +4405,13 @@
               )
             } else {
               if (unlabeledHomes.length > 0) {
-                const batchLabel = state.aiBatchBusy
-                  ? '<span class="ai-spin"></span><span>AI 起名中…</span>'
-                  : `<span>✨ 一键 AI 起名（${Math.min(unlabeledHomes.length, 16)}）</span>`
+                const aiOn = state.aiSettings.mode !== 'off'
+                const modeName = AI_MODE_LABELS[state.aiSettings.mode] || state.aiSettings.mode
+                const barHtml = aiOn
+                  ? `<div class="triage-bar"><span style="font-size:12px;color:var(--fg-secondary)">由 ${esc(modeName)} 批量提炼标题（可撤销）</span><button class="btn primary xs" data-action="batch-ai-labels" ${state.aiBatchBusy || state.batchBusy ? 'disabled' : ''}>${state.aiBatchBusy ? '<span class="ai-spin"></span><span>AI 起名中…</span>' : `<span>✨ 一键 AI 起名（${Math.min(unlabeledHomes.length, 16)}）</span>`}</button></div>`
+                  : `<div class="triage-bar"><span style="font-size:12px;color:var(--fg-secondary)">开启 AI 引擎后可一键批量起名</span><button class="btn xs" data-action="open-ai-settings">⚙ 配置 AI</button></div>`
                 const body =
-                  `<div class="triage-bar"><span style="font-size:12px;color:var(--fg-secondary)">用 0 元免费模型提炼标题（可撤销）</span><button class="btn primary xs" data-action="batch-ai-labels" ${state.aiBatchBusy || state.batchBusy ? 'disabled' : ''}>${batchLabel}</button></div>` +
+                  barHtml +
                   unlabeledHomes
                     .map((c) =>
                       renderChatRow(c, {
@@ -4200,6 +4787,11 @@
 
         $refreshBtn.addEventListener('click', () => void refreshSnapshot())
 
+        $settingsBtn.addEventListener('click', () => {
+          if (state.settingsOpen) closeSettingsModal()
+          else void openSettingsModal(null)
+        })
+
         $segBtns.forEach((btn) => {
           btn.addEventListener('click', () => setTab(btn.dataset.tab))
         })
@@ -4285,6 +4877,15 @@
         })
 
         $modalLayer.addEventListener('input', (e) => {
+          const settingsInput = e.target.closest('input[data-settings-field]')
+          if (settingsInput && state.settingsDraft) {
+            const field = settingsInput.dataset.settingsField
+            state.settingsDraft[field] = settingsInput.value
+            if (field === 'apiKeyInput' && settingsInput.value.trim()) {
+              state.settingsDraft.clearApiKey = false
+            }
+            return
+          }
           const input = e.target.closest('input[data-field]')
           if (!input) return
           const key = input.dataset.key
@@ -4302,6 +4903,18 @@
         })
 
         $modalLayer.addEventListener('keydown', (e) => {
+          if (state.settingsOpen) {
+            if (e.key === 'Escape') {
+              e.preventDefault()
+              e.stopPropagation()
+              closeSettingsModal()
+            } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+              e.preventDefault()
+              e.stopPropagation()
+              void saveSettingsModal()
+            }
+            return
+          }
           const modal = e.target.closest('.edit-modal')
           if (!modal) return
           const key = modal.dataset.modalKey
@@ -4403,7 +5016,10 @@
           if (e.target.classList.contains('modal-backdrop')) {
             const shouldClose = modalPointerDownOnBackdrop
             modalPointerDownOnBackdrop = false
-            if (shouldClose) closeEditModal(e.target.dataset.backdropKey)
+            if (shouldClose) {
+              if (e.target.dataset.backdropSettings) closeSettingsModal()
+              else closeEditModal(e.target.dataset.backdropKey)
+            }
             return
           }
           modalPointerDownOnBackdrop = false
@@ -4411,6 +5027,59 @@
           if (!actBtn) return
           e.stopPropagation()
           const action = actBtn.dataset.action
+          if (action === 'close-settings') {
+            closeSettingsModal()
+            return
+          }
+          if (action === 'save-settings') {
+            void saveSettingsModal()
+            return
+          }
+          if (action === 'set-ai-mode' && state.settingsDraft) {
+            const nextMode = actBtn.dataset.mode
+            if (nextMode && state.settingsDraft.mode !== nextMode) {
+              state.settingsDraft.mode = nextMode
+              state.settingsDraft.model = ''
+              state.settingsModels = []
+              state.settingsModelsTip = ''
+              renderEditModal(true)
+              if (nextMode !== 'off') void fetchSettingsModels()
+            }
+            return
+          }
+          if (action === 'set-http-preset' && state.settingsDraft) {
+            const preset = AI_HTTP_PRESETS.find((p) => p.id === actBtn.dataset.preset)
+            if (preset) {
+              state.settingsDraft.apiBase = preset.apiBase
+              state.settingsDraft.model = preset.model
+              state.settingsDraft.apiKeyInput = ''
+              state.settingsDraft.clearApiKey = false
+              state.settingsModels = preset.model ? [preset.model] : []
+              state.settingsModelsTip = ''
+              renderEditModal(true)
+            }
+            return
+          }
+          if (action === 'clear-ai-key' && state.settingsDraft) {
+            state.settingsDraft.clearApiKey = true
+            state.settingsDraft.apiKeyInput = ''
+            renderEditModal(true)
+            return
+          }
+          if (action === 'fetch-ai-models') {
+            void fetchSettingsModels()
+            return
+          }
+          if (action === 'pick-ai-model' && state.settingsDraft) {
+            state.settingsDraft.model = actBtn.dataset.model || ''
+            renderEditModal(true)
+            return
+          }
+          if (action === 'toggle-multiturn' && state.settingsDraft) {
+            state.settingsDraft.useMultiTurnContext = !state.settingsDraft.useMultiTurnContext
+            renderEditModal(true)
+            return
+          }
           const key = actBtn.dataset.key
           if (action === 'cancel-edit') {
             closeEditModal(key)
@@ -4509,6 +5178,13 @@
             state.selectedProject = null
           }
           renderAll()
+          if (state.settingsOpen) {
+            if (e.key === 'Escape') {
+              e.preventDefault()
+              closeSettingsModal()
+            }
+            return
+          }
           if (state.editingKey) {
             const editingChat = findChatByKey(state.editingKey)
             if (editingChat) refreshDrawerInPlace(editingChat)
@@ -4519,7 +5195,14 @@
             if (!res.ok) {
               state.snapshot = { ...state.snapshot, projects: prevProjects, ignoredProjects: prevIgnored }
               renderAll()
-              if (state.editingKey) {
+              if (state.settingsOpen) {
+            if (e.key === 'Escape') {
+              e.preventDefault()
+              closeSettingsModal()
+            }
+            return
+          }
+          if (state.editingKey) {
                 const editingChat = findChatByKey(state.editingKey)
                 if (editingChat) refreshDrawerInPlace(editingChat)
               }
@@ -4612,6 +5295,10 @@
               if (proj) void toggleProjectIgnored(proj, false, true)
               return
             }
+            if (action === 'open-ai-settings') {
+              void openSettingsModal(null)
+              return
+            }
             if (action === 'batch-ai-labels') {
               const lowered = state.query.trim().toLowerCase()
               const targets = getAllChats().filter((c) => isUnlabeledHomeChat(c) && matchesQuery(c, lowered))
@@ -4683,6 +5370,13 @@
             return
           }
 
+          if (state.settingsOpen) {
+            if (e.key === 'Escape') {
+              e.preventDefault()
+              closeSettingsModal()
+            }
+            return
+          }
           if (state.editingKey) {
             if (e.key === 'Escape') {
               e.preventDefault()
@@ -4895,6 +5589,7 @@
             state.loading = false
           }
           renderAll()
+          void refreshAiSettings()
           void refreshSnapshot()
           void refreshLiveStatus()
           liveStatusTimer = setInterval(() => void refreshLiveStatus(), 5000)

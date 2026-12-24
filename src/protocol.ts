@@ -1,5 +1,12 @@
 // The panel <-> worker contract, declared once so both sides and the tests share the types.
 import type {
+  AiSettingsPatch,
+  AiSettingsUpdateResult,
+  ListAiModelsInput,
+  ListAiModelsResult,
+  PublicAiSettings
+} from './ai.ts'
+import type {
   AssignResult,
   BatchGenerateLabelsResult,
   BatchUpdateResult,
@@ -51,10 +58,16 @@ declare module 'orca' {
     'history.setUiState': { input: PanelUiStatePatch; output: PanelUiState }
     /** Generate a concise remark label for one chat using a 0-credit local free AI CLI. */
     'history.generateLabel': { input: HistoryGenerateLabelInput; output: GenerateLabelResult }
-    /** Generate concise remark labels for multiple chats in one 0-credit local free AI CLI call. */
+    /** Generate concise remark labels for multiple chats using the user's configured AI engine. */
     'history.batchGenerateLabels': {
       input: HistoryBatchGenerateLabelsInput
       output: BatchGenerateLabelsResult
     }
+    /** Read public AI title engine settings (API keys masked) and local CLI readiness. */
+    'history.getAiSettings': { output: PublicAiSettings }
+    /** Update AI title engine settings (stored in ~/.orca/project-history-ai.json, keys isolated). */
+    'history.updateAiSettings': { input: AiSettingsPatch; output: AiSettingsUpdateResult }
+    /** Fetch or suggest available model IDs for the selected AI mode. */
+    'history.listAiModels': { input: ListAiModelsInput; output: ListAiModelsResult }
   }
 }
