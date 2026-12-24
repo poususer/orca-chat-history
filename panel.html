@@ -1,0 +1,2376 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>项目历史</title>
+    <style>
+      :root {
+        --bg: var(--orca-background, #ffffff);
+        --fg: var(--orca-foreground, #111318);
+        --fg-secondary: var(--orca-muted-foreground, #636b78);
+        --fg-tertiary: rgba(99, 107, 120, 0.72);
+        --surface-dock: rgba(255, 255, 255, 0.86);
+        --surface-subtle: rgba(15, 23, 42, 0.04);
+        --surface-hover: rgba(15, 23, 42, 0.052);
+        --surface-active: rgba(94, 106, 210, 0.09);
+        --surface-segment: rgba(15, 23, 42, 0.055);
+        --surface-pill: #ffffff;
+        --surface-drawer: rgba(15, 23, 42, 0.032);
+        --border-hairline: rgba(15, 23, 42, 0.08);
+        --border-strong: rgba(15, 23, 42, 0.14);
+        --accent: #5e6ad2;
+        --accent-soft: rgba(94, 106, 210, 0.11);
+        --accent-border: rgba(94, 106, 210, 0.28);
+        --star: #d97706;
+        --star-soft: rgba(217, 119, 6, 0.13);
+        --danger: #dc2626;
+        --danger-soft: rgba(220, 38, 38, 0.09);
+        --warn: #b45309;
+        --warn-soft: rgba(217, 119, 6, 0.1);
+        --shadow-pill: 0 1px 2px rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(15, 23, 42, 0.04);
+        --shadow-float: -14px 0 14px var(--bg), 0 1px 3px rgba(15, 23, 42, 0.08);
+        --radius-sm: 6px;
+        --radius-md: 8px;
+        --radius-lg: 10px;
+        --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      html.dark {
+        --bg: var(--orca-background, #121318);
+        --fg: var(--orca-foreground, #eceef2);
+        --fg-secondary: var(--orca-muted-foreground, #8e96a4);
+        --fg-tertiary: rgba(142, 150, 164, 0.65);
+        --surface-dock: rgba(18, 19, 24, 0.84);
+        --surface-subtle: rgba(255, 255, 255, 0.045);
+        --surface-hover: rgba(255, 255, 255, 0.06);
+        --surface-active: rgba(124, 134, 245, 0.14);
+        --surface-segment: rgba(255, 255, 255, 0.06);
+        --surface-pill: rgba(255, 255, 255, 0.11);
+        --surface-drawer: rgba(255, 255, 255, 0.035);
+        --border-hairline: rgba(255, 255, 255, 0.08);
+        --border-strong: rgba(255, 255, 255, 0.15);
+        --accent: #7c86f5;
+        --accent-soft: rgba(124, 134, 245, 0.16);
+        --accent-border: rgba(124, 134, 245, 0.34);
+        --star: #f59e0b;
+        --star-soft: rgba(245, 158, 11, 0.16);
+        --danger: #f87171;
+        --danger-soft: rgba(248, 113, 113, 0.13);
+        --warn: #fbbf24;
+        --warn-soft: rgba(251, 191, 36, 0.12);
+        --shadow-pill: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+        --shadow-float: -14px 0 14px var(--bg), 0 2px 6px rgba(0, 0, 0, 0.45);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        overflow: hidden;
+        background: var(--bg);
+        color: var(--fg);
+        font: 13px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+          'Microsoft YaHei UI', sans-serif;
+        -webkit-font-smoothing: antialiased;
+        user-select: none;
+      }
+
+      .app {
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+        width: 100%;
+        background: var(--bg);
+      }
+
+      /* ── Top Frosted Command Dock ─────────────────────────────── */
+      .dock {
+        flex-shrink: 0;
+        padding: 8px 10px 7px;
+        background: var(--surface-dock);
+        backdrop-filter: blur(12px);
+        border-bottom: 1px solid var(--border-hairline);
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        z-index: 20;
+      }
+
+      .cmd-bar {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        height: 32px;
+        padding: 0 7px 0 9px;
+        border-radius: var(--radius-md);
+        background: var(--surface-subtle);
+        border: 1px solid var(--border-hairline);
+        transition: border-color 140ms ease, background 140ms ease, box-shadow 140ms ease;
+      }
+
+      .cmd-bar:focus-within {
+        border-color: var(--accent-border);
+        background: var(--bg);
+        box-shadow: 0 0 0 2px var(--accent-soft);
+      }
+
+      .cmd-icon {
+        width: 14px;
+        height: 14px;
+        color: var(--fg-tertiary);
+        flex-shrink: 0;
+      }
+
+      .cmd-input {
+        flex: 1;
+        min-width: 0;
+        border: 0;
+        outline: 0;
+        background: transparent;
+        color: var(--fg);
+        font: 12.5px/1.3 inherit;
+        padding: 0;
+      }
+
+      .cmd-input::placeholder {
+        color: var(--fg-tertiary);
+      }
+
+      .kbd-hint {
+        font: 10.5px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        color: var(--fg-tertiary);
+        padding: 2px 5px;
+        border-radius: 4px;
+        border: 1px solid var(--border-hairline);
+        background: var(--bg);
+        flex-shrink: 0;
+      }
+
+      .icon-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        border: 0;
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: var(--fg-secondary);
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: background 120ms ease, color 120ms ease, transform 120ms var(--ease-spring);
+      }
+
+      .icon-btn:hover {
+        background: var(--surface-hover);
+        color: var(--fg);
+      }
+
+      .icon-btn:active {
+        transform: scale(0.92);
+      }
+
+      .icon-btn.active {
+        background: var(--star-soft);
+        color: var(--star);
+      }
+
+      .icon-btn.spinning svg {
+        animation: spin 750ms linear infinite;
+      }
+
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      /* ── Sliding Segmented Tabs ───────────────────────────────── */
+      .seg-track {
+        position: relative;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        padding: 2px;
+        border-radius: var(--radius-md);
+        background: var(--surface-segment);
+      }
+
+      .seg-indicator {
+        position: absolute;
+        top: 2px;
+        bottom: 2px;
+        left: 2px;
+        width: calc((100% - 4px) / 3);
+        border-radius: 6px;
+        background: var(--surface-pill);
+        box-shadow: var(--shadow-pill);
+        transition: transform 220ms var(--ease-spring);
+        pointer-events: none;
+      }
+
+      .seg-btn {
+        position: relative;
+        z-index: 1;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        height: 24px;
+        padding: 0 6px;
+        border: 0;
+        background: transparent;
+        color: var(--fg-secondary);
+        font: 500 12px/1 inherit;
+        cursor: pointer;
+        border-radius: 6px;
+        transition: color 140ms ease;
+        white-space: nowrap;
+        min-width: 0;
+      }
+
+      .seg-btn:hover {
+        color: var(--fg);
+      }
+
+      .seg-btn.active {
+        color: var(--fg);
+        font-weight: 600;
+      }
+
+      .seg-count {
+        font-size: 10.5px;
+        font-weight: 600;
+        padding: 1px 5px;
+        border-radius: 99px;
+        background: var(--accent-soft);
+        color: var(--accent);
+        font-variant-numeric: tabular-nums;
+      }
+
+      /* ── Contextual Strip (Workspace / Project Filter) ────────── */
+      .ctx-strip {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+
+      .ctx-strip.hidden {
+        display: none;
+      }
+
+      .ctx-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        max-width: 100%;
+        height: 23px;
+        padding: 0 8px;
+        border-radius: 99px;
+        border: 1px solid var(--accent-border);
+        background: var(--accent-soft);
+        color: var(--accent);
+        font: 500 11.5px/1 inherit;
+        cursor: pointer;
+        transition: background 120ms ease, transform 120ms var(--ease-spring);
+      }
+
+      .ctx-chip:hover {
+        filter: brightness(1.06);
+      }
+
+      .ctx-chip.inactive {
+        border-color: var(--border-hairline);
+        background: var(--surface-subtle);
+        color: var(--fg-secondary);
+      }
+
+      .ctx-chip.inactive:hover {
+        border-color: var(--accent-border);
+        color: var(--fg);
+      }
+
+      .ctx-chip-text {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .ctx-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--accent);
+        flex-shrink: 0;
+      }
+
+      /* ── Alert Banner ─────────────────────────────────────────── */
+      .alerts {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        padding: 6px 10px 0;
+      }
+
+      .alerts:empty {
+        display: none;
+      }
+
+      .alert {
+        padding: 6px 9px;
+        border-radius: var(--radius-sm);
+        font-size: 11.5px;
+        line-height: 1.4;
+      }
+
+      .alert.danger {
+        background: var(--danger-soft);
+        color: var(--danger);
+      }
+
+      .alert.warning {
+        background: var(--warn-soft);
+        color: var(--warn);
+      }
+
+      /* ── Main Scroll Stage ────────────────────────────────────── */
+      .scroller {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        overflow-x: hidden;
+        padding: 6px 6px 18px;
+        scroll-behavior: auto;
+      }
+
+      .scroller::-webkit-scrollbar {
+        width: 5px;
+      }
+
+      .scroller::-webkit-scrollbar-track {
+        background: transparent;
+      }
+
+      .scroller::-webkit-scrollbar-thumb {
+        background: transparent;
+        border-radius: 99px;
+      }
+
+      .scroller:hover::-webkit-scrollbar-thumb {
+        background: var(--border-strong);
+      }
+
+      /* ── Section Groups ───────────────────────────────────────── */
+      .section {
+        margin-bottom: 8px;
+      }
+
+      .section-head {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        width: 100%;
+        padding: 5px 7px;
+        border: 0;
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: var(--fg-secondary);
+        font: 600 11.5px/1.2 inherit;
+        letter-spacing: 0.01em;
+        cursor: pointer;
+        text-align: left;
+        transition: background 120ms ease, color 120ms ease;
+      }
+
+      .section-head:hover {
+        background: var(--surface-subtle);
+        color: var(--fg);
+      }
+
+      .section-head.pinned-head {
+        color: var(--star);
+      }
+
+      .section-title {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        color: var(--fg);
+        font-weight: 600;
+        font-size: 12px;
+      }
+
+      .section-head.pinned-head .section-title {
+        color: var(--star);
+      }
+
+      .section-count {
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--fg-tertiary);
+        font-variant-numeric: tabular-nums;
+        flex-shrink: 0;
+      }
+
+      .chevron {
+        width: 12px;
+        height: 12px;
+        color: var(--fg-tertiary);
+        flex-shrink: 0;
+        transition: transform 180ms var(--ease-spring);
+      }
+
+      .section.collapsed .chevron {
+        transform: rotate(-90deg);
+      }
+
+      .section-body {
+        display: grid;
+        grid-template-rows: 1fr;
+        transition: grid-template-rows 190ms var(--ease-spring);
+      }
+
+      .section.collapsed .section-body {
+        grid-template-rows: 0fr;
+      }
+
+      .section-inner {
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        padding-top: 2px;
+      }
+
+      .avatar {
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        object-fit: cover;
+        flex-shrink: 0;
+        box-shadow: 0 0 0 1px var(--border-hairline);
+        background: var(--surface-subtle);
+      }
+
+      .avatar.sm {
+        width: 15px;
+        height: 15px;
+      }
+
+      .avatar-stack {
+        display: inline-flex;
+        align-items: center;
+        flex-shrink: 0;
+        margin-right: 2px;
+      }
+
+      .avatar-stack .avatar {
+        width: 16px;
+        height: 16px;
+        margin-left: -5px;
+        box-shadow: 0 0 0 1.5px var(--bg);
+      }
+
+      .avatar-stack .avatar:first-child {
+        margin-left: 0;
+      }
+
+      .proj-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        flex-shrink: 0;
+      }
+
+      /* ── Linear / Raycast Borderless Row ──────────────────────── */
+      .chat-wrap {
+        display: flex;
+        flex-direction: column;
+      }
+
+      .chat-row {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding: 6px 8px 6px 10px;
+        border-radius: var(--radius-md);
+        cursor: pointer;
+        transition: background 110ms ease;
+        outline: none;
+      }
+
+      .chat-row::before {
+        content: '';
+        position: absolute;
+        left: 2px;
+        top: 6px;
+        bottom: 6px;
+        width: 2.5px;
+        border-radius: 99px;
+        background: transparent;
+        transition: background 140ms ease, transform 140ms var(--ease-spring);
+        transform: scaleY(0.4);
+      }
+
+      .chat-row:hover {
+        background: var(--surface-hover);
+      }
+
+      .chat-row.focused {
+        background: var(--surface-active);
+      }
+
+      .chat-row.focused::before {
+        background: var(--accent);
+        transform: scaleY(1);
+      }
+
+      .chat-row.last-opened {
+        background: var(--surface-active);
+      }
+
+      .chat-row.last-opened::before {
+        background: var(--accent);
+        transform: scaleY(1);
+      }
+
+      .chat-row.busy {
+        opacity: 0.6;
+        pointer-events: none;
+      }
+
+      .row-top {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        min-width: 0;
+      }
+
+      .star-mark {
+        color: var(--star);
+        font-size: 11px;
+        line-height: 1;
+        flex-shrink: 0;
+      }
+
+      .row-title {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 12.8px;
+        font-weight: 550;
+        color: var(--fg);
+      }
+
+      .micro-badge {
+        font-size: 10px;
+        font-weight: 500;
+        padding: 1px 5px;
+        border-radius: 4px;
+        background: var(--surface-subtle);
+        color: var(--fg-secondary);
+        flex-shrink: 0;
+      }
+
+      .micro-badge.home {
+        background: var(--accent-soft);
+        color: var(--accent);
+      }
+
+      .row-time {
+        font-size: 11px;
+        color: var(--fg-tertiary);
+        font-variant-numeric: tabular-nums;
+        flex-shrink: 0;
+        transition: opacity 110ms ease;
+      }
+
+      /* Floating frosted hover actions: zero layout shift! */
+      .row-actions {
+        position: absolute;
+        top: 4px;
+        right: 5px;
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        padding: 1px 2px;
+        border-radius: var(--radius-sm);
+        background: var(--bg);
+        border: 1px solid var(--border-hairline);
+        box-shadow: var(--shadow-float);
+        opacity: 0;
+        transform: translateX(4px);
+        pointer-events: none;
+        transition: opacity 130ms ease, transform 150ms var(--ease-spring);
+      }
+
+      .chat-row:hover .row-actions,
+      .chat-row.focused .row-actions,
+      .chat-row.editing .row-actions {
+        opacity: 1;
+        transform: translateX(0);
+        pointer-events: auto;
+      }
+
+      .chat-row:hover .row-time,
+      .chat-row.focused .row-time,
+      .chat-row.editing .row-time {
+        opacity: 0;
+      }
+
+      .act-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 22px;
+        height: 22px;
+        padding: 0;
+        border: 0;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--fg-secondary);
+        cursor: pointer;
+        transition: background 100ms ease, color 100ms ease;
+      }
+
+      .act-btn:hover {
+        background: var(--surface-hover);
+        color: var(--fg);
+      }
+
+      .act-btn.starred {
+        color: var(--star);
+      }
+
+      .act-btn.danger:hover {
+        background: var(--danger-soft);
+        color: var(--danger);
+      }
+
+      .row-sub {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        min-width: 0;
+        flex-wrap: wrap;
+      }
+
+      .row-preview {
+        flex: 1 1 120px;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 11.5px;
+        color: var(--fg-secondary);
+      }
+
+      .bot-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 11px;
+        color: var(--fg-secondary);
+        flex-shrink: 0;
+      }
+
+      /* Soft tinted pastel project tags */
+      .tag-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        height: 18px;
+        padding: 0 6px;
+        border-radius: 99px;
+        font-size: 10.5px;
+        font-weight: 500;
+        border: 1px solid transparent;
+        cursor: pointer;
+        flex-shrink: 0;
+        max-width: 140px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        transition: filter 110ms ease, transform 110ms var(--ease-spring);
+      }
+
+      .tag-pill:hover {
+        filter: brightness(0.95);
+        transform: translateY(-0.5px);
+      }
+
+      html.dark .tag-pill:hover {
+        filter: brightness(1.15);
+      }
+
+      .sug-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        height: 18px;
+        padding: 0 6px;
+        border-radius: 99px;
+        font-size: 10.5px;
+        font-weight: 500;
+        border: 1px dashed var(--accent-border);
+        background: transparent;
+        color: var(--accent);
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: background 110ms ease;
+      }
+
+      .sug-pill:hover {
+        background: var(--accent-soft);
+      }
+
+      .row-error {
+        font-size: 11px;
+        color: var(--danger);
+        padding: 2px 10px 4px;
+      }
+
+      /* ── Inline Animated Edit Drawer ──────────────────────────── */
+      .drawer {
+        margin: 2px 6px 6px 10px;
+        padding: 8px 9px;
+        border-radius: var(--radius-md);
+        background: var(--surface-drawer);
+        border: 1px solid var(--border-hairline);
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        animation: drawerIn 160ms var(--ease-spring);
+      }
+
+      @keyframes drawerIn {
+        from {
+          opacity: 0;
+          transform: translateY(-4px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+
+      .chip-pool {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+
+      .edit-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        height: 22px;
+        padding: 0 7px;
+        border-radius: 99px;
+        border: 1px solid var(--border-hairline);
+        background: var(--bg);
+        color: var(--fg-secondary);
+        font: 500 11px/1 inherit;
+        cursor: pointer;
+        transition: all 120ms ease;
+      }
+
+      .edit-chip:hover {
+        border-color: var(--accent-border);
+        color: var(--fg);
+      }
+
+      .edit-chip.selected {
+        border-color: var(--accent);
+        background: var(--accent);
+        color: #ffffff;
+      }
+
+      .drawer-row {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+      }
+
+      .field {
+        flex: 1;
+        min-width: 0;
+        height: 26px;
+        padding: 0 8px;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--border-hairline);
+        background: var(--bg);
+        color: var(--fg);
+        font: 12px/1.2 inherit;
+        outline: none;
+        transition: border-color 120ms ease;
+      }
+
+      .field:focus {
+        border-color: var(--accent);
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        height: 26px;
+        padding: 0 9px;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--border-hairline);
+        background: var(--bg);
+        color: var(--fg);
+        font: 500 11.5px/1 inherit;
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: background 110ms ease, border-color 110ms ease, opacity 110ms ease;
+      }
+
+      .btn:hover:not(:disabled) {
+        background: var(--surface-hover);
+        border-color: var(--border-strong);
+      }
+
+      .btn:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+
+      .btn.primary {
+        border-color: var(--accent);
+        background: var(--accent);
+        color: #ffffff;
+      }
+
+      .btn.primary:hover:not(:disabled) {
+        filter: brightness(1.08);
+        background: var(--accent);
+      }
+
+      .btn.ghost {
+        border-color: transparent;
+        background: transparent;
+        color: var(--fg-secondary);
+      }
+
+      .btn.ghost:hover:not(:disabled) {
+        background: var(--surface-hover);
+        color: var(--fg);
+      }
+
+      .btn.xs {
+        height: 22px;
+        padding: 0 7px;
+        font-size: 11px;
+      }
+
+      /* ── Nested One-Off Fold ──────────────────────────────────── */
+      .oneoff-wrap {
+        margin: 2px 4px 2px 10px;
+      }
+
+      .oneoff-toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 3px 6px;
+        border: 0;
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: var(--fg-tertiary);
+        font: 500 11px/1.2 inherit;
+        cursor: pointer;
+      }
+
+      .oneoff-toggle:hover {
+        color: var(--fg-secondary);
+        background: var(--surface-subtle);
+      }
+
+      .oneoff-list {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        margin-top: 2px;
+        padding-left: 6px;
+        border-left: 1px solid var(--border-hairline);
+      }
+
+      /* ── Triage Action Bar ────────────────────────────────────── */
+      .triage-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        padding: 2px 6px 4px;
+      }
+
+      /* ── Empty & Skeleton States ──────────────────────────────── */
+      .empty {
+        padding: 36px 16px;
+        text-align: center;
+        color: var(--fg-secondary);
+      }
+
+      .empty-title {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--fg);
+        margin-bottom: 4px;
+      }
+
+      .empty-desc {
+        font-size: 11.5px;
+        color: var(--fg-secondary);
+      }
+
+      .skel-list {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 10px 8px;
+      }
+
+      .skel {
+        height: 36px;
+        border-radius: var(--radius-md);
+        background: linear-gradient(
+          90deg,
+          var(--surface-subtle) 25%,
+          var(--surface-hover) 50%,
+          var(--surface-subtle) 75%
+        );
+        background-size: 200% 100%;
+        animation: shimmer 1.2s infinite;
+      }
+
+      @keyframes shimmer {
+        0% {
+          background-position: 200% 0;
+        }
+        100% {
+          background-position: -200% 0;
+        }
+      }
+
+      /* ── Minimal Whisper Footer ───────────────────────────────── */
+      .footer {
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        height: 26px;
+        padding: 0 10px;
+        border-top: 1px solid var(--border-hairline);
+        background: var(--bg);
+        font-size: 11px;
+        color: var(--fg-tertiary);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .footer-status {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        min-width: 0;
+      }
+
+      .footer-status.toast {
+        color: var(--accent);
+        font-weight: 500;
+      }
+
+      .footer-keys {
+        flex-shrink: 0;
+        white-space: nowrap;
+      }
+
+      @media (max-width: 310px) {
+        .footer-keys,
+        .kbd-hint {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <header class="dock">
+        <div class="cmd-bar">
+          <svg class="cmd-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
+            <circle cx="7" cy="7" r="4.8" />
+            <path d="M10.7 10.7 14 14" stroke-linecap="round" />
+          </svg>
+          <input
+            id="search"
+            class="cmd-input"
+            type="text"
+            placeholder="搜索对话、备注、Bot 或项目…"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <span id="kbdHint" class="kbd-hint">/</span>
+          <button id="clearSearchBtn" class="icon-btn" title="清空搜索" style="display: none">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M4 4l8 8M12 4l-8 8" stroke-linecap="round" />
+            </svg>
+          </button>
+          <button id="importantBtn" class="icon-btn" title="仅看重要对话（星标/Home/已标项目/有备注）">
+            <svg width="13.5" height="13.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+              <path
+                d="M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6 4.2 13.6l.7-4.3-3.1-3 4.3-.6L8 1.8z"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </button>
+          <button id="refreshBtn" class="icon-btn" title="刷新所有 Bot 历史">
+            <svg width="13.5" height="13.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55">
+              <path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7" stroke-linecap="round" />
+              <path d="M13.5 2.8v2.7h-2.7" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="seg-track" role="tablist" aria-label="视图切换">
+          <div id="segIndicator" class="seg-indicator"></div>
+          <button class="seg-btn active" data-tab="bot" role="tab">按 Bot</button>
+          <button class="seg-btn" data-tab="project" role="tab">按项目</button>
+          <button class="seg-btn" data-tab="triage" role="tab">
+            <span>整理</span>
+            <span id="triageBadge" class="seg-count" style="display: none">0</span>
+          </button>
+        </div>
+
+        <div id="ctxStrip" class="ctx-strip hidden"></div>
+      </header>
+
+      <div id="alerts" class="alerts"></div>
+
+      <main id="scroller" class="scroller" tabindex="-1"></main>
+
+      <footer class="footer">
+        <span id="footerStatus" class="footer-status">正在加载…</span>
+        <span class="footer-keys">↑↓ 移动 · ⏎ 打开 · s 星标</span>
+      </footer>
+    </div>
+
+    <script>
+      ;(() => {
+        const PALETTE_LIGHT = [
+          { bg: 'rgba(94,106,210,0.11)', bd: 'rgba(94,106,210,0.25)', fg: '#4651b5', dot: '#5e6ad2' },
+          { bg: 'rgba(16,185,129,0.11)', bd: 'rgba(16,185,129,0.26)', fg: '#047857', dot: '#10b981' },
+          { bg: 'rgba(217,119,6,0.11)', bd: 'rgba(217,119,6,0.26)', fg: '#b45309', dot: '#d97706' },
+          { bg: 'rgba(225,29,72,0.1)', bd: 'rgba(225,29,72,0.24)', fg: '#be123c', dot: '#e11d48' },
+          { bg: 'rgba(14,165,233,0.11)', bd: 'rgba(14,165,233,0.26)', fg: '#0369a1', dot: '#0ea5e9' },
+          { bg: 'rgba(139,92,246,0.11)', bd: 'rgba(139,92,246,0.26)', fg: '#6d28d9', dot: '#8b5cf6' },
+          { bg: 'rgba(20,184,166,0.11)', bd: 'rgba(20,184,166,0.26)', fg: '#0f766e', dot: '#14b8a6' },
+          { bg: 'rgba(234,88,12,0.1)', bd: 'rgba(234,88,12,0.25)', fg: '#c2410c', dot: '#ea580c' }
+        ]
+        const PALETTE_DARK = [
+          { bg: 'rgba(124,134,245,0.18)', bd: 'rgba(124,134,245,0.34)', fg: '#aeb5ff', dot: '#7c86f5' },
+          { bg: 'rgba(52,211,153,0.16)', bd: 'rgba(52,211,153,0.32)', fg: '#6ee7b7', dot: '#34d399' },
+          { bg: 'rgba(251,191,36,0.16)', bd: 'rgba(251,191,36,0.32)', fg: '#fcd34d', dot: '#fbbf24' },
+          { bg: 'rgba(251,113,133,0.16)', bd: 'rgba(251,113,133,0.32)', fg: '#fda4af', dot: '#fb7185' },
+          { bg: 'rgba(56,189,248,0.16)', bd: 'rgba(56,189,248,0.32)', fg: '#7dd3fc', dot: '#38bdf8' },
+          { bg: 'rgba(167,139,250,0.17)', bd: 'rgba(167,139,250,0.34)', fg: '#c4b5fd', dot: '#a78bfa' },
+          { bg: 'rgba(45,212,191,0.16)', bd: 'rgba(45,212,191,0.32)', fg: '#5eead4', dot: '#2dd4bf' },
+          { bg: 'rgba(251,146,60,0.16)', bd: 'rgba(251,146,60,0.32)', fg: '#fdba74', dot: '#fb923c' }
+        ]
+
+        const state = {
+          snapshot: null,
+          loading: true,
+          refreshing: false,
+          batchBusy: false,
+          loadError: null,
+          tab: 'bot',
+          query: '',
+          selectedProject: null,
+          onlyImportant: false,
+          collapsedGroups: {},
+          openOneOffs: {},
+          lastOpenedKey: null,
+          focusedWorkspace: null,
+          focusedRowIndex: -1,
+          editingKey: null,
+          drafts: {},
+          busyKeys: {},
+          rowErrors: {},
+          pendingScrollTop: null,
+          toastText: '',
+          toastTimer: null,
+          mutationRevision: 0,
+          freshCount: 0
+        }
+
+        const $search = document.getElementById('search')
+        const $kbdHint = document.getElementById('kbdHint')
+        const $clearSearchBtn = document.getElementById('clearSearchBtn')
+        const $importantBtn = document.getElementById('importantBtn')
+        const $refreshBtn = document.getElementById('refreshBtn')
+        const $segIndicator = document.getElementById('segIndicator')
+        const $segBtns = Array.from(document.querySelectorAll('.seg-btn'))
+        const $triageBadge = document.getElementById('triageBadge')
+        const $ctxStrip = document.getElementById('ctxStrip')
+        const $alerts = document.getElementById('alerts')
+        const $scroller = document.getElementById('scroller')
+        const $footerStatus = document.getElementById('footerStatus')
+
+        let visibleRowOrder = []
+        let scrollSyncTimer = null
+        let uiStateHydrated = false
+
+        function esc(value) {
+          return String(value ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;')
+        }
+
+        function cleanMarkdown(value) {
+          if (typeof value !== 'string') return ''
+          return value
+            .replace(/\r\n?/g, '\n')
+            .replace(/```[^\n]*\n?/g, ' ')
+            .replace(/!\[([^\]]*)\]\([^)]*\)/g, ' $1 ')
+            .replace(/\[([^\]]+)\]\([^)]*\)/g, ' $1 ')
+            .replace(/^[ \t]{0,3}(?:#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+|\d+[.)][ \t]+)/gm, ' ')
+            .replace(/<[^>]+>/g, ' ')
+            .replace(/\*\*|__|~~|[*`#]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim()
+        }
+
+        function previewFor(chat) {
+          const headline = cleanMarkdown(chat.label) || cleanMarkdown(chat.title) || cleanMarkdown(chat.lastAsked) || cleanMarkdown(chat.lastSaid)
+          const asked = cleanMarkdown(chat.lastAsked)
+          const said = cleanMarkdown(chat.lastSaid)
+          let p = ''
+          if (asked && asked !== headline) p = asked
+          else if (said && said !== headline) p = said
+          if (!p) return ''
+          const chars = Array.from(p)
+          return chars.length > 52 ? chars.slice(0, 51).join('') + '…' : p
+        }
+
+        function formatShortTime(ts) {
+          if (!ts || !Number.isFinite(ts)) return ''
+          const diff = Math.max(0, Date.now() - ts)
+          const min = Math.floor(diff / 60000)
+          if (min < 1) return '刚刚'
+          if (min < 60) return `${min}m`
+          const hr = Math.floor(min / 60)
+          if (hr < 24) return `${hr}h`
+          const day = Math.floor(hr / 24)
+          if (day < 30) return `${day}d`
+          const mo = Math.floor(day / 30)
+          return `${mo}月`
+        }
+
+        function projectColor(name) {
+          let hash = 0
+          for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) >>> 0
+          const isDark = document.documentElement.classList.contains('dark')
+          const palette = isDark ? PALETTE_DARK : PALETTE_LIGHT
+          return palette[hash % palette.length]
+        }
+
+        function normalizeProject(value) {
+          if (typeof value !== 'string' || /[\r\n]/.test(value)) return ''
+          const clean = value.replace(/\s+/g, ' ').trim()
+          return clean && clean.length <= 120 ? clean : ''
+        }
+
+        function uniqueProjects(list) {
+          const out = []
+          const seen = new Set()
+          for (const item of list) {
+            const clean = normalizeProject(item)
+            if (!clean || seen.has(clean)) continue
+            seen.add(clean)
+            out.push(clean)
+          }
+          return out
+        }
+
+        function isImportant(chat) {
+          return Boolean(chat.pinned || chat.home || (chat.projects && chat.projects.length > 0) || chat.label)
+        }
+
+        function sortChats(chats) {
+          return [...chats].sort((a, b) => {
+            if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1
+            if (Boolean(a.home) !== Boolean(b.home)) return a.home ? -1 : 1
+            return (b.lastActivityAt || 0) - (a.lastActivityAt || 0) || a.key.localeCompare(b.key)
+          })
+        }
+
+        function getAllChats() {
+          const snap = state.snapshot
+          if (!snap) return []
+          if (Array.isArray(snap.chats) && snap.chats.length > 0) return snap.chats
+          const seen = new Set()
+          const out = []
+          for (const c of [...snap.groups.flatMap((g) => g.chats), ...snap.unassigned]) {
+            if (seen.has(c.key)) continue
+            seen.add(c.key)
+            out.push(c)
+          }
+          return out
+        }
+
+        function resolveWorkspaceProject() {
+          const ctx = state.focusedWorkspace
+          const snap = state.snapshot
+          if (!ctx || !snap) return null
+          const display = (ctx.displayName || '').trim()
+          if (!display || display === '~') return null
+          const lower = display.toLowerCase()
+          const bots = new Set((snap.botNames || []).map((n) => n.toLowerCase()))
+          if (bots.has(lower)) return null
+          const projects = snap.projects || []
+          const exact = projects.find((p) => p.toLowerCase() === lower)
+          if (exact) return exact
+          const base = display.replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop().toLowerCase()
+          const exactBase = projects.find((p) => p.toLowerCase() === base)
+          if (exactBase) return exactBase
+          return null
+        }
+
+        function showToast(text) {
+          state.toastText = text
+          if (state.toastTimer) clearTimeout(state.toastTimer)
+          renderFooter()
+          state.toastTimer = setTimeout(() => {
+            state.toastText = ''
+            renderFooter()
+          }, 2200)
+        }
+
+        function syncUiStateNow(extra = {}) {
+          if (!window.orca?.plugin) return Promise.resolve()
+          const payload = {
+            tab: state.tab,
+            scrollTop: Math.round($scroller.scrollTop || 0),
+            query: state.query,
+            selectedProject: state.selectedProject,
+            onlyImportant: state.onlyImportant,
+            collapsedGroups: state.collapsedGroups,
+            lastOpenedKey: state.lastOpenedKey,
+            ...extra
+          }
+          return window.orca.plugin.request('history.setUiState', payload).catch(() => {})
+        }
+
+        function scheduleScrollSync() {
+          if (!uiStateHydrated) return
+          if (scrollSyncTimer) clearTimeout(scrollSyncTimer)
+          scrollSyncTimer = setTimeout(() => {
+            scrollSyncTimer = null
+            void syncUiStateNow({ scrollTop: Math.round($scroller.scrollTop || 0) })
+          }, 90)
+        }
+
+        function patchLocalChats(updatedItems) {
+          if (!state.snapshot) return
+          const byKey = new Map(updatedItems.map((item) => [item.key, item]))
+          const botNames = state.snapshot.botNames || []
+          const nextChats = getAllChats().map((chat) => {
+            const upd = byKey.get(chat.key)
+            if (!upd) return chat
+            const projects = Array.isArray(upd.projects) ? upd.projects : chat.projects
+            const label = upd.label !== undefined ? upd.label : chat.label
+            const hidden = upd.hidden !== undefined ? upd.hidden : chat.hidden
+            const pinned = upd.pinned !== undefined ? upd.pinned : chat.pinned
+            const displayTitle = label || chat.title || cleanMarkdown(chat.lastAsked) || cleanMarkdown(chat.lastSaid) || `聊天 ${chat.id.slice(0, 8)}`
+            const isOneOff =
+              !chat.home &&
+              !pinned &&
+              !label &&
+              projects.length === 0 &&
+              Boolean(chat.isOneOff)
+            return {
+              ...chat,
+              projects,
+              project: projects[0] ?? null,
+              source: projects.length > 0 ? 'map' : null,
+              label,
+              hidden,
+              pinned,
+              isOneOff,
+              displayTitle: Array.from(displayTitle).length > 36 ? Array.from(displayTitle).slice(0, 35).join('') + '…' : displayTitle
+            }
+          })
+          const grouped = new Map()
+          const unassigned = []
+          let assignedCount = 0
+          for (const c of sortChats(nextChats)) {
+            if (c.projects.length > 0) {
+              assignedCount += 1
+              for (const p of c.projects) {
+                const list = grouped.get(p) || []
+                list.push(c)
+                grouped.set(p, list)
+              }
+            } else {
+              unassigned.push(c)
+            }
+          }
+          const groups = [...grouped.entries()]
+            .map(([project, chats]) => ({ project, chats: sortChats(chats) }))
+            .sort((a, b) => a.project.localeCompare(b.project, 'zh-Hans-CN'))
+          const allProjectNames = [...new Set([...(state.snapshot.projects || []), ...groups.map((g) => g.project)])].sort(
+            (a, b) => a.localeCompare(b, 'zh-Hans-CN')
+          )
+          state.snapshot = {
+            ...state.snapshot,
+            chats: sortChats(nextChats),
+            groups,
+            unassigned: sortChats(unassigned),
+            projects: allProjectNames,
+            ledger: {
+              fetched: nextChats.length,
+              assigned: assignedCount,
+              unassigned: unassigned.length,
+              reconciled: assignedCount + unassigned.length === nextChats.length
+            }
+          }
+        }
+
+        function matchesQuery(chat, lowered) {
+          if (!lowered) return true
+          return [
+            chat.displayTitle,
+            chat.label || '',
+            chat.bot,
+            chat.lastAsked || '',
+            chat.lastSaid || '',
+            ...(chat.projects || []),
+            ...(chat.suggestions || []),
+            chat.id
+          ]
+            .join('\n')
+            .toLowerCase()
+            .includes(lowered)
+        }
+
+        function renderHeaderControls() {
+          const tabs = ['bot', 'project', 'triage']
+          const idx = Math.max(0, tabs.indexOf(state.tab))
+          $segIndicator.style.transform = `translateX(${idx * 100}%)`
+          $segBtns.forEach((btn) => btn.classList.toggle('active', btn.dataset.tab === state.tab))
+
+          $importantBtn.classList.toggle('active', state.onlyImportant)
+          $importantBtn.querySelector('path').setAttribute('fill', state.onlyImportant ? 'currentColor' : 'none')
+          $refreshBtn.classList.toggle('spinning', state.refreshing)
+
+          const hasQuery = state.query.length > 0
+          $clearSearchBtn.style.display = hasQuery ? 'inline-flex' : 'none'
+          $kbdHint.style.display = hasQuery ? 'none' : ''
+
+          const all = getAllChats()
+          const active = all.filter((c) => !c.hidden)
+          const triageCount = active.filter(
+            (c) => c.projects.length === 0 && ((c.suggestions && c.suggestions.length > 0) || c.isOneOff)
+          ).length
+          if (triageCount > 0) {
+            $triageBadge.textContent = String(triageCount)
+            $triageBadge.style.display = ''
+          } else {
+            $triageBadge.style.display = 'none'
+          }
+
+          // Contextual strip (only renders when workspace matches or project filter is active)
+          const wsProj = resolveWorkspaceProject()
+          const chips = []
+          if (wsProj && state.tab !== 'triage') {
+            const isActive = state.selectedProject === wsProj
+            chips.push(
+              `<button class="ctx-chip ${isActive ? '' : 'inactive'}" data-action="toggle-ws" data-project="${esc(wsProj)}">
+                <span class="ctx-dot"></span>
+                <span class="ctx-chip-text">当前工作区：${esc(wsProj)}</span>
+                <span>${isActive ? '×' : '聚焦'}</span>
+              </button>`
+            )
+          }
+          if (state.selectedProject && state.selectedProject !== wsProj && state.tab !== 'triage') {
+            chips.push(
+              `<button class="ctx-chip" data-action="clear-project">
+                <span class="ctx-chip-text">项目：${esc(state.selectedProject)}</span>
+                <span>×</span>
+              </button>`
+            )
+          }
+          if (chips.length > 0) {
+            $ctxStrip.innerHTML = chips.join('')
+            $ctxStrip.classList.remove('hidden')
+          } else {
+            $ctxStrip.innerHTML = ''
+            $ctxStrip.classList.add('hidden')
+          }
+        }
+
+        function renderAlerts() {
+          const items = []
+          const snap = state.snapshot
+          if (snap && !snap.ledger.reconciled) {
+            items.push('<div class="alert danger">归类统计与读取结果不一致，请点击右上角刷新核对。</div>')
+          }
+          if (state.loadError) {
+            items.push(`<div class="alert danger">刷新失败：${esc(state.loadError)}</div>`)
+          }
+          if (snap && snap.failures && snap.failures.length > 0) {
+            for (const f of snap.failures) {
+              items.push(`<div class="alert warning">${esc(f.scope)}：${esc(f.message)}</div>`)
+            }
+          }
+          $alerts.innerHTML = items.join('')
+        }
+
+        function renderFooter() {
+          if (state.toastText) {
+            $footerStatus.textContent = state.toastText
+            $footerStatus.classList.add('toast')
+            return
+          }
+          $footerStatus.classList.remove('toast')
+          if (!state.snapshot) {
+            $footerStatus.textContent = state.loading ? '正在读取历史对话…' : '暂无数据'
+            return
+          }
+          const active = getAllChats().filter((c) => !c.hidden)
+          const assigned = active.filter((c) => c.projects.length > 0).length
+          $footerStatus.textContent = `共 ${active.length} 条 · 已标 ${assigned}${state.refreshing ? ' · 同步中' : ''}`
+        }
+
+        function avatarHtml(bot, cls = '') {
+          const src = state.snapshot?.botAvatars?.[bot]
+          if (!src) return ''
+          return `<img class="avatar ${cls}" src="${esc(src)}" alt="" loading="lazy" onerror="this.style.display='none'" />`
+        }
+
+        function tagPillHtml(project) {
+          const c = projectColor(project)
+          return `<button class="tag-pill" data-action="filter-project" data-project="${esc(project)}" style="background:${c.bg};border-color:${c.bd};color:${c.fg}">${esc(project)}</button>`
+        }
+
+        function renderChatRow(chat, opts) {
+          const { showBot, showTags, showSuggestions, compact, rowId } = opts
+          const idx = visibleRowOrder.length
+          visibleRowOrder.push({ key: chat.key, rowId, chat })
+          const isEditing = state.editingKey === rowId
+          const isBusy = Boolean(state.busyKeys[chat.key])
+          const isFocused = state.focusedRowIndex === idx
+          const isLastOpened = state.lastOpenedKey === chat.key
+          const preview = compact ? '' : previewFor(chat)
+          const pendingSugs = showSuggestions && !chat.hidden
+            ? (chat.suggestions || []).filter((s) => !(chat.projects || []).includes(s)).slice(0, 2)
+            : []
+          const err = state.rowErrors[chat.key]
+
+          const classes = ['chat-row']
+          if (isFocused) classes.push('focused')
+          if (isLastOpened && !isFocused) classes.push('last-opened')
+          if (isEditing) classes.push('editing')
+          if (isBusy) classes.push('busy')
+
+          const hasSub = Boolean(preview || showBot || (showTags && chat.projects.length > 0) || pendingSugs.length > 0)
+
+          let drawerHtml = ''
+          if (isEditing) {
+            const draft = state.drafts[chat.key] || {
+              projects: [...chat.projects],
+              manual: '',
+              label: chat.label || ''
+            }
+            const knownProjects = uniqueProjects([
+              ...draft.projects,
+              ...(chat.suggestions || []),
+              ...(state.snapshot?.projects || [])
+            ]).slice(0, 14)
+            const chipsHtml = knownProjects
+              .map((p) => {
+                const sel = draft.projects.includes(p)
+                return `<button class="edit-chip ${sel ? 'selected' : ''}" data-action="toggle-draft-tag" data-key="${esc(chat.key)}" data-project="${esc(p)}">${sel ? '✓ ' : '+ '}${esc(p)}</button>`
+              })
+              .join('')
+            drawerHtml = `
+              <div class="drawer" data-drawer-key="${esc(chat.key)}">
+                <div class="chip-pool">${chipsHtml || '<span style="font-size:11px;color:var(--fg-tertiary)">输入项目名创建第一个标签</span>'}</div>
+                <div class="drawer-row">
+                  <input class="field" data-field="manual" data-key="${esc(chat.key)}" placeholder="新项目标签（回车添加）" value="${esc(draft.manual)}" />
+                  <button class="btn xs" data-action="add-manual-tag" data-key="${esc(chat.key)}">添加</button>
+                </div>
+                <div class="drawer-row">
+                  <input class="field" data-field="label" data-key="${esc(chat.key)}" placeholder="备注标题（可选），如：梅丽主窗 · Harness + Video" value="${esc(draft.label)}" maxlength="80" />
+                </div>
+                <div class="drawer-row" style="justify-content:space-between">
+                  <div style="display:flex;gap:4px">
+                    <button class="btn primary xs" data-action="save-edit" data-key="${esc(chat.key)}">保存</button>
+                    ${chat.projects.length > 0 ? `<button class="btn ghost xs" data-action="clear-tags" data-key="${esc(chat.key)}">清空标签</button>` : ''}
+                  </div>
+                  <button class="btn ghost xs" data-action="toggle-hide" data-key="${esc(chat.key)}">${chat.hidden ? '恢复显示' : '隐藏'}</button>
+                </div>
+              </div>
+            `
+          }
+
+          return `
+            <div class="chat-wrap">
+              <div class="${classes.join(' ')}" data-row-idx="${idx}" data-row-id="${esc(rowId)}" data-chat-key="${esc(chat.key)}">
+                <div class="row-top">
+                  ${chat.pinned ? '<span class="star-mark" title="已置顶">★</span>' : ''}
+                  <span class="row-title">${esc(chat.displayTitle)}</span>
+                  ${chat.home && chat.displayTitle !== 'Home' ? '<span class="micro-badge home">Home</span>' : ''}
+                  ${chat.closed ? '<span class="micro-badge">已关闭</span>' : ''}
+                  <span class="row-time">${esc(formatShortTime(chat.lastActivityAt))}</span>
+                </div>
+                ${
+                  hasSub
+                    ? `<div class="row-sub">
+                        ${showBot ? `<span class="bot-pill">${avatarHtml(chat.bot, 'sm')}<span>${esc(chat.bot)}</span></span>` : ''}
+                        ${showTags ? chat.projects.map(tagPillHtml).join('') : ''}
+                        ${pendingSugs.map((s) => `<button class="sug-pill" data-action="adopt-sug" data-key="${esc(chat.key)}" data-project="${esc(s)}">+ ${esc(s)}</button>`).join('')}
+                        ${preview ? `<span class="row-preview">${esc(preview)}</span>` : ''}
+                      </div>`
+                    : ''
+                }
+                <div class="row-actions">
+                  <button class="act-btn ${chat.pinned ? 'starred' : ''}" data-action="toggle-pin" data-key="${esc(chat.key)}" title="${chat.pinned ? '取消置顶 (s)' : '置顶 (s)'}">
+                    <svg width="13" height="13" viewBox="0 0 16 16" fill="${chat.pinned ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.5">
+                      <path d="M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6 4.2 13.6l.7-4.3-3.1-3 4.3-.6L8 1.8z" stroke-linejoin="round" />
+                    </svg>
+                  </button>
+                  <button class="act-btn" data-action="toggle-edit" data-row-id="${esc(rowId)}" data-key="${esc(chat.key)}" title="编辑标签与备注 (e)">
+                    <svg width="12.5" height="12.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+                      <path d="M11.3 2.5l2.2 2.2-7.8 7.8-2.8.6.6-2.8 7.8-7.8z" stroke-linejoin="round" />
+                    </svg>
+                  </button>
+                  <button class="act-btn ${chat.hidden ? '' : 'danger'}" data-action="toggle-hide" data-key="${esc(chat.key)}" title="${chat.hidden ? '恢复显示' : '隐藏此对话'}">
+                    ${
+                      chat.hidden
+                        ? '<svg width="12.5" height="12.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 8a5 5 0 1 1 1.5 3.5" stroke-linecap="round"/><path d="M3 4.8V8h3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+                        : '<svg width="12.5" height="12.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke-linecap="round"/></svg>'
+                    }
+                  </button>
+                </div>
+              </div>
+              ${err ? `<div class="row-error">${esc(err)}</div>` : ''}
+              ${drawerHtml}
+            </div>
+          `
+        }
+
+        function renderSection({ id, titleHtml, count, extraRightHtml = '', bodyHtml, isPinnedHead = false }) {
+          const collapsed = Boolean(state.collapsedGroups[id])
+          return `
+            <section class="section ${collapsed ? 'collapsed' : ''}" data-section-id="${esc(id)}">
+              <button class="section-head ${isPinnedHead ? 'pinned-head' : ''}" data-action="toggle-section" data-section-id="${esc(id)}">
+                <svg class="chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6">
+                  <path d="M3 4.5L6 7.5L9 4.5" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                ${titleHtml}
+                ${extraRightHtml}
+                <span class="section-count">${count}</span>
+              </button>
+              <div class="section-body">
+                <div class="section-inner">${bodyHtml}</div>
+              </div>
+            </section>
+          `
+        }
+
+        function renderList() {
+          const prevScroll = state.pendingScrollTop !== null ? state.pendingScrollTop : $scroller.scrollTop
+          visibleRowOrder = []
+
+          if (!state.snapshot) {
+            $scroller.innerHTML = state.loading
+              ? '<div class="skel-list"><div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>'
+              : '<div class="empty"><div class="empty-title">还没有聊天记录</div><div class="empty-desc">点击右上角刷新重新读取</div></div>'
+            return
+          }
+
+          const all = getAllChats()
+          const active = all.filter((c) => !c.hidden)
+          const hidden = all.filter((c) => c.hidden)
+          const lowered = state.query.trim().toLowerCase()
+          const activeFilter =
+            state.selectedProject && active.some((c) => c.projects.includes(state.selectedProject))
+              ? state.selectedProject
+              : null
+
+          const mainFiltered = active.filter((c) => {
+            if (state.onlyImportant && !isImportant(c)) return false
+            if (activeFilter && !c.projects.includes(activeFilter)) return false
+            return matchesQuery(c, lowered)
+          })
+
+          const parts = []
+
+          // Pinned Quick-Jump strip in Bot & Project views
+          if (state.tab !== 'triage' && !lowered) {
+            const pinned = mainFiltered.filter((c) => c.pinned)
+            if (pinned.length > 0) {
+              parts.push(
+                renderSection({
+                  id: `pinned:${state.tab}`,
+                  isPinnedHead: true,
+                  titleHtml: '<span class="section-title">★ 置顶速达</span>',
+                  count: pinned.length,
+                  bodyHtml: pinned
+                    .map((c) =>
+                      renderChatRow(c, {
+                        showBot: true,
+                        showTags: true,
+                        showSuggestions: false,
+                        compact: true,
+                        rowId: `pinned::${c.key}`
+                      })
+                    )
+                    .join('')
+                })
+              )
+            }
+          }
+
+          if (state.tab === 'bot') {
+            const grouped = new Map()
+            for (const c of mainFiltered) {
+              const list = grouped.get(c.bot) || []
+              list.push(c)
+              grouped.set(c.bot, list)
+            }
+            const botGroups = [...grouped.entries()]
+              .map(([bot, chats]) => ({ bot, chats: sortChats(chats) }))
+              .sort((a, b) => Math.max(...b.chats.map((c) => c.lastActivityAt)) - Math.max(...a.chats.map((c) => c.lastActivityAt)))
+
+            if (botGroups.length === 0) {
+              parts.push(
+                `<div class="empty"><div class="empty-title">${lowered ? '没有匹配的对话' : '暂无符合条件的对话'}</div><div class="empty-desc">尝试清空搜索或切换筛选条件</div></div>`
+              )
+            } else {
+              const foldOneOff = !lowered && !state.onlyImportant && !activeFilter
+              for (const g of botGroups) {
+                const primary = foldOneOff ? g.chats.filter((c) => !c.isOneOff) : g.chats
+                const oneOffs = foldOneOff ? g.chats.filter((c) => c.isOneOff) : []
+                let body = primary
+                  .map((c) =>
+                    renderChatRow(c, {
+                      showBot: false,
+                      showTags: true,
+                      showSuggestions: true,
+                      compact: false,
+                      rowId: `bot::${c.key}`
+                    })
+                  )
+                  .join('')
+                if (oneOffs.length > 0) {
+                  const open = Boolean(state.openOneOffs[g.bot])
+                  body += `
+                    <div class="oneoff-wrap">
+                      <button class="oneoff-toggle" data-action="toggle-oneoff" data-bot="${esc(g.bot)}">
+                        <span>${open ? '▾' : '▸'}</span>
+                        <span>自动化 / 一次性短窗（${oneOffs.length}）</span>
+                      </button>
+                      ${
+                        open
+                          ? `<div class="oneoff-list">${oneOffs
+                              .map((c) =>
+                                renderChatRow(c, {
+                                  showBot: false,
+                                  showTags: true,
+                                  showSuggestions: true,
+                                  compact: false,
+                                  rowId: `oneoff::${c.key}`
+                                })
+                              )
+                              .join('')}</div>`
+                          : ''
+                      }
+                    </div>
+                  `
+                }
+                parts.push(
+                  renderSection({
+                    id: `bot:${g.bot}`,
+                    titleHtml: `${avatarHtml(g.bot)}<span class="section-title">${esc(g.bot)}</span>`,
+                    count: g.chats.length,
+                    bodyHtml: body
+                  })
+                )
+              }
+            }
+          } else if (state.tab === 'project') {
+            const groups = (state.snapshot.groups || [])
+              .filter((g) => !activeFilter || g.project === activeFilter)
+              .map((g) => ({
+                project: g.project,
+                chats: g.chats.filter((c) => {
+                  if (c.hidden) return false
+                  if (state.onlyImportant && !isImportant(c)) return false
+                  return matchesQuery(c, lowered)
+                })
+              }))
+              .filter((g) => g.chats.length > 0)
+
+            const unassigned = activeFilter
+              ? []
+              : (state.snapshot.unassigned || []).filter((c) => {
+                  if (c.hidden) return false
+                  if (state.onlyImportant && !isImportant(c)) return false
+                  return matchesQuery(c, lowered)
+                })
+
+            if (groups.length === 0 && unassigned.length === 0) {
+              parts.push(
+                `<div class="empty"><div class="empty-title">${lowered ? '没有匹配的对话' : '暂无项目归档'}</div><div class="empty-desc">给任意对话贴上项目标签即可按项目聚合</div></div>`
+              )
+            } else {
+              for (const g of groups) {
+                const col = projectColor(g.project)
+                const bots = [...new Set(g.chats.map((c) => c.bot))]
+                const stackHtml = bots.some((b) => state.snapshot?.botAvatars?.[b])
+                  ? `<span class="avatar-stack">${bots.slice(0, 3).map((b) => avatarHtml(b)).join('')}</span>`
+                  : ''
+                parts.push(
+                  renderSection({
+                    id: `proj:${g.project}`,
+                    titleHtml: `<span class="proj-dot" style="background:${col.dot}"></span><span class="section-title">${esc(g.project)}</span>`,
+                    extraRightHtml: stackHtml,
+                    count: g.chats.length,
+                    bodyHtml: g.chats
+                      .map((c) =>
+                        renderChatRow(c, {
+                          showBot: true,
+                          showTags: c.projects.length > 1,
+                          showSuggestions: false,
+                          compact: false,
+                          rowId: `proj:${g.project}::${c.key}`
+                        })
+                      )
+                      .join('')
+                  })
+                )
+              }
+              if (unassigned.length > 0) {
+                parts.push(
+                  renderSection({
+                    id: 'proj:__unassigned',
+                    titleHtml: '<span class="section-title">未归类</span>',
+                    count: unassigned.length,
+                    bodyHtml: unassigned
+                      .map((c) =>
+                        renderChatRow(c, {
+                          showBot: true,
+                          showTags: false,
+                          showSuggestions: true,
+                          compact: false,
+                          rowId: `unassigned::${c.key}`
+                        })
+                      )
+                      .join('')
+                  })
+                )
+              }
+            }
+          } else {
+            // Triage workbench
+            const unassignedActive = (state.snapshot.unassigned || []).filter(
+              (c) => !c.hidden && matchesQuery(c, lowered)
+            )
+            const suggested = unassignedActive.filter((c) => (c.suggestions || []).length > 0)
+            const oneOff = unassignedActive.filter((c) => (c.suggestions || []).length === 0 && c.isOneOff)
+            const other = unassignedActive.filter((c) => (c.suggestions || []).length === 0 && !c.isOneOff)
+            const hiddenFiltered = hidden.filter((c) => matchesQuery(c, lowered))
+
+            if (suggested.length === 0 && oneOff.length === 0 && other.length === 0 && hiddenFiltered.length === 0) {
+              parts.push(
+                '<div class="empty"><div class="empty-title">全部整理完毕</div><div class="empty-desc">所有活跃对话都已归类或清理干净</div></div>'
+              )
+            } else {
+              if (suggested.length > 0) {
+                const body =
+                  `<div class="triage-bar"><span style="font-size:11px;color:var(--fg-secondary)">检测到项目关键词</span><button class="btn primary xs" data-action="batch-adopt" ${state.batchBusy ? 'disabled' : ''}>一键全部采纳（${suggested.length}）</button></div>` +
+                  suggested
+                    .map((c) =>
+                      renderChatRow(c, { showBot: true, showTags: false, showSuggestions: true, compact: false, rowId: `sug::${c.key}` })
+                    )
+                    .join('')
+                parts.push(
+                  renderSection({
+                    id: 'triage:suggested',
+                    titleHtml: '<span class="section-title">有自动建议</span>',
+                    count: suggested.length,
+                    bodyHtml: body
+                  })
+                )
+              }
+              if (oneOff.length > 0) {
+                const body =
+                  `<div class="triage-bar"><span style="font-size:11px;color:var(--fg-secondary)">自动化 / 跨 Bot 短窗</span><button class="btn xs" data-action="batch-hide" ${state.batchBusy ? 'disabled' : ''}>一键隐藏短窗（${oneOff.length}）</button></div>` +
+                  oneOff
+                    .map((c) =>
+                      renderChatRow(c, { showBot: true, showTags: false, showSuggestions: true, compact: false, rowId: `oneoff-t::${c.key}` })
+                    )
+                    .join('')
+                parts.push(
+                  renderSection({
+                    id: 'triage:oneoff',
+                    titleHtml: '<span class="section-title">自动化 / 一次性短窗</span>',
+                    count: oneOff.length,
+                    bodyHtml: body
+                  })
+                )
+              }
+              if (other.length > 0) {
+                parts.push(
+                  renderSection({
+                    id: 'triage:other',
+                    titleHtml: '<span class="section-title">其他未归类</span>',
+                    count: other.length,
+                    bodyHtml: other
+                      .map((c) =>
+                        renderChatRow(c, { showBot: true, showTags: false, showSuggestions: true, compact: false, rowId: `other::${c.key}` })
+                      )
+                      .join('')
+                  })
+                )
+              }
+              if (hiddenFiltered.length > 0) {
+                if (state.collapsedGroups['triage:hidden'] === undefined) {
+                  state.collapsedGroups['triage:hidden'] = true
+                }
+                parts.push(
+                  renderSection({
+                    id: 'triage:hidden',
+                    titleHtml: '<span class="section-title">已隐藏归档</span>',
+                    count: hiddenFiltered.length,
+                    bodyHtml: hiddenFiltered
+                      .map((c) =>
+                        renderChatRow(c, { showBot: true, showTags: true, showSuggestions: false, compact: false, rowId: `hidden::${c.key}` })
+                      )
+                      .join('')
+                  })
+                )
+              }
+            }
+          }
+
+          $scroller.innerHTML = parts.join('')
+
+          // Restore exact scrollTop cleanly without visible jump
+          requestAnimationFrame(() => {
+            if (state.pendingScrollTop !== null) {
+              $scroller.scrollTop = state.pendingScrollTop
+              state.pendingScrollTop = null
+            } else {
+              $scroller.scrollTop = prevScroll
+            }
+          })
+        }
+
+        function renderAll() {
+          renderHeaderControls()
+          renderAlerts()
+          renderList()
+          renderFooter()
+        }
+
+        function findChatByKey(key) {
+          return getAllChats().find((c) => c.key === key) || null
+        }
+
+        async function openChatByKey(key) {
+          const chat = findChatByKey(key)
+          if (!chat) return
+          state.busyKeys[key] = true
+          delete state.rowErrors[key]
+          state.lastOpenedKey = key
+          renderAll()
+          try {
+            // Save exact scrollTop & state to shared worker BEFORE switching Bot workspace!
+            await syncUiStateNow({
+              scrollTop: Math.round($scroller.scrollTop || 0),
+              lastOpenedKey: key
+            })
+            const res = await window.orca.plugin.request('history.open', {
+              bot: chat.bot,
+              chatId: chat.id
+            })
+            if (!res.ok) {
+              state.rowErrors[key] = `打开失败：${res.error}`
+            } else {
+              showToast(`已切换至 ${chat.bot}`)
+            }
+          } catch (err) {
+            state.rowErrors[key] = `打开失败：${err?.message || String(err)}`
+          } finally {
+            delete state.busyKeys[key]
+            renderAll()
+          }
+        }
+
+        async function mutateChat(chat, patch, label) {
+          state.busyKeys[chat.key] = true
+          delete state.rowErrors[chat.key]
+          renderAll()
+          try {
+            const res = await window.orca.plugin.request('history.updateMeta', {
+              bot: chat.bot,
+              chatId: chat.id,
+              ...patch
+            })
+            if (!res.ok) {
+              state.rowErrors[chat.key] = `${label}失败：${res.error}`
+              return false
+            }
+            state.mutationRevision += 1
+            patchLocalChats([res])
+            showToast(`已${label}`)
+            return true
+          } catch (err) {
+            state.rowErrors[chat.key] = `${label}失败：${err?.message || String(err)}`
+            return false
+          } finally {
+            delete state.busyKeys[chat.key]
+            renderAll()
+          }
+        }
+
+        async function clearChatTags(chat) {
+          state.busyKeys[chat.key] = true
+          delete state.rowErrors[chat.key]
+          renderAll()
+          try {
+            const res = await window.orca.plugin.request('history.clear', {
+              bot: chat.bot,
+              chatId: chat.id
+            })
+            if (!res.ok) {
+              state.rowErrors[chat.key] = `清空失败：${res.error}`
+              return
+            }
+            state.mutationRevision += 1
+            patchLocalChats([{ key: chat.key, projects: [] }])
+            state.editingKey = null
+            delete state.drafts[chat.key]
+            showToast('已清空标签')
+          } catch (err) {
+            state.rowErrors[chat.key] = `清空失败：${err?.message || String(err)}`
+          } finally {
+            delete state.busyKeys[chat.key]
+            renderAll()
+          }
+        }
+
+        async function runBatch(updates, label) {
+          if (!updates.length) return
+          state.batchBusy = true
+          renderAll()
+          try {
+            const res = await window.orca.plugin.request('history.batchUpdate', { updates })
+            if (!res.ok) {
+              state.loadError = `${label}失败：${res.error}`
+              return
+            }
+            state.mutationRevision += 1
+            patchLocalChats(res.updated)
+            showToast(`已${label}（${res.updated.length} 条）`)
+          } catch (err) {
+            state.loadError = `${label}失败：${err?.message || String(err)}`
+          } finally {
+            state.batchBusy = false
+            renderAll()
+          }
+        }
+
+        async function refreshSnapshot() {
+          if (state.refreshing) return
+          state.refreshing = true
+          state.loadError = null
+          renderHeaderControls()
+          renderFooter()
+          try {
+            while (true) {
+              const rev = state.mutationRevision
+              const next = await window.orca.plugin.request('history.snapshot', undefined, { timeoutMs: 120000 })
+              if (rev !== state.mutationRevision) continue
+              state.freshCount += 1
+              state.snapshot = next
+              state.loadError = null
+              break
+            }
+          } catch (err) {
+            state.loadError = err?.message || String(err)
+          } finally {
+            state.refreshing = false
+            state.loading = false
+            renderAll()
+          }
+        }
+
+        function setTab(nextTab) {
+          if (state.tab === nextTab) return
+          state.tab = nextTab
+          state.focusedRowIndex = -1
+          state.editingKey = null
+          renderAll()
+          void syncUiStateNow({ tab: nextTab, scrollTop: 0 })
+          $scroller.scrollTop = 0
+        }
+
+        // ── Event Wiring ───────────────────────────────────────────
+        $search.addEventListener('input', () => {
+          state.query = $search.value
+          state.focusedRowIndex = -1
+          renderAll()
+          void syncUiStateNow({ query: state.query })
+        })
+
+        $clearSearchBtn.addEventListener('click', () => {
+          state.query = ''
+          $search.value = ''
+          $search.focus()
+          renderAll()
+          void syncUiStateNow({ query: '' })
+        })
+
+        $importantBtn.addEventListener('click', () => {
+          state.onlyImportant = !state.onlyImportant
+          renderAll()
+          void syncUiStateNow({ onlyImportant: state.onlyImportant })
+        })
+
+        $refreshBtn.addEventListener('click', () => void refreshSnapshot())
+
+        $segBtns.forEach((btn) => {
+          btn.addEventListener('click', () => setTab(btn.dataset.tab))
+        })
+
+        $ctxStrip.addEventListener('click', (e) => {
+          const btn = e.target.closest('button[data-action]')
+          if (!btn) return
+          if (btn.dataset.action === 'toggle-ws') {
+            const p = btn.dataset.project
+            state.selectedProject = state.selectedProject === p ? null : p
+            renderAll()
+            void syncUiStateNow({ selectedProject: state.selectedProject })
+          } else if (btn.dataset.action === 'clear-project') {
+            state.selectedProject = null
+            renderAll()
+            void syncUiStateNow({ selectedProject: null })
+          }
+        })
+
+        $scroller.addEventListener('scroll', scheduleScrollSync, { passive: true })
+
+        $scroller.addEventListener('input', (e) => {
+          const input = e.target.closest('input[data-field]')
+          if (!input) return
+          const key = input.dataset.key
+          const chat = findChatByKey(key)
+          if (!chat) return
+          const draft = state.drafts[key] || { projects: [...chat.projects], manual: '', label: chat.label || '' }
+          draft[input.dataset.field] = input.value
+          state.drafts[key] = draft
+        })
+
+        $scroller.addEventListener('keydown', (e) => {
+          const input = e.target.closest('input[data-field]')
+          if (!input) return
+          if (e.key === 'Escape') {
+            e.preventDefault()
+            state.editingKey = null
+            renderAll()
+            return
+          }
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            const key = input.dataset.key
+            const chat = findChatByKey(key)
+            if (!chat) return
+            if (input.dataset.field === 'manual') {
+              const val = normalizeProject(input.value)
+              if (val) {
+                const draft = state.drafts[key] || { projects: [...chat.projects], manual: '', label: chat.label || '' }
+                draft.projects = uniqueProjects([...draft.projects, val])
+                draft.manual = ''
+                state.drafts[key] = draft
+                renderAll()
+              }
+            } else if (input.dataset.field === 'label') {
+              void saveEditFor(chat)
+            }
+          }
+        })
+
+        async function saveEditFor(chat) {
+          const draft = state.drafts[chat.key] || { projects: [...chat.projects], manual: '', label: chat.label || '' }
+          const manual = normalizeProject(draft.manual)
+          const nextProjects = uniqueProjects(manual ? [...draft.projects, manual] : draft.projects)
+          const label = (draft.label || '').trim() || null
+          const ok = await mutateChat(chat, { projects: nextProjects, label }, '保存')
+          if (ok) {
+            state.editingKey = null
+            delete state.drafts[chat.key]
+            renderAll()
+          }
+        }
+
+        $scroller.addEventListener('click', (e) => {
+          const actBtn = e.target.closest('[data-action]')
+          if (actBtn) {
+            e.stopPropagation()
+            const action = actBtn.dataset.action
+            if (action === 'toggle-section') {
+              const id = actBtn.dataset.sectionId
+              if (state.collapsedGroups[id]) delete state.collapsedGroups[id]
+              else state.collapsedGroups[id] = true
+              renderAll()
+              void syncUiStateNow({ collapsedGroups: state.collapsedGroups })
+              return
+            }
+            if (action === 'toggle-oneoff') {
+              const bot = actBtn.dataset.bot
+              state.openOneOffs[bot] = !state.openOneOffs[bot]
+              renderAll()
+              return
+            }
+            if (action === 'filter-project') {
+              const proj = actBtn.dataset.project
+              state.selectedProject = state.selectedProject === proj ? null : proj
+              if (state.tab === 'triage') state.tab = 'project'
+              renderAll()
+              void syncUiStateNow({ tab: state.tab, selectedProject: state.selectedProject })
+              return
+            }
+            if (action === 'batch-adopt') {
+              const list = (state.snapshot?.unassigned || []).filter((c) => !c.hidden && (c.suggestions || []).length > 0)
+              void runBatch(
+                list.map((c) => ({ bot: c.bot, chatId: c.id, projects: uniqueProjects([...c.projects, ...c.suggestions]) })),
+                '采纳建议'
+              )
+              return
+            }
+            if (action === 'batch-hide') {
+              const list = (state.snapshot?.unassigned || []).filter(
+                (c) => !c.hidden && (c.suggestions || []).length === 0 && c.isOneOff
+              )
+              void runBatch(list.map((c) => ({ bot: c.bot, chatId: c.id, hidden: true })), '隐藏短窗')
+              return
+            }
+
+            const key = actBtn.dataset.key
+            const chat = findChatByKey(key)
+            if (!chat) return
+
+            if (action === 'toggle-pin') {
+              void mutateChat(chat, { pinned: !chat.pinned }, chat.pinned ? '取消置顶' : '置顶')
+            } else if (action === 'toggle-hide') {
+              void mutateChat(chat, { hidden: !chat.hidden }, chat.hidden ? '恢复显示' : '隐藏')
+              if (state.editingKey === actBtn.dataset.rowId) state.editingKey = null
+            } else if (action === 'adopt-sug') {
+              const proj = actBtn.dataset.project
+              void mutateChat(chat, { projects: uniqueProjects([...chat.projects, proj]) }, `归入 ${proj}`)
+            } else if (action === 'toggle-edit') {
+              const rowId = actBtn.dataset.rowId
+              if (state.editingKey === rowId) {
+                state.editingKey = null
+                delete state.drafts[key]
+              } else {
+                state.editingKey = rowId
+                state.drafts[key] = { projects: [...chat.projects], manual: '', label: chat.label || '' }
+              }
+              renderAll()
+            } else if (action === 'toggle-draft-tag') {
+              const proj = actBtn.dataset.project
+              const draft = state.drafts[key] || { projects: [...chat.projects], manual: '', label: chat.label || '' }
+              draft.projects = draft.projects.includes(proj)
+                ? draft.projects.filter((p) => p !== proj)
+                : uniqueProjects([...draft.projects, proj])
+              state.drafts[key] = draft
+              renderAll()
+            } else if (action === 'add-manual-tag') {
+              const draft = state.drafts[key] || { projects: [...chat.projects], manual: '', label: chat.label || '' }
+              const val = normalizeProject(draft.manual)
+              if (val) {
+                draft.projects = uniqueProjects([...draft.projects, val])
+                draft.manual = ''
+                state.drafts[key] = draft
+                renderAll()
+              }
+            } else if (action === 'save-edit') {
+              void saveEditFor(chat)
+            } else if (action === 'clear-tags') {
+              void clearChatTags(chat)
+            }
+            return
+          }
+
+          if (e.target.closest('.drawer')) return
+          const row = e.target.closest('.chat-row')
+          if (!row) return
+          const key = row.dataset.chatKey
+          if (key) void openChatByKey(key)
+        })
+
+        // ── Raycast / Linear Keyboard Command Flow ─────────────────
+        document.addEventListener('keydown', (e) => {
+          const activeTag = document.activeElement?.tagName
+          const isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA'
+
+          if (e.key === '/' && !isTyping && !e.metaKey && !e.ctrlKey) {
+            e.preventDefault()
+            $search.focus()
+            $search.select()
+            return
+          }
+          if (e.key === 'Escape') {
+            if (state.editingKey) {
+              state.editingKey = null
+              renderAll()
+            } else if (document.activeElement === $search && state.query) {
+              state.query = ''
+              $search.value = ''
+              renderAll()
+              void syncUiStateNow({ query: '' })
+            } else if (document.activeElement === $search) {
+              $search.blur()
+            }
+            return
+          }
+          if (isTyping && document.activeElement !== $search) return
+
+          if (e.key === 'ArrowDown' || (!isTyping && e.key === 'j')) {
+            if (visibleRowOrder.length === 0) return
+            e.preventDefault()
+            state.focusedRowIndex = Math.min(visibleRowOrder.length - 1, state.focusedRowIndex + 1)
+            updateKeyboardFocusVisual()
+            return
+          }
+          if (e.key === 'ArrowUp' || (!isTyping && e.key === 'k')) {
+            if (visibleRowOrder.length === 0) return
+            e.preventDefault()
+            state.focusedRowIndex = Math.max(0, state.focusedRowIndex - 1)
+            updateKeyboardFocusVisual()
+            return
+          }
+          if (e.key === 'Enter' && state.focusedRowIndex >= 0 && visibleRowOrder[state.focusedRowIndex]) {
+            e.preventDefault()
+            void openChatByKey(visibleRowOrder[state.focusedRowIndex].key)
+            return
+          }
+          if (isTyping) return
+          if (e.key === '1') setTab('bot')
+          else if (e.key === '2') setTab('project')
+          else if (e.key === '3') setTab('triage')
+          else if (e.key === 's' && state.focusedRowIndex >= 0 && visibleRowOrder[state.focusedRowIndex]) {
+            e.preventDefault()
+            const chat = visibleRowOrder[state.focusedRowIndex].chat
+            void mutateChat(chat, { pinned: !chat.pinned }, chat.pinned ? '取消置顶' : '置顶')
+          } else if (e.key === 'e' && state.focusedRowIndex >= 0 && visibleRowOrder[state.focusedRowIndex]) {
+            e.preventDefault()
+            const item = visibleRowOrder[state.focusedRowIndex]
+            state.editingKey = state.editingKey === item.rowId ? null : item.rowId
+            if (state.editingKey) {
+              state.drafts[item.key] = { projects: [...item.chat.projects], manual: '', label: item.chat.label || '' }
+            }
+            renderAll()
+          }
+        })
+
+        function updateKeyboardFocusVisual() {
+          const prev = $scroller.querySelector('.chat-row.focused')
+          if (prev) prev.classList.remove('focused')
+          const next = $scroller.querySelector(`.chat-row[data-row-idx="${state.focusedRowIndex}"]`)
+          if (next) {
+            next.classList.add('focused')
+            next.scrollIntoView({ block: 'nearest' })
+          }
+        }
+
+        // ── Bootstrap & Orca Host Integration ──────────────────────
+        async function boot() {
+          if (!window.orca) {
+            state.loading = false
+            state.loadError = '未检测到 Orca 运行时环境'
+            renderAll()
+            return
+          }
+
+          // Re-render soft pastel project colors when Orca theme flips light/dark
+          try {
+            window.orca.on('theme', () => renderAll())
+          } catch {}
+
+          // Real-time workspace context sync
+          if (window.orca.host?.has('workspace.readContext')) {
+            try {
+              window.orca.on('workspace.changed', (payload) => {
+                state.focusedWorkspace = payload?.context ?? null
+                renderHeaderControls()
+              })
+            } catch {}
+            window.orca.host
+              .call('workspace.readContext', {})
+              .then((ctx) => {
+                state.focusedWorkspace = ctx ?? null
+                renderHeaderControls()
+              })
+              .catch(() => {})
+          }
+
+          // Hydrate shared UI state (including exact scrollTop!) + cached snapshot in parallel
+          const freshBefore = state.freshCount
+          const [uiRes, cachedRes] = await Promise.allSettled([
+            window.orca.plugin.request('history.getUiState', undefined, { timeoutMs: 3000 }),
+            window.orca.plugin.request('history.cached', undefined, { timeoutMs: 5000 })
+          ])
+
+          if (uiRes.status === 'fulfilled' && uiRes.value) {
+            const u = uiRes.value
+            if (u.tab === 'bot' || u.tab === 'project' || u.tab === 'triage') state.tab = u.tab
+            if (typeof u.query === 'string') {
+              state.query = u.query
+              $search.value = u.query
+            }
+            state.selectedProject = u.selectedProject ?? null
+            state.onlyImportant = Boolean(u.onlyImportant)
+            state.collapsedGroups = u.collapsedGroups && typeof u.collapsedGroups === 'object' ? { ...u.collapsedGroups } : {}
+            state.lastOpenedKey = u.lastOpenedKey ?? null
+            if (typeof u.scrollTop === 'number' && u.scrollTop > 0) {
+              state.pendingScrollTop = u.scrollTop
+            }
+          }
+          uiStateHydrated = true
+
+          if (cachedRes.status === 'fulfilled' && cachedRes.value && state.freshCount === freshBefore) {
+            state.snapshot = cachedRes.value.snapshot
+            state.loading = false
+          }
+          renderAll()
+          void refreshSnapshot()
+        }
+
+        void boot()
+      })()
+    </script>
+  </body>
+</html>

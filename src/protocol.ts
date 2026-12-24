@@ -11,6 +11,8 @@ import type {
   HistorySnapshot,
   MetaResult,
   OpenResult,
+  PanelUiState,
+  PanelUiStatePatch,
   SnapshotCacheFile
 } from './core.ts'
 
@@ -32,5 +34,9 @@ declare module 'orca' {
     'history.batchUpdate': { input: HistoryBatchUpdateInput; output: BatchUpdateResult }
     /** Open a chat in its Bot's tab bar and focus it. */
     'history.open': { input: HistoryOpenInput; output: OpenResult }
+    /** Read shared cross-Bot panel navigation & scroll state. */
+    'history.getUiState': { output: PanelUiState }
+    /** Save shared cross-Bot panel navigation & scroll state. */
+    'history.setUiState': { input: PanelUiStatePatch; output: PanelUiState }
   }
 }

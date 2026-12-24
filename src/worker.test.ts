@@ -581,3 +581,38 @@ test('syncBotAvatars copies bot avatars into plugin assets and maps by bot name'
     await rm(pluginDir, { recursive: true, force: true })
   }
 })
+
+test('getUiState and setUiState preserve scrollTop and navigation state across panel switches', async () => {
+  const home = await tempHome()
+  try {
+    let clock = 100
+    const history = createProjectHistory({ run: async () => '{}', homeDir: home, now: () => ++clock })
+    assert.equal(history.getUiState().scrollTop, 0)
+    assert.equal(history.getUiState().tab, 'bot')
+
+    const updated = history.setUiState({
+      tab: 'project',
+      scrollTop: 342.7,
+      query: 'gem',
+      selectedProject: 'gem-trade',
+      onlyImportant: true,
+      collapsedGroups: { 'bot:爱夏': true },
+      lastOpenedKey: '基米氖\u001fcg1'
+    })
+    assert.equal(updated.tab, 'project')
+    assert.equal(updated.scrollTop, 343)
+    assert.equal(updated.query, 'gem')
+    assert.equal(updated.selectedProject, 'gem-trade')
+    assert.equal(updated.onlyImportant, true)
+    assert.deepEqual(updated.collapsedGroups, { 'bot:爱夏': true })
+    assert.equal(updated.lastOpenedKey, '基米氖\u001fcg1')
+
+    // Partial update keeps previously saved fields
+    const scrolled = history.setUiState({ scrollTop: 512 })
+    assert.equal(scrolled.tab, 'project')
+    assert.equal(scrolled.scrollTop, 512)
+    assert.equal(scrolled.selectedProject, 'gem-trade')
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})

@@ -9,6 +9,7 @@ import {
   buildSnapshot,
   clipText,
   collectRepoBindings,
+  defaultPanelUiState,
   emptyMap,
   jointKey,
   mapWithConcurrency,
@@ -43,6 +44,9 @@ import {
   type HistoryUpdateMetaInput,
   type MetaResult,
   type OpenResult,
+  type PanelTabId,
+  type PanelUiState,
+  type PanelUiStatePatch,
   type ProjectChatMap,
   type RawChat,
   type SnapshotCacheFile,
@@ -563,6 +567,8 @@ export type ProjectHistory = {
   updateMeta(input: HistoryUpdateMetaInput): Promise<MetaResult>
   batchUpdate(input: HistoryBatchUpdateInput): Promise<BatchUpdateResult>
   open(input: HistoryOpenInput, signal?: AbortSignal): Promise<OpenResult>
+  getUiState(): PanelUiState
+  setUiState(patch: PanelUiStatePatch): PanelUiState
 }
 
 export type HistoryDeps = {
@@ -606,6 +612,7 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
   const cachePath = cachePathFor(homeDir)
   let writeQueue: Promise<unknown> = Promise.resolve()
   let snapshotInFlight: Promise<HistorySnapshot> | null = null
+  let uiState: PanelUiState = defaultPanelUiState()
 
   const discoverPluginKey = async (signal?: AbortSignal): Promise<string | null> => {
     try {
@@ -909,6 +916,56 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
       } catch (error) {
         return { ok: false, error: messageOf(error), code: errorCodeOf(error, 'open_failed') }
       }
+    },
+
+    getUiState() {
+      return {
+        ...uiState,
+        collapsedGroups: { ...uiState.collapsedGroups }
+      }
+    },
+
+    setUiState(patch) {
+      if (!isRecord(patch)) return { ...uiState, collapsedGroups: { ...uiState.collapsedGroups } }
+      const next: PanelUiState = {
+        ...uiState,
+        collapsedGroups: { ...uiState.collapsedGroups },
+        updatedAt: now()
+      }
+      if (patch.tab === 'bot' || patch.tab === 'project' || patch.tab === 'triage') {
+        next.tab = patch.tab as PanelTabId
+      }
+      if (typeof patch.scrollTop === 'number' && Number.isFinite(patch.scrollTop)) {
+        next.scrollTop = Math.max(0, Math.round(patch.scrollTop))
+      }
+      if (typeof patch.query === 'string') {
+        next.query = patch.query.slice(0, 200)
+      }
+      if (patch.selectedProject === null) {
+        next.selectedProject = null
+      } else if (typeof patch.selectedProject === 'string') {
+        next.selectedProject = normalizeProjectName(patch.selectedProject) || null
+      }
+      if (typeof patch.onlyImportant === 'boolean') {
+        next.onlyImportant = patch.onlyImportant
+      }
+      if (isRecord(patch.collapsedGroups)) {
+        const cleanGroups: Record<string, boolean> = {}
+        for (const [key, val] of Object.entries(patch.collapsedGroups)) {
+          if (val === true && key.length <= 200) cleanGroups[key] = true
+        }
+        next.collapsedGroups = cleanGroups
+      }
+      if (patch.lastOpenedKey === null) {
+        next.lastOpenedKey = null
+      } else if (typeof patch.lastOpenedKey === 'string') {
+        next.lastOpenedKey = patch.lastOpenedKey.slice(0, 300)
+      }
+      uiState = next
+      return {
+        ...uiState,
+        collapsedGroups: { ...uiState.collapsedGroups }
+      }
     }
   }
 }
@@ -922,4 +979,6 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('history.updateMeta', (input) => history.updateMeta(input))
   orca.panels.handle('history.batchUpdate', (input) => history.batchUpdate(input))
   orca.panels.handle('history.open', (input, ctx) => history.open(input, ctx.signal))
+  orca.panels.handle('history.getUiState', () => history.getUiState())
+  orca.panels.handle('history.setUiState', (input) => history.setUiState(input))
 }

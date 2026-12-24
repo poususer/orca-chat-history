@@ -170,6 +170,34 @@ export type BatchUpdateResult =
 
 export type OpenResult = { ok: true } | { ok: false; error: string; code: string }
 
+export type PanelTabId = 'bot' | 'project' | 'triage'
+
+export type PanelUiState = {
+  tab: PanelTabId
+  scrollTop: number
+  query: string
+  selectedProject: string | null
+  onlyImportant: boolean
+  collapsedGroups: Record<string, boolean>
+  lastOpenedKey: string | null
+  updatedAt: number
+}
+
+export type PanelUiStatePatch = Partial<Omit<PanelUiState, 'updatedAt'>>
+
+export function defaultPanelUiState(): PanelUiState {
+  return {
+    tab: 'bot',
+    scrollTop: 0,
+    query: '',
+    selectedProject: null,
+    onlyImportant: false,
+    collapsedGroups: {},
+    lastOpenedKey: null,
+    updatedAt: 0
+  }
+}
+
 export type FocusedWorkspaceContext = {
   workspaceId?: string
   branch: string
