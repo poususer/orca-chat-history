@@ -13,6 +13,7 @@ import {
   computeLiveStatus,
   displayTitleFor,
   emptyMap,
+  extractJournalMessageText,
   extractLabelContext,
   fallbackLabelForChat,
   groupChatsByBot,
@@ -28,6 +29,7 @@ import {
   parseRepoList,
   parseSnapshotCache,
   resolveWorkspaceProject,
+  sampleConversationIndices,
   sanitizeGeneratedLabel,
   serializeMap,
   stripAgentMailNoise,
@@ -810,7 +812,8 @@ test('label context extraction strips agent mail noise, rejects low-signal chit-
     title: 'Home',
     projects: [],
     lastAsked: '重试',
-    lastSaid: '',
+    lastSaid: 'NO_REPLY',
+    excerpts: [{ role: 'assistant', text: 'NO_REPLY' }],
     home: true
   })
   assert.equal(emptyHome.hasSubstantiveContent, false)
@@ -850,4 +853,53 @@ test('label context extraction strips agent mail noise, rejects low-signal chit-
     ['c1']
   )
   assert.deepEqual(parsedBatch, { c1: 'XMapSeek 首版开源发布' })
+
+  // Multi-turn excerpt extraction: skips slash commands, onboarding, and lines with secrets
+  assert.equal(
+    extractJournalMessageText(
+      JSON.stringify({ body: { command: { name: 'compact' }, blocks: [{ type: 'text', text: '/compact' }] } })
+    ),
+    ''
+  )
+  assert.equal(
+    extractJournalMessageText(
+      JSON.stringify({
+        body: {
+          blocks: [{ type: 'text', text: 'Orca: you were just created. Start your first-run setup.' }]
+        }
+      })
+    ),
+    ''
+  )
+  const sanitizedMsg = extractJournalMessageText(
+    JSON.stringify({
+      body: {
+        blocks: [
+          { type: 'text', text: '[Image #1] 我想做无职转生知识库 RAG 项目\nsk-1234567890abcdef1234567890' }
+        ]
+      }
+    })
+  )
+  assert.match(sanitizedMsg, /无职转生知识库 RAG 项目/)
+  assert.equal(sanitizedMsg.includes('sk-1234567890'), false)
+
+  const sampled = sampleConversationIndices(100, 8)
+  assert.equal(sampled.length, 8)
+  assert.equal(sampled[0], 0)
+  assert.equal(sampled[sampled.length - 1], 99)
+
+  const multiCtx = extractLabelContext({
+    bot: '梅丽',
+    chatId: 'c-multi',
+    title: 'Home',
+    lastAsked: '重试',
+    excerpts: [
+      { role: 'user', text: '把 project-history-panel 改造成自定义 HTML 极客工作台' },
+      { role: 'assistant', text: '已完成弹窗与免费 AI 起名功能' }
+    ],
+    home: true
+  })
+  assert.equal(multiCtx.hasSubstantiveContent, true)
+  assert.match(buildSingleLabelPrompt(multiCtx), /"excerpts"/)
+  assert.match(buildSingleLabelPrompt(multiCtx), /project-history-panel/)
 })

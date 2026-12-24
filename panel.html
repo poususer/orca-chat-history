@@ -3221,7 +3221,7 @@
                   <div class="drawer-field">
                     <div class="drawer-label-row">
                       <span class="drawer-label">备注名称</span>
-                      <button type="button" class="ai-gen-btn" data-role="ai-gen-btn" data-action="ai-generate-label" data-key="${esc(chat.key)}" title="用 0 元免费模型根据问答摘要生成标题" ${aiBusy ? 'disabled' : ''}>${aiBtnInner}</button>
+                      <button type="button" class="ai-gen-btn" data-role="ai-gen-btn" data-action="ai-generate-label" data-key="${esc(chat.key)}" title="综合多轮历史上下文，用 0 元免费模型生成标题" ${aiBusy ? 'disabled' : ''}>${aiBtnInner}</button>
                     </div>
                     <input class="field" data-field="label" data-key="${esc(chat.key)}" placeholder="留空显示原标题，或点右上「AI 生成」" value="${esc(draft.label || '')}" maxlength="80" />
                     <div class="drawer-error" data-role="ai-gen-error">${esc(state.aiGenError || '')}</div>

@@ -8,6 +8,7 @@ import {
   createProjectHistory,
   mapPathFor,
   parseCodebuddyJsonResult,
+  readLocalSessionExcerpts,
   resolveOrcaCommand,
   runOrcaCli,
   syncBotAvatars,
@@ -720,6 +721,7 @@ test('generateLabel and batchGenerateLabels support free model fallback, context
     const history = createProjectHistory({
       run: async () => '{}',
       homeDir: home,
+      readExcerpts: async () => ({}),
       aiModels: ['hy4flash-free', 'deepseek-v4.1-flash'],
       runAi: async ({ model, userPrompt }) => {
         calledModels.push(model)
@@ -829,6 +831,73 @@ test('generateLabel and batchGenerateLabels support free model fallback, context
       assert.equal(byKey.get(jointKey('基米氖', 'c-proj-only'))?.label, 'ai-parse-document · 主窗')
       assert.equal(byKey.get(jointKey('基米氖', 'c-proj-only'))?.source, 'fallback')
     }
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('readLocalSessionExcerpts reads head/middle/tail turns from SQLite journal_items read-only', async () => {
+  const home = await tempHome()
+  try {
+    const dbPath = path.join(home, 'agent-session-domain.db')
+    const { DatabaseSync } = (await import('node:sqlite')) as {
+      DatabaseSync: new (p: string) => { exec: (s: string) => void; prepare: (s: string) => { run: (...a: unknown[]) => void }; close: () => void }
+    }
+    const db = new DatabaseSync(dbPath)
+    db.exec(`
+      CREATE TABLE journal_items (
+        session_id TEXT NOT NULL,
+        ordinal INTEGER NOT NULL,
+        hidden INTEGER NOT NULL DEFAULT 0,
+        subagent_row INTEGER NOT NULL DEFAULT 0,
+        message_role TEXT,
+        payload_json TEXT
+      )
+    `)
+    const ins = db.prepare(
+      'INSERT INTO journal_items (session_id, ordinal, hidden, subagent_row, message_role, payload_json) VALUES (?, ?, ?, ?, ?, ?)'
+    )
+    const msg = (text: string, extra: Record<string, unknown> = {}) =>
+      JSON.stringify({ body: { ...extra, blocks: [{ type: 'text', text }] } })
+
+    ins.run('s1', 1, 0, 0, 'user', msg('Orca: you were just created. Start setup.'))
+    ins.run('s1', 2, 0, 0, 'user', msg('我想做一个无职转生全卷小说 RAG 知识库项目'))
+    ins.run('s1', 3, 0, 0, 'assistant', msg('好的，先搭向量检索和洛琪希角色问答链路'))
+    ins.run('s1', 4, 1, 0, 'user', msg('这条是隐藏消息不应被读取'))
+    ins.run('s1', 5, 0, 1, 'assistant', msg('这条是子代理消息不应被读取'))
+    ins.run('s1', 6, 0, 0, 'user', msg('/compact', { command: { name: 'compact' } }))
+    ins.run('s1', 7, 0, 0, 'user', msg('重试'))
+    ins.run('s1', 8, 0, 0, 'user', msg('给洛琪希角色生成 Q 版纯绿幕动作基准图'))
+    db.close()
+
+    const map = await readLocalSessionExcerpts(['s1'], { dbPath, maxExcerptsPerChat: 8 })
+    assert.equal(map.s1?.length, 3)
+    assert.match(map.s1[0].text, /无职转生全卷小说 RAG/)
+    assert.match(map.s1[1].text, /洛琪希角色问答链路/)
+    assert.match(map.s1[2].text, /纯绿幕动作基准图/)
+
+    let capturedPrompt = ''
+    const history = createProjectHistory({
+      run: async () => '{}',
+      homeDir: home,
+      sessionDbPath: dbPath,
+      aiModels: ['hy4flash-free'],
+      runAi: async ({ userPrompt }) => {
+        capturedPrompt = userPrompt
+        return '无职转生洛琪希RAG与绿幕图'
+      }
+    })
+    const res = await history.generateLabel({
+      bot: '爱夏',
+      chatId: 's1',
+      title: 'Home',
+      lastAsked: '好的',
+      lastSaid: '',
+      home: true
+    })
+    assert.equal(res.ok, true)
+    assert.match(capturedPrompt, /无职转生全卷小说 RAG/)
+    assert.match(capturedPrompt, /纯绿幕动作基准图/)
   } finally {
     await rm(home, { recursive: true, force: true })
   }

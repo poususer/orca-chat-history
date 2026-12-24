@@ -15,8 +15,10 @@ import {
   computeLiveStatus,
   defaultPanelUiState,
   emptyMap,
+  extractJournalMessageText,
   extractLabelContext,
   fallbackLabelForChat,
+  isLowSignalSnippet,
   jointKey,
   mapWithConcurrency,
   MAX_BATCH_LABEL_CHATS,
@@ -32,6 +34,7 @@ import {
   parseSnapshotCache,
   parseRepoList,
   PROJECT_NAME_MAX,
+  sampleConversationIndices,
   sanitizeGeneratedLabel,
   serializeMap,
   summarizeSnapshotForCache,
@@ -43,6 +46,7 @@ import {
   type BatchGenerateLabelsResult,
   type BatchUpdateItem,
   type BatchUpdateResult,
+  type ChatExcerpt,
   type ChatMetaPatch,
   type ClearResult,
   type CliBot,
@@ -108,6 +112,10 @@ export type RunFreeAi = (input: {
   signal?: AbortSignal
 }) => Promise<string>
 
+export type ReadSessionExcerpts = (
+  sessionIds: readonly string[]
+) => Promise<Record<string, ChatExcerpt[]>>
+
 export type ResolvedOrca = { file: string; viaCmd: boolean }
 export type ResolvedCodebuddy =
   | { kind: 'node-script'; node: string; script: string }
@@ -129,6 +137,101 @@ export function mapPathFor(homeDir: string): string {
 
 export function cachePathFor(homeDir: string): string {
   return path.join(homeDir, ...CACHE_RELATIVE)
+}
+
+export function resolveOrcaSessionDbPath(
+  homeDir: string = os.homedir(),
+  env: Record<string, string | undefined> = process.env,
+  platform: NodeJS.Platform = process.platform
+): string {
+  const configured = env.ORCA_SESSION_DB_PATH?.trim()
+  if (configured) return configured
+  if (platform === 'win32') {
+    const appData = env.APPDATA?.trim() || path.win32.join(homeDir, 'AppData', 'Roaming')
+    return path.win32.join(appData, 'orca', 'agent-session-domain.db')
+  }
+  if (platform === 'darwin') {
+    return path.posix.join(homeDir, 'Library', 'Application Support', 'orca', 'agent-session-domain.db')
+  }
+  const xdg = env.XDG_CONFIG_HOME?.trim() || path.posix.join(homeDir, '.config')
+  return path.posix.join(xdg, 'orca', 'agent-session-domain.db')
+}
+
+export async function readLocalSessionExcerpts(
+  sessionIds: readonly string[],
+  options: { dbPath?: string; maxExcerptsPerChat?: number; log?: (msg: string) => void } = {}
+): Promise<Record<string, ChatExcerpt[]>> {
+  const uniqueIds = [...new Set(sessionIds.map((id) => id.trim()).filter(Boolean))]
+  if (uniqueIds.length === 0) return {}
+  const dbPath = options.dbPath ?? resolveOrcaSessionDbPath()
+  if (!existsSync(dbPath)) return {}
+  const maxExcerpts = options.maxExcerptsPerChat ?? 8
+  const out: Record<string, ChatExcerpt[]> = {}
+
+  let db: { prepare: (sql: string) => { all: (...params: unknown[]) => unknown[] }; close: () => void } | null = null
+  try {
+    const sqlite = (await import('node:sqlite')) as {
+      DatabaseSync: new (
+        location: string,
+        opts?: { readOnly?: boolean; timeout?: number }
+      ) => { prepare: (sql: string) => { all: (...params: unknown[]) => unknown[] }; close: () => void }
+    }
+    db = new sqlite.DatabaseSync(dbPath, { readOnly: true, timeout: 1500 })
+    const listOrdinals = db.prepare(
+      `SELECT ordinal FROM journal_items
+       WHERE session_id = ? AND hidden = 0 AND subagent_row = 0 AND message_role IN ('user', 'assistant')
+       ORDER BY ordinal ASC`
+    )
+
+    for (const sid of uniqueIds) {
+      try {
+        const ordinalRows = listOrdinals.all(sid) as Array<{ ordinal?: number }>
+        const ordinals = ordinalRows
+          .map((r) => r.ordinal)
+          .filter((n): n is number => typeof n === 'number' && Number.isFinite(n))
+        if (ordinals.length === 0) continue
+
+        const sampledIdx = sampleConversationIndices(ordinals.length, 32)
+        const targetOrdinals = sampledIdx.map((i) => ordinals[i])
+        const placeholders = targetOrdinals.map(() => '?').join(',')
+        const detailRows = db
+          .prepare(
+            `SELECT ordinal, message_role, payload_json FROM journal_items
+             WHERE session_id = ? AND hidden = 0 AND subagent_row = 0 AND ordinal IN (${placeholders})
+             ORDER BY ordinal ASC`
+          )
+          .all(sid, ...targetOrdinals) as Array<{
+          message_role?: string
+          payload_json?: string
+        }>
+
+        const valid: ChatExcerpt[] = []
+        for (const row of detailRows) {
+          const role = row.message_role === 'user' || row.message_role === 'assistant' ? row.message_role : null
+          if (!role) continue
+          const text = extractJournalMessageText(row.payload_json)
+          if (isLowSignalSnippet(text)) continue
+          const clipped = clipText(text, 160)
+          if (!clipped) continue
+          valid.push({ role, text: clipped })
+        }
+        if (valid.length === 0) continue
+        const finalIdx = sampleConversationIndices(valid.length, maxExcerpts)
+        out[sid] = finalIdx.map((i) => valid[i])
+      } catch (error) {
+        options.log?.(`readLocalSessionExcerpts skipped ${sid.slice(0, 8)}: ${messageOf(error)}`)
+      }
+    }
+  } catch (error) {
+    options.log?.(`readLocalSessionExcerpts unavailable: ${messageOf(error)}`)
+  } finally {
+    try {
+      db?.close()
+    } catch {
+      // Best-effort close.
+    }
+  }
+  return out
 }
 
 export function resolveOrcaCommand(
@@ -822,6 +925,8 @@ export type LiveStatusHost = {
 export type HistoryDeps = {
   run?: RunOrca
   runAi?: RunFreeAi
+  readExcerpts?: ReadSessionExcerpts
+  sessionDbPath?: string
   aiModels?: readonly string[]
   homeDir?: string
   pluginDir?: string
@@ -857,8 +962,15 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
   const runAi: RunFreeAi = deps.runAi ?? ((input) => runCodebuddyFreeAi(input))
   const aiModels = deps.aiModels && deps.aiModels.length > 0 ? deps.aiModels : FREE_AI_MODELS
   const homeDir = deps.homeDir ?? os.homedir()
-  const now = deps.now ?? (() => Date.now())
   const log = deps.log ?? (() => {})
+  const readExcerpts: ReadSessionExcerpts =
+    deps.readExcerpts ??
+    ((ids) =>
+      readLocalSessionExcerpts(ids, {
+        dbPath: deps.sessionDbPath ?? resolveOrcaSessionDbPath(homeDir),
+        log
+      }))
+  const now = deps.now ?? (() => Date.now())
   const reopenPanelDelayMs = deps.reopenPanelDelayMs ?? DEFAULT_REOPEN_DELAY_MS
   let resolvedPluginKey = deps.pluginKey ?? DEFAULT_PLUGIN_KEY
   const mapPath = mapPathFor(homeDir)
@@ -1252,6 +1364,13 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
       if (!isRecord(input)) return { ok: false, error: '请求参数必须是对象', code: 'invalid_input' }
       const checked = cleanInput(input, ['bot', 'chatId'])
       if (!checked.ok) return { ok: false, error: checked.error, code: 'invalid_input' }
+      const providedExcerpts = Array.isArray(input.excerpts)
+        ? (input.excerpts as ChatExcerpt[])
+        : undefined
+      const loadedExcerpts =
+        providedExcerpts && providedExcerpts.length > 0
+          ? providedExcerpts
+          : (await readExcerpts([checked.values.chatId]))[checked.values.chatId]
       const ctx = extractLabelContext({
         bot: checked.values.bot,
         chatId: checked.values.chatId,
@@ -1261,6 +1380,7 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
           : [],
         lastAsked: typeof input.lastAsked === 'string' ? input.lastAsked : null,
         lastSaid: typeof input.lastSaid === 'string' ? input.lastSaid : null,
+        excerpts: loadedExcerpts,
         home: Boolean(input.home)
       })
 
@@ -1329,6 +1449,7 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
       const fallbackItems: GeneratedLabelItem[] = []
       let skipped = 0
       const seenKeys = new Set<string>()
+      const validRawItems: Array<{ bot: string; chatId: string; raw: Record<string, unknown> }> = []
 
       for (const rawItem of input.chats) {
         if (!isRecord(rawItem)) {
@@ -1339,16 +1460,31 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
         const key = jointKey(checked.values.bot, checked.values.chatId)
         if (seenKeys.has(key)) continue
         seenKeys.add(key)
+        validRawItems.push({ bot: checked.values.bot, chatId: checked.values.chatId, raw: rawItem })
+      }
 
+      const idsToLoad = validRawItems
+        .filter((item) => !Array.isArray(item.raw.excerpts) || item.raw.excerpts.length === 0)
+        .map((item) => item.chatId)
+      const excerptsBySession = idsToLoad.length > 0 ? await readExcerpts(idsToLoad) : {}
+
+      for (const item of validRawItems) {
+        const key = jointKey(item.bot, item.chatId)
+        const rawItem = item.raw
+        const itemExcerpts =
+          Array.isArray(rawItem.excerpts) && rawItem.excerpts.length > 0
+            ? (rawItem.excerpts as ChatExcerpt[])
+            : excerptsBySession[item.chatId]
         const ctx = extractLabelContext({
-          bot: checked.values.bot,
-          chatId: checked.values.chatId,
+          bot: item.bot,
+          chatId: item.chatId,
           title: typeof rawItem.title === 'string' ? rawItem.title : null,
           projects: Array.isArray(rawItem.projects)
             ? rawItem.projects.filter((p): p is string => typeof p === 'string')
             : [],
           lastAsked: typeof rawItem.lastAsked === 'string' ? rawItem.lastAsked : null,
           lastSaid: typeof rawItem.lastSaid === 'string' ? rawItem.lastSaid : null,
+          excerpts: itemExcerpts,
           home: Boolean(rawItem.home)
         } as GenerateLabelChatInput)
 
