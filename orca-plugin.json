@@ -7,6 +7,18 @@
   "description": "Keyboard-first multi-bot chat history workbench for Orca: group by Bot or multi-project tags, live bot pulse & n-key relay, quick look, footprint jump-back, and bring-your-own tool-less AI title naming.",
   "repository": "https://github.com/poususer/orca-chat-history",
   "homepage": "https://github.com/poususer/orca-chat-history",
+  "icon": "images/icon.png",
+  "cover": {
+    "path": "images/cover.png",
+    "alt": "Chat History — Every bot. One sidebar. Press n to see who needs you."
+  },
+  "screenshots": [
+    {
+      "path": "images/screenshot-panel.png",
+      "alt": "Chat History light and dark sidebar views showing live bot pulse, n-key relay, and Space Quick Look",
+      "caption": "Group chats by bot or project, jump to waiting bots with n, and preview replies in place with Space"
+    }
+  ],
   "engines": {
     "orca": ">=1.4.246"
   },
