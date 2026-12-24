@@ -28,6 +28,7 @@ import {
   serializeMap,
   summarizeSnapshotForCache,
   withAssignment,
+  withIgnoredProject,
   withMeta,
   HistoryFormatError,
   type AssignResult,
@@ -42,6 +43,7 @@ import {
   type HistoryBatchUpdateInput,
   type HistoryClearInput,
   type HistoryOpenInput,
+  type HistorySetProjectIgnoredInput,
   type HistorySnapshot,
   type HistoryUpdateMetaInput,
   type JumpTrailItem,
@@ -53,6 +55,7 @@ import {
   type PanelUiStatePatch,
   type ProjectChatMap,
   type RawChat,
+  type SetProjectIgnoredResult,
   type SnapshotCacheFile,
   type SnapshotFailure,
   type WorkspaceAgentInput,
@@ -573,6 +576,7 @@ export type ProjectHistory = {
   clear(input: HistoryClearInput): Promise<ClearResult>
   updateMeta(input: HistoryUpdateMetaInput): Promise<MetaResult>
   batchUpdate(input: HistoryBatchUpdateInput): Promise<BatchUpdateResult>
+  setProjectIgnored(input: HistorySetProjectIgnoredInput): Promise<SetProjectIgnoredResult>
   open(input: HistoryOpenInput, signal?: AbortSignal): Promise<OpenResult>
   getUiState(): PanelUiState
   setUiState(patch: PanelUiStatePatch): PanelUiState
@@ -947,6 +951,43 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
       })
     },
 
+    async setProjectIgnored(input) {
+      if (!isRecord(input) || typeof input.project !== 'string' || typeof input.ignored !== 'boolean') {
+        return { ok: false, error: 'project 必须是字符串且 ignored 必须是布尔值', code: 'invalid_input' }
+      }
+      const project = normalizeProjectName(input.project)
+      if (!project) {
+        return {
+          ok: false,
+          error: `项目名不能为空、不能超过 ${PROJECT_NAME_MAX} 个字符或包含换行`,
+          code: 'invalid_input'
+        }
+      }
+      const ignored = input.ignored
+      return enqueueWrite(async (): Promise<SetProjectIgnoredResult> => {
+        let map: ProjectChatMap
+        try {
+          map = await readMapStrict()
+        } catch (error) {
+          return { ok: false, error: `读取映射文件失败：${messageOf(error)}`, code: 'map_invalid' }
+        }
+        const updatedAt = now()
+        const next = withIgnoredProject(map, project, ignored)
+        try {
+          await writeMapAtomic(mapPath, next)
+        } catch (error) {
+          return { ok: false, error: `写入映射文件失败：${messageOf(error)}`, code: 'write_failed' }
+        }
+        return {
+          ok: true,
+          project,
+          ignored,
+          ignoredProjects: [...(next.ignoredProjects ?? [])],
+          updatedAt
+        }
+      })
+    },
+
     async open(input, signal) {
       const checked = cleanInput(input, ['bot', 'chatId'])
       if (!checked.ok) return { ok: false, error: checked.error, code: 'invalid_input' }
@@ -1095,6 +1136,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('history.clear', (input) => history.clear(input))
   orca.panels.handle('history.updateMeta', (input) => history.updateMeta(input))
   orca.panels.handle('history.batchUpdate', (input) => history.batchUpdate(input))
+  orca.panels.handle('history.setProjectIgnored', (input) => history.setProjectIgnored(input))
   orca.panels.handle('history.open', (input, ctx) => history.open(input, ctx.signal))
   orca.panels.handle('history.getUiState', () => history.getUiState())
   orca.panels.handle('history.setUiState', (input) => history.setUiState(input))

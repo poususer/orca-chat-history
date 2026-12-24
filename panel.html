@@ -1669,6 +1669,100 @@
         flex-shrink: 0;
       }
 
+      .picker-opt-ignore {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 20px;
+        height: 20px;
+        border: 0;
+        border-radius: 4px;
+        background: transparent;
+        color: var(--fg-tertiary);
+        cursor: pointer;
+        opacity: 0;
+        flex-shrink: 0;
+        transition: opacity 100ms ease, background 100ms ease, color 100ms ease;
+      }
+
+      .picker-opt:hover .picker-opt-ignore,
+      .picker-opt.active .picker-opt-ignore,
+      .picker-opt-ignore:focus-visible {
+        opacity: 1;
+      }
+
+      .picker-opt-ignore:hover {
+        background: var(--danger-soft);
+        color: var(--danger);
+      }
+
+      .picker-unused-toggle {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        width: 100%;
+        height: 26px;
+        margin-top: 3px;
+        padding: 0 7px;
+        border: 0;
+        border-top: 1px dashed var(--border-hairline);
+        border-radius: 0;
+        background: transparent;
+        color: var(--fg-tertiary);
+        font: 500 11.5px/1 inherit;
+        cursor: pointer;
+        text-align: left;
+        flex-shrink: 0;
+        transition: color 100ms ease, background 100ms ease;
+      }
+
+      .picker-unused-toggle:hover {
+        color: var(--fg-secondary);
+        background: var(--surface-subtle);
+      }
+
+      .ignored-proj-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 8px;
+        border-radius: var(--radius-sm);
+        transition: background 100ms ease;
+      }
+
+      .ignored-proj-row:hover {
+        background: var(--surface-subtle);
+      }
+
+      .ignored-proj-name {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: var(--fs-title);
+        color: var(--fg-secondary);
+      }
+
+      .restore-pill {
+        height: 22px;
+        padding: 0 8px;
+        border-radius: 5px;
+        border: 1px solid var(--border-hairline);
+        background: var(--bg);
+        color: var(--fg-secondary);
+        font: 500 11.5px/1 inherit;
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: border-color 110ms ease, color 110ms ease, background 110ms ease;
+      }
+
+      .restore-pill:hover {
+        border-color: var(--accent-border);
+        color: var(--accent);
+        background: var(--accent-soft);
+      }
+
       .picker-empty {
         padding: 12px 8px;
         text-align: center;
@@ -2787,21 +2881,34 @@
           )
         }
 
+        function getUsedProjectsSet() {
+          const used = new Set()
+          for (const c of getAllChats()) {
+            if (c.hidden) continue
+            for (const p of c.projects || []) used.add(p)
+          }
+          return used
+        }
+
         function buildPickerState(chat, draft) {
           const filterRaw = (draft.filter || '').trim()
           const filterLower = filterRaw.toLowerCase()
+          const ignoredLower = new Set((state.snapshot?.ignoredProjects || []).map((p) => p.toLowerCase()))
           const allKnown = uniqueProjects([
-            ...(state.snapshot?.projects || []),
-            ...(chat.suggestions || []),
+            ...(state.snapshot?.projects || []).filter((p) => !ignoredLower.has(p.toLowerCase())),
+            ...(chat.suggestions || []).filter((p) => !ignoredLower.has(p.toLowerCase())),
             ...(draft.projects || [])
           ]).sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'))
 
           const sugSet = new Set(chat.suggestions || [])
           const botFreq = getBotFrequentProjects(chat.bot)
           const botFreqSet = new Set(botFreq)
+          const usedSet = getUsedProjectsSet()
+          const selectedSet = new Set(draft.projects || [])
 
           const flatItems = []
           const sections = []
+          let unusedCount = 0
 
           if (!filterLower) {
             const recList = uniqueProjects([...(chat.suggestions || []), ...botFreq]).filter((p) =>
@@ -2809,6 +2916,9 @@
             )
             const recSet = new Set(recList)
             const restList = allKnown.filter((p) => !recSet.has(p))
+            const activeRest = restList.filter((p) => usedSet.has(p) || selectedSet.has(p))
+            const unusedRest = restList.filter((p) => !usedSet.has(p) && !selectedSet.has(p))
+            unusedCount = unusedRest.length
 
             if (recList.length > 0) {
               const items = recList.map((p) => {
@@ -2823,13 +2933,31 @@
               })
               sections.push({ label: '推荐 · 本 Bot 常用', items })
             }
-            if (restList.length > 0) {
-              const items = restList.map((p) => {
+            if (activeRest.length > 0) {
+              const items = activeRest.map((p) => {
                 const item = { type: 'project', project: p, badge: '', idx: flatItems.length }
                 flatItems.push(item)
                 return item
               })
-              sections.push({ label: recList.length > 0 ? `全部项目 (${allKnown.length})` : '', items })
+              sections.push({ label: recList.length > 0 ? `在用项目 (${activeRest.length})` : '', items })
+            }
+            if (unusedRest.length > 0) {
+              const expanded = Boolean(draft.showUnused) || (recList.length === 0 && activeRest.length === 0)
+              const items = expanded
+                ? unusedRest.map((p) => {
+                    const item = { type: 'project', project: p, badge: '未用', idx: flatItems.length }
+                    flatItems.push(item)
+                    return item
+                  })
+                : []
+              sections.push({
+                label: '',
+                isUnusedSection: true,
+                unusedCount: unusedRest.length,
+                expanded,
+                canToggle: recList.length > 0 || activeRest.length > 0,
+                items
+              })
             }
           } else {
             const prefix = []
@@ -2844,7 +2972,7 @@
               const item = {
                 type: 'project',
                 project: p,
-                badge: sugSet.has(p) ? '推荐' : '',
+                badge: sugSet.has(p) ? '推荐' : !usedSet.has(p) && !selectedSet.has(p) ? '未用' : '',
                 idx: flatItems.length
               }
               flatItems.push(item)
@@ -2860,7 +2988,7 @@
             if (items.length > 0) sections.push({ label: '', items })
           }
 
-          return { filterRaw, sections, flatItems }
+          return { filterRaw, sections, flatItems, unusedCount }
         }
 
         function renderSelectedTrayInner(chat, draft) {
@@ -2886,35 +3014,50 @@
               : 0
           draft.activeIdx = activeIdx
 
-          if (flatItems.length === 0) {
+          if (sections.length === 0) {
             return '<div class="picker-empty">输入项目名并按回车，创建第一个项目标签</div>'
           }
 
+          const eyeOffSvg =
+            '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.2 2.2l11.6 11.6" stroke-linecap="round"/><path d="M6.4 6.5a2.1 2.1 0 0 0 3.1 3.1"/><path d="M4.2 4.6C2.7 5.7 1.8 8 1.8 8s2.3 4.2 6.2 4.2c1.2 0 2.3-.3 3.2-.8M7 3.9c.3-.1.7-.1 1-.1 3.9 0 6.2 4.2 6.2 4.2s-.7 1.3-2 2.4" stroke-linecap="round"/></svg>'
+
           return sections
             .map((sec) => {
-              const head = sec.label ? `<div class="picker-group">${esc(sec.label)}</div>` : ''
+              let head = ''
+              if (sec.isUnusedSection && sec.canToggle) {
+                head = `<button type="button" class="picker-unused-toggle" data-action="toggle-picker-unused" data-key="${esc(chat.key)}"><span>${sec.expanded ? '▾' : '▸'}</span><span>其他未用仓库 (${sec.unusedCount})</span></button>`
+              } else if (sec.isUnusedSection && !sec.canToggle) {
+                head = `<div class="picker-group">仓库列表 (${sec.unusedCount})</div>`
+              } else if (sec.label) {
+                head = `<div class="picker-group">${esc(sec.label)}</div>`
+              }
               const rows = sec.items
                 .map((item) => {
                   const isActive = item.idx === activeIdx
                   if (item.type === 'create') {
-                    return `<button type="button" class="picker-opt create ${isActive ? 'active' : ''}" data-action="create-draft-tag" data-key="${esc(chat.key)}" data-project="${esc(item.project)}" data-opt-idx="${item.idx}">
+                    return `<div role="option" class="picker-opt create ${isActive ? 'active' : ''}" data-action="create-draft-tag" data-key="${esc(chat.key)}" data-project="${esc(item.project)}" data-opt-idx="${item.idx}">
                       <span style="width:7px;text-align:center;font-weight:700">+</span>
                       <span class="picker-opt-name">新建并添加「${esc(item.project)}」</span>
                       <span class="picker-opt-badge">⏎</span>
-                    </button>`
+                    </div>`
                   }
                   const sel = (draft.projects || []).includes(item.project)
                   const col = projectColor(item.project)
-                  return `<button type="button" class="picker-opt ${sel ? 'selected' : ''} ${isActive ? 'active' : ''}" data-action="toggle-draft-tag" data-key="${esc(chat.key)}" data-project="${esc(item.project)}" data-opt-idx="${item.idx}">
+                  return `<div role="option" aria-selected="${sel}" class="picker-opt ${sel ? 'selected' : ''} ${isActive ? 'active' : ''}" data-action="toggle-draft-tag" data-key="${esc(chat.key)}" data-project="${esc(item.project)}" data-opt-idx="${item.idx}">
                     <span class="picker-opt-dot" style="background:${col.dot}"></span>
                     <span class="picker-opt-name">${highlightMatch(item.project, filterRaw)}</span>
                     ${item.badge ? `<span class="picker-opt-badge">${esc(item.badge)}</span>` : ''}
+                    ${
+                      !sel
+                        ? `<button type="button" class="picker-opt-ignore" data-action="ignore-project" data-key="${esc(chat.key)}" data-project="${esc(item.project)}" title="忽略此项目（不再显示，可在「整理」恢复）">${eyeOffSvg}</button>`
+                        : ''
+                    }
                     <span class="picker-opt-check">${
                       sel
                         ? '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M3.2 8.4l3.2 3.2 6.4-6.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'
                         : ''
                     }</span>
-                  </button>`
+                  </div>`
                 })
                 .join('')
               return head + rows
@@ -3151,9 +3294,7 @@
                   </button>
                   ${
                     chat.hidden
-                      ? `<button class="act-btn" data-action="toggle-hide" data-key="${esc(chat.key)}" title="恢复显示">
-                          <svg width="12.5" height="12.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 8a5 5 0 1 1 1.5 3.5" stroke-linecap="round"/><path d="M3 4.8V8h3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                        </button>`
+                      ? `<button class="restore-pill" data-action="toggle-hide" data-key="${esc(chat.key)}" title="恢复显示到主列表">恢复</button>`
                       : ''
                   }
                 </div>
@@ -3459,8 +3600,17 @@
             const oneOff = unassignedActive.filter((c) => (c.suggestions || []).length === 0 && c.isOneOff)
             const other = unassignedActive.filter((c) => (c.suggestions || []).length === 0 && !c.isOneOff)
             const hiddenFiltered = hidden.filter((c) => matchesQuery(c, lowered))
+            const ignoredProjects = (state.snapshot.ignoredProjects || []).filter(
+              (p) => !lowered || p.toLowerCase().includes(lowered)
+            )
 
-            if (suggested.length === 0 && oneOff.length === 0 && other.length === 0 && hiddenFiltered.length === 0) {
+            if (
+              suggested.length === 0 &&
+              oneOff.length === 0 &&
+              other.length === 0 &&
+              hiddenFiltered.length === 0 &&
+              ignoredProjects.length === 0
+            ) {
               parts.push(
                 '<div class="empty"><div class="empty-title">全部整理完毕</div><div class="empty-desc">所有活跃对话都已归类或清理干净</div></div>'
               )
@@ -3520,12 +3670,34 @@
                 parts.push(
                   renderSection({
                     id: 'triage:hidden',
-                    titleHtml: '<span class="section-title">已隐藏归档</span>',
+                    titleHtml: '<span class="section-title">已隐藏的对话</span>',
                     count: hiddenFiltered.length,
                     bodyHtml: hiddenFiltered
                       .map((c) =>
                         renderChatRow(c, { showBot: true, showTags: true, showSuggestions: false, compact: false, rowId: `hidden::${c.key}` })
                       )
+                      .join('')
+                  })
+                )
+              }
+              if (ignoredProjects.length > 0) {
+                if (state.collapsedGroups['triage:ignored-projects'] === undefined) {
+                  state.collapsedGroups['triage:ignored-projects'] = false
+                }
+                parts.push(
+                  renderSection({
+                    id: 'triage:ignored-projects',
+                    titleHtml: '<span class="section-title">已忽略的项目</span>',
+                    count: ignoredProjects.length,
+                    bodyHtml: ignoredProjects
+                      .map((p) => {
+                        const col = projectColor(p)
+                        return `<div class="ignored-proj-row">
+                          <span class="picker-opt-dot" style="background:${col.dot};opacity:0.65"></span>
+                          <span class="ignored-proj-name">${esc(p)}</span>
+                          <button type="button" class="restore-pill" data-action="unignore-project" data-project="${esc(p)}">恢复显示</button>
+                        </div>`
+                      })
                       .join('')
                   })
                 )
@@ -4068,13 +4240,84 @@
             draft.projects = []
             state.drafts[key] = draft
             refreshDrawerInPlace(chat)
+          } else if (action === 'toggle-picker-unused') {
+            const draft = state.drafts[key] || { projects: [...chat.projects], filter: '', label: chat.label || '', activeIdx: 0 }
+            draft.showUnused = !draft.showUnused
+            state.drafts[key] = draft
+            refreshDrawerInPlace(chat)
+          } else if (action === 'ignore-project') {
+            const proj = actBtn.dataset.project
+            if (proj) void toggleProjectIgnored(proj, true, true)
           } else if (action === 'toggle-hide') {
             closeEditModal(key)
-            void mutateChat(chat, { hidden: !chat.hidden }, chat.hidden ? '恢复显示' : '隐藏', true)
+            void mutateChat(
+              chat,
+              { hidden: !chat.hidden },
+              chat.hidden ? '恢复显示' : '隐藏（可在「整理 → 已隐藏的对话」恢复）',
+              true
+            )
           } else if (action === 'save-edit') {
             void saveEditFor(chat)
           }
         })
+
+        async function toggleProjectIgnored(project, ignored, withUndo = true) {
+          if (!state.snapshot || !project) return false
+          const lower = project.toLowerCase()
+          const prevIgnored = [...(state.snapshot.ignoredProjects || [])]
+          const prevProjects = [...(state.snapshot.projects || [])]
+          const nextIgnored = ignored
+            ? uniqueProjects([...prevIgnored, project])
+            : prevIgnored.filter((p) => p.toLowerCase() !== lower)
+          const nextProjects = ignored
+            ? prevProjects.filter((p) => p.toLowerCase() !== lower)
+            : uniqueProjects([...prevProjects, project])
+
+          state.snapshot = {
+            ...state.snapshot,
+            projects: nextProjects,
+            ignoredProjects: nextIgnored
+          }
+          if (ignored && state.selectedProject && state.selectedProject.toLowerCase() === lower) {
+            state.selectedProject = null
+          }
+          renderAll()
+          if (state.editingKey) {
+            const editingChat = findChatByKey(state.editingKey)
+            if (editingChat) refreshDrawerInPlace(editingChat)
+          }
+
+          try {
+            const res = await window.orca.plugin.request('history.setProjectIgnored', { project, ignored })
+            if (!res.ok) {
+              state.snapshot = { ...state.snapshot, projects: prevProjects, ignoredProjects: prevIgnored }
+              renderAll()
+              if (state.editingKey) {
+                const editingChat = findChatByKey(state.editingKey)
+                if (editingChat) refreshDrawerInPlace(editingChat)
+              }
+              showToast(`操作失败：${res.error}`)
+              return false
+            }
+            if (withUndo) {
+              showToast(
+                ignored ? `已忽略「${project}」（可在「整理」恢复）` : `已恢复项目「${project}」`,
+                () => {
+                  void toggleProjectIgnored(project, !ignored, false)
+                }
+              )
+            } else {
+              showToast(ignored ? `已忽略「${project}」` : `已恢复项目「${project}」`)
+            }
+            void loadSnapshot(false)
+            return true
+          } catch (err) {
+            state.snapshot = { ...state.snapshot, projects: prevProjects, ignoredProjects: prevIgnored }
+            renderAll()
+            showToast(`操作失败：${err?.message || String(err)}`)
+            return false
+          }
+        }
 
         async function saveEditFor(chat) {
           const draft = state.drafts[chat.key] || { projects: [...chat.projects], filter: '', label: chat.label || '', activeIdx: 0 }
@@ -4135,6 +4378,11 @@
             }
             if (action === 'open-chat') {
               void openChatByKey(actBtn.dataset.key)
+              return
+            }
+            if (action === 'unignore-project') {
+              const proj = actBtn.dataset.project
+              if (proj) void toggleProjectIgnored(proj, false, true)
               return
             }
             if (action === 'batch-adopt') {

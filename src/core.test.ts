@@ -30,6 +30,7 @@ import {
   TITLE_MAX,
   PREVIEW_MAX,
   withAssignment,
+  withIgnoredProject,
   withMeta,
   type CliBot,
   type CliRepo,
@@ -747,4 +748,37 @@ test('computeLiveStatus aggregates permission, working and unread states across 
   assert.equal(result.byBot['梅丽']?.startedAt, 500)
   assert.equal(result.byBot['基米氖']?.state, 'unread')
   assert.equal(result.byProject['gem-trade'], 'working')
+})
+
+test('ignoredProjects hides stale repos from snapshot projects and suggestions and round-trips through map/cache', () => {
+  const m1 = withIgnoredProject(emptyMap(), 'roxy-rag', true)
+  const m2 = withMeta(m1, '梅丽', 'c1', { projects: ['gem-trade'] }, 100)
+  const parsed = parseProjectChatMapText(serializeMap(m2))
+  assert.deepEqual(parsed.ignoredProjects, ['roxy-rag'])
+
+  const snap = snapshotOf(
+    [
+      {
+        bot: '梅丽',
+        chats: [
+          rawChat('c1'),
+          rawChat('c2', { lastAsked: '聊聊 roxy-rag 和 XMapSeek 的进度' })
+        ]
+      }
+    ],
+    { map: parsed }
+  )
+  assert.equal(snap.projects.includes('roxy-rag'), false)
+  assert.deepEqual(snap.ignoredProjects, ['roxy-rag'])
+  const c2 = snap.chats.find((c) => c.id === 'c2')
+  assert.deepEqual(c2?.suggestions, ['XMapSeek'])
+
+  const cached = summarizeSnapshotForCache(snap, 500)
+  assert.ok(cached)
+  assert.deepEqual(parseSnapshotCache(JSON.parse(JSON.stringify(cached)))?.snapshot.ignoredProjects, [
+    'roxy-rag'
+  ])
+
+  const restored = withIgnoredProject(parsed, 'roxy-rag', false)
+  assert.equal(restored.ignoredProjects, undefined)
 })

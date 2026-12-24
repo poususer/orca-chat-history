@@ -31,6 +31,8 @@ export type ProjectChatMapEntry = {
 export type ProjectChatMap = {
   version: 1
   aliases?: Record<string, string[]>
+  /** Project/repo names explicitly hidden from the picker and auto-suggestions. */
+  ignoredProjects?: string[]
   chats: Record<string, Record<string, ProjectChatMapEntry>>
 }
 
@@ -82,6 +84,7 @@ export type HistorySnapshot = {
   unassigned: HistoryChat[]
   unassignedWithSuggestion: number
   projects: string[]
+  ignoredProjects?: string[]
   ledger: HistoryLedger
   failures: SnapshotFailure[]
   warnings: string[]
@@ -133,6 +136,15 @@ export type HistoryUpdateMetaInput = {
 export type HistoryBatchUpdateInput = {
   updates: readonly HistoryUpdateMetaInput[]
 }
+
+export type HistorySetProjectIgnoredInput = {
+  project: string
+  ignored: boolean
+}
+
+export type SetProjectIgnoredResult =
+  | { ok: true; project: string; ignored: boolean; ignoredProjects: string[]; updatedAt: number }
+  | { ok: false; error: string; code: string }
 
 export type AssignResult =
   | { ok: true; key: string; project: string; projects: string[]; updatedAt: number }
@@ -498,12 +510,30 @@ function parseAliases(raw: unknown): Record<string, string[]> | undefined {
   return Object.keys(aliases).length > 0 ? aliases : undefined
 }
 
+function parseIgnoredProjects(raw: unknown): string[] | undefined {
+  if (raw === undefined || raw === null) return undefined
+  if (!Array.isArray(raw)) throw new HistoryFormatError('映射文件的 ignoredProjects 必须是字符串数组')
+  const cleaned: string[] = []
+  const seen = new Set<string>()
+  for (const item of raw) {
+    if (typeof item !== 'string') {
+      throw new HistoryFormatError('映射文件的 ignoredProjects 元素必须是字符串')
+    }
+    const name = normalizeProjectName(item)
+    if (!name || seen.has(name.toLowerCase())) continue
+    seen.add(name.toLowerCase())
+    cleaned.push(name)
+  }
+  return cleaned.length > 0 ? cleaned.sort((a, b) => a.localeCompare(b, 'zh-Hans-CN') || a.localeCompare(b)) : undefined
+}
+
 export function parseProjectChatMap(raw: unknown): ProjectChatMap {
   if (!isRecord(raw) || raw.version !== 1) {
     throw new HistoryFormatError('映射文件必须是 version 1 的 JSON 对象')
   }
   if (!isRecord(raw.chats)) throw new HistoryFormatError('映射文件缺少 chats 对象')
   const aliases = parseAliases(raw.aliases)
+  const ignoredProjects = parseIgnoredProjects(raw.ignoredProjects)
   const chats: Record<string, Record<string, ProjectChatMapEntry>> = {}
   for (const [botName, entries] of Object.entries(raw.chats)) {
     const bot = botName.trim()
@@ -569,7 +599,12 @@ export function parseProjectChatMap(raw: unknown): ProjectChatMap {
     }
     chats[bot] = cleanEntries
   }
-  return aliases ? { version: 1, aliases, chats } : { version: 1, chats }
+  return {
+    version: 1,
+    ...(aliases ? { aliases } : {}),
+    ...(ignoredProjects ? { ignoredProjects } : {}),
+    chats
+  }
 }
 
 export function parseProjectChatMapText(text: string): ProjectChatMap {
@@ -623,12 +658,35 @@ export function withMeta(
   const next: ProjectChatMap = {
     version: 1,
     ...(map.aliases ? { aliases: map.aliases } : {}),
+    ...(map.ignoredProjects && map.ignoredProjects.length > 0
+      ? { ignoredProjects: [...map.ignoredProjects] }
+      : {}),
     chats: {
       ...map.chats,
       [bot]: { ...(map.chats[bot] ?? {}), [chatId]: entry }
     }
   }
   return next
+}
+
+export function withIgnoredProject(
+  map: ProjectChatMap,
+  project: string,
+  ignored: boolean
+): ProjectChatMap {
+  const clean = normalizeProjectName(project)
+  if (!clean) return map
+  const lower = clean.toLowerCase()
+  const existing = (map.ignoredProjects ?? []).filter((item) => item.toLowerCase() !== lower)
+  const nextList = ignored
+    ? [...existing, clean].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN') || a.localeCompare(b))
+    : existing
+  return {
+    version: 1,
+    ...(map.aliases ? { aliases: map.aliases } : {}),
+    ...(nextList.length > 0 ? { ignoredProjects: nextList } : {}),
+    chats: map.chats
+  }
 }
 
 export function serializeMap(map: ProjectChatMap): string {
@@ -660,10 +718,19 @@ export function serializeMap(map: ProjectChatMap): string {
       if (list.length > 0) aliases[project] = list
     }
   }
-  const body =
-    Object.keys(aliases).length > 0
-      ? { version: 1, aliases, chats }
-      : { version: 1, chats }
+  const ignoredProjects = map.ignoredProjects
+    ? uniqueSorted(
+        map.ignoredProjects
+          .map((item) => normalizeProjectName(item))
+          .filter((item): item is string => Boolean(item))
+      )
+    : []
+  const body = {
+    version: 1,
+    ...(Object.keys(aliases).length > 0 ? { aliases } : {}),
+    ...(ignoredProjects.length > 0 ? { ignoredProjects } : {}),
+    chats
+  }
   return `${JSON.stringify(body, null, 2)}\n`
 }
 
@@ -970,6 +1037,7 @@ type SnapshotMeta = {
   botNames: string[]
   botAvatars?: Record<string, string>
   baseProjects: string[]
+  ignoredProjects?: string[]
   failures: SnapshotFailure[]
   warnings: string[]
 }
@@ -1065,6 +1133,9 @@ function composeSnapshot(meta: SnapshotMeta, chats: HistoryChat[]): HistorySnaps
     unassigned,
     unassignedWithSuggestion: unassigned.filter((chat) => chat.suggestions.length > 0).length,
     projects: uniqueSorted([...meta.baseProjects, ...groups.map((group) => group.project)]),
+    ...(meta.ignoredProjects && meta.ignoredProjects.length > 0
+      ? { ignoredProjects: uniqueSorted(meta.ignoredProjects) }
+      : {}),
     ledger: {
       fetched: sortedAll.length,
       assigned: assignedCount,
@@ -1079,6 +1150,8 @@ function composeSnapshot(meta: SnapshotMeta, chats: HistoryChat[]): HistorySnaps
 export function buildSnapshot(input: BuildSnapshotInput): HistorySnapshot {
   const conflictSet = new Set(input.repoBindings.conflicts)
   const botNames = input.bots.map((bot) => bot.name)
+  const ignoredList = uniqueSorted(input.map.ignoredProjects ?? [])
+  const ignoredLower = new Set(ignoredList.map((name) => name.toLowerCase()))
   const extraProjects = collectMapProjectNames(input.map)
   const suggestOptions: SuggestOptions = {
     extraProjects,
@@ -1107,7 +1180,9 @@ export function buildSnapshot(input: BuildSnapshotInput): HistorySnapshot {
       const label = explicit?.label ?? null
       const hidden = explicit?.hidden === true
       const pinned = explicit?.pinned === true
-      const suggestions = suggestProjects(raw, input.repos, suggestOptions)
+      const suggestions = suggestProjects(raw, input.repos, suggestOptions).filter(
+        (name) => !ignoredLower.has(name.toLowerCase())
+      )
       const suggestion = suggestions.length === 1 ? suggestions[0] : null
       chats.push({
         ...raw,
@@ -1133,12 +1208,17 @@ export function buildSnapshot(input: BuildSnapshotInput): HistorySnapshot {
       })
     }
   }
+  const visibleBaseProjects = uniqueSorted([
+    ...projectNamesFromRepos(input.repos),
+    ...extraProjects
+  ]).filter((name) => !ignoredLower.has(name.toLowerCase()))
   return composeSnapshot(
     {
       generatedAt: input.now,
       botNames,
       botAvatars: input.botAvatars ? { ...input.botAvatars } : undefined,
-      baseProjects: uniqueSorted([...projectNamesFromRepos(input.repos), ...extraProjects]),
+      baseProjects: visibleBaseProjects,
+      ignoredProjects: ignoredList,
       failures: [...(input.failures ?? [])],
       warnings: [...(input.warnings ?? [])]
     },
@@ -1195,6 +1275,7 @@ export function summarizeSnapshotForCache(
       botNames: snapshot.botNames.slice(0, 100),
       botAvatars: sanitizeBotAvatars(snapshot.botAvatars),
       baseProjects: snapshot.projects.slice(0, 500),
+      ignoredProjects: snapshot.ignoredProjects ? snapshot.ignoredProjects.slice(0, 500) : undefined,
       failures: snapshot.failures.slice(0, 50).map((failure) => ({
         scope: clipText(failure.scope, 120) ?? '读取',
         message: clipText(failure.message, 300) ?? ''
@@ -1340,6 +1421,13 @@ export function parseSnapshotCache(raw: unknown): SnapshotCacheFile | null {
       if (clean) baseProjects.push(clean)
     }
   }
+  const ignoredProjects: string[] = []
+  if (Array.isArray(source.ignoredProjects)) {
+    for (const project of source.ignoredProjects) {
+      const clean = typeof project === 'string' ? normalizeProjectName(project) : ''
+      if (clean) ignoredProjects.push(clean)
+    }
+  }
   const failures: SnapshotFailure[] = Array.isArray(source.failures)
     ? source.failures
         .filter(isRecord)
@@ -1369,6 +1457,7 @@ export function parseSnapshotCache(raw: unknown): SnapshotCacheFile | null {
         botNames,
         botAvatars: sanitizeBotAvatars(source.botAvatars),
         baseProjects,
+        ignoredProjects: ignoredProjects.length > 0 ? ignoredProjects : undefined,
         failures,
         warnings
       },

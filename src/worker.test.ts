@@ -664,3 +664,32 @@ test('liveStatus degrades gracefully without agent:read and UI state persists fo
     await rm(home, { recursive: true, force: true })
   }
 })
+
+test('setProjectIgnored atomically persists and restores ignored repos in project-chat-map.json', async () => {
+  const home = await tempHome()
+  try {
+    let clock = 500
+    const history = createProjectHistory({ run: async () => '{}', homeDir: home, now: () => ++clock })
+    const mapPath = mapPathFor(home)
+
+    const ig = await history.setProjectIgnored({ project: 'roxy-rag', ignored: true })
+    assert.equal(ig.ok, true)
+    if (ig.ok) {
+      assert.deepEqual(ig.ignoredProjects, ['roxy-rag'])
+    }
+    const saved = JSON.parse(await readFile(mapPath, 'utf8'))
+    assert.deepEqual(saved.ignoredProjects, ['roxy-rag'])
+
+    const unig = await history.setProjectIgnored({ project: 'roxy-rag', ignored: false })
+    assert.equal(unig.ok, true)
+    if (unig.ok) {
+      assert.deepEqual(unig.ignoredProjects, [])
+    }
+    const savedAfter = JSON.parse(await readFile(mapPath, 'utf8'))
+    assert.equal(savedAfter.ignoredProjects, undefined)
+
+    assert.equal((await history.setProjectIgnored({ project: '   ', ignored: true })).ok, false)
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})

@@ -7,6 +7,7 @@ import type {
   HistoryBatchUpdateInput,
   HistoryClearInput,
   HistoryOpenInput,
+  HistorySetProjectIgnoredInput,
   HistoryUpdateMetaInput,
   HistorySnapshot,
   LiveStatusSnapshot,
@@ -14,6 +15,7 @@ import type {
   OpenResult,
   PanelUiState,
   PanelUiStatePatch,
+  SetProjectIgnoredResult,
   SnapshotCacheFile
 } from './core.ts'
 
@@ -35,6 +37,8 @@ declare module 'orca' {
     'history.updateMeta': { input: HistoryUpdateMetaInput; output: MetaResult }
     /** Atomically apply metadata updates to multiple chats in a single write. */
     'history.batchUpdate': { input: HistoryBatchUpdateInput; output: BatchUpdateResult }
+    /** Ignore or restore a repo/project name in ~/.orca/project-chat-map.json. */
+    'history.setProjectIgnored': { input: HistorySetProjectIgnoredInput; output: SetProjectIgnoredResult }
     /** Open a chat in its Bot's tab bar and focus it. */
     'history.open': { input: HistoryOpenInput; output: OpenResult }
     /** Read shared cross-Bot panel navigation & scroll state. */
