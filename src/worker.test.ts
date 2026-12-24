@@ -596,7 +596,7 @@ test('getUiState and setUiState preserve scrollTop and navigation state across p
       query: 'gem',
       selectedProject: 'gem-trade',
       onlyImportant: true,
-      collapsedGroups: { 'bot:爱夏': true },
+      collapsedGroups: { 'bot:爱夏': true, 'triage:hidden': false },
       lastOpenedKey: '基米氖\u001fcg1'
     })
     assert.equal(updated.tab, 'project')
@@ -604,7 +604,7 @@ test('getUiState and setUiState preserve scrollTop and navigation state across p
     assert.equal(updated.query, 'gem')
     assert.equal(updated.selectedProject, 'gem-trade')
     assert.equal(updated.onlyImportant, true)
-    assert.deepEqual(updated.collapsedGroups, { 'bot:爱夏': true })
+    assert.deepEqual(updated.collapsedGroups, { 'bot:爱夏': true, 'triage:hidden': false })
     assert.equal(updated.lastOpenedKey, '基米氖\u001fcg1')
 
     // Partial update keeps previously saved fields

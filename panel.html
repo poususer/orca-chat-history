@@ -3313,9 +3313,11 @@
           bodyHtml,
           isPinnedHead = false,
           botTint = '',
-          railColor = ''
+          railColor = '',
+          defaultCollapsed = false
         }) {
-          const collapsed = Boolean(state.collapsedGroups[id])
+          const collapsed =
+            state.collapsedGroups[id] !== undefined ? Boolean(state.collapsedGroups[id]) : defaultCollapsed
           return `
             <section class="section ${collapsed ? 'collapsed' : ''}" data-section-id="${esc(id)}" ${botTint ? `data-bot-tint="${esc(botTint)}"` : ''}>
               <button class="section-head ${isPinnedHead ? 'pinned-head' : ''}" data-action="toggle-section" data-section-id="${esc(id)}">
@@ -3664,12 +3666,10 @@
                 )
               }
               if (hiddenFiltered.length > 0) {
-                if (state.collapsedGroups['triage:hidden'] === undefined) {
-                  state.collapsedGroups['triage:hidden'] = true
-                }
                 parts.push(
                   renderSection({
                     id: 'triage:hidden',
+                    defaultCollapsed: true,
                     titleHtml: '<span class="section-title">已隐藏的对话</span>',
                     count: hiddenFiltered.length,
                     bodyHtml: hiddenFiltered
@@ -3681,9 +3681,6 @@
                 )
               }
               if (ignoredProjects.length > 0) {
-                if (state.collapsedGroups['triage:ignored-projects'] === undefined) {
-                  state.collapsedGroups['triage:ignored-projects'] = false
-                }
                 parts.push(
                   renderSection({
                     id: 'triage:ignored-projects',
@@ -4336,8 +4333,8 @@
             const action = actBtn.dataset.action
             if (action === 'toggle-section') {
               const id = actBtn.dataset.sectionId
-              if (state.collapsedGroups[id]) delete state.collapsedGroups[id]
-              else state.collapsedGroups[id] = true
+              const wasCollapsed = actBtn.closest('.section')?.classList.contains('collapsed') ?? Boolean(state.collapsedGroups[id])
+              state.collapsedGroups[id] = !wasCollapsed
               state.hoveredRowId = null
               renderAll()
               setTimeout(syncGlideBarResting, 235)

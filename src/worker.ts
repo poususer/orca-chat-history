@@ -1061,7 +1061,7 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
       if (isRecord(patch.collapsedGroups)) {
         const cleanGroups: Record<string, boolean> = {}
         for (const [key, val] of Object.entries(patch.collapsedGroups)) {
-          if (val === true && key.length <= 200) cleanGroups[key] = true
+          if (typeof val === 'boolean' && key.length <= 200) cleanGroups[key] = val
         }
         next.collapsedGroups = cleanGroups
       }
