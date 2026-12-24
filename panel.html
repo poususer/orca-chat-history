@@ -1234,50 +1234,351 @@
         color: var(--fg-tertiary);
       }
 
-      /* ── Inline Animated Edit Drawer ──────────────────────────── */
+      /* ── Inline Animated Edit Drawer (Linear / Notion Combobox) ─ */
       .drawer {
-        margin: 2px 6px 7px 11px;
-        padding: 9px 10px;
-        border-radius: var(--radius-md);
+        margin: 3px 4px 9px 11px;
+        padding: 10px 11px;
+        border-radius: var(--radius-lg);
         background: var(--surface-drawer);
-        border: 1px solid var(--border-hairline);
+        border: 1px solid var(--border-strong);
         box-shadow: var(--shadow-card);
         display: flex;
         flex-direction: column;
-        gap: 7px;
+        gap: 10px;
         animation: qlIn 150ms var(--ease-spring);
+      }
+
+      .drawer-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding-bottom: 6px;
+        border-bottom: 1px solid var(--border-hairline);
+      }
+
+      .drawer-title {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--fg);
+      }
+
+      .drawer-close {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 22px;
+        height: 22px;
+        border: 0;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--fg-tertiary);
+        cursor: pointer;
+        transition: background 110ms ease, color 110ms ease;
+      }
+
+      .drawer-close:hover {
+        background: var(--surface-subtle);
+        color: var(--fg);
+      }
+
+      .drawer-field {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+
+      .drawer-field .field {
+        flex: 0 0 auto;
+        width: 100%;
+        height: 30px;
+      }
+
+      .drawer-label-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+      }
+
+      .drawer-label {
+        font-size: 11.5px;
+        font-weight: 600;
+        color: var(--fg-secondary);
+      }
+
+      .drawer-meta {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11px;
+        color: var(--fg-tertiary);
+      }
+
+      .drawer-link {
+        border: 0;
+        background: transparent;
+        padding: 0;
+        font: 500 11px/1 inherit;
+        color: var(--fg-secondary);
+        cursor: pointer;
+        transition: color 110ms ease;
+      }
+
+      .drawer-link:hover {
+        color: var(--danger);
+      }
+
+      .selected-tray {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+
+      .selected-tray:empty {
+        display: none;
+      }
+
+      .sel-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        height: 22px;
+        padding: 0 4px 0 7px;
+        border-radius: 99px;
+        border: 1px solid transparent;
+        font-size: 11.5px;
+        font-weight: 500;
+        max-width: 100%;
+      }
+
+      .sel-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        flex-shrink: 0;
+      }
+
+      .sel-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        max-width: 195px;
+      }
+
+      .sel-rm {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 15px;
+        height: 15px;
+        border: 0;
+        border-radius: 50%;
+        background: transparent;
+        color: currentColor;
+        opacity: 0.7;
+        font-size: 12px;
+        line-height: 1;
+        padding: 0;
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: opacity 100ms ease, background 100ms ease;
+      }
+
+      .sel-rm:hover {
+        opacity: 1;
+        background: rgba(0, 0, 0, 0.08);
+      }
+
+      html.dark .sel-rm:hover {
+        background: rgba(255, 255, 255, 0.14);
+      }
+
+      .picker-box {
+        border: 1px solid var(--border-hairline);
+        border-radius: var(--radius-md);
+        background: var(--bg);
+        overflow: hidden;
+        transition: border-color 120ms ease, box-shadow 120ms ease;
+      }
+
+      .picker-box:focus-within {
+        border-color: var(--accent-border);
+        box-shadow: 0 0 0 2px var(--accent-soft);
+      }
+
+      .picker-search {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        height: 30px;
+        padding: 0 8px;
+        border-bottom: 1px solid var(--border-hairline);
+      }
+
+      .picker-search-icon {
+        color: var(--fg-tertiary);
+        flex-shrink: 0;
+      }
+
+      .picker-input {
+        flex: 1;
+        min-width: 0;
+        border: 0;
+        background: transparent;
+        color: var(--fg);
+        font: 12.5px/1.2 inherit;
+        outline: none;
+      }
+
+      .picker-input::placeholder {
+        color: var(--fg-tertiary);
+      }
+
+      .picker-clear {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 18px;
+        height: 18px;
+        border: 0;
+        border-radius: 4px;
+        background: transparent;
+        color: var(--fg-tertiary);
+        cursor: pointer;
+        padding: 0;
+      }
+
+      .picker-clear:hover {
+        background: var(--surface-subtle);
+        color: var(--fg);
+      }
+
+      .picker-list {
+        max-height: 156px;
+        overflow-y: auto;
+        padding: 4px;
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+      }
+
+      .picker-list::-webkit-scrollbar {
+        width: 5px;
+      }
+
+      .picker-list::-webkit-scrollbar-thumb {
+        background: var(--border-strong);
+        border-radius: 99px;
+      }
+
+      .picker-group {
+        padding: 5px 7px 2px;
+        font-size: 10.5px;
+        font-weight: 600;
+        color: var(--fg-tertiary);
+        letter-spacing: 0.02em;
+        flex-shrink: 0;
+      }
+
+      .picker-group:first-child {
+        padding-top: 2px;
+      }
+
+      .picker-opt {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        width: 100%;
+        height: 28px;
+        flex-shrink: 0;
+        padding: 0 7px;
+        border: 0;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--fg);
+        font: 480 12.5px/1 inherit;
+        cursor: pointer;
+        text-align: left;
+        transition: background 80ms ease;
+      }
+
+      .picker-opt:hover,
+      .picker-opt.active {
+        background: var(--surface-subtle);
+      }
+
+      .picker-opt.selected {
+        font-weight: 560;
+      }
+
+      .picker-opt.create {
+        color: var(--accent);
+        font-weight: 550;
+      }
+
+      .picker-opt-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        flex-shrink: 0;
+      }
+
+      .picker-opt-name {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .picker-opt-name mark {
+        background: var(--accent-soft);
+        color: var(--accent);
+        border-radius: 2px;
+        padding: 0 1px;
+      }
+
+      .picker-opt-badge {
+        font-size: 10.5px;
+        font-weight: 500;
+        padding: 1px 5px;
+        border-radius: 4px;
+        background: var(--surface-subtle);
+        color: var(--fg-tertiary);
+        flex-shrink: 0;
+      }
+
+      .picker-opt-check {
+        width: 14px;
+        height: 14px;
+        color: var(--accent);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+
+      .picker-empty {
+        padding: 12px 8px;
+        text-align: center;
+        font-size: 12px;
+        color: var(--fg-tertiary);
+      }
+
+      .drawer-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        padding-top: 7px;
+        border-top: 1px solid var(--border-hairline);
       }
 
       .chip-pool {
         display: flex;
         flex-wrap: wrap;
         gap: 4px;
-      }
-
-      .edit-chip {
-        display: inline-flex;
-        align-items: center;
-        gap: 3px;
-        height: 24px;
-        padding: 0 8px;
-        border-radius: 99px;
-        border: 1px solid var(--border-hairline);
-        background: var(--bg);
-        color: var(--fg-secondary);
-        font: 500 12px/1 inherit;
-        cursor: pointer;
-        transition: all 120ms ease;
-      }
-
-      .edit-chip:hover {
-        border-color: var(--accent-border);
-        color: var(--fg);
-      }
-
-      .edit-chip.selected {
-        border-color: var(--accent);
-        background: var(--accent);
-        color: #ffffff;
       }
 
       .drawer-row {
@@ -1816,14 +2117,25 @@
             .trim()
         }
 
+        function cleanPreviewText(raw) {
+          if (typeof raw !== 'string') return ''
+          const trimmed = raw.trim()
+          // Strip internal Orca agent mail header envelope to avoid noisy session IDs in preview
+          if (/^[─—-]{3,}\s*From:/i.test(trimmed)) {
+            const subj = trimmed.match(/Subject:\s*([^\r\n]+)/i)
+            return subj ? cleanMarkdown(subj[1]) : ''
+          }
+          return cleanMarkdown(trimmed)
+        }
+
         function previewFor(chat) {
           const headline =
             cleanMarkdown(chat.label) ||
             cleanMarkdown(chat.title) ||
-            cleanMarkdown(chat.lastAsked) ||
-            cleanMarkdown(chat.lastSaid)
-          const asked = cleanMarkdown(chat.lastAsked)
-          const said = cleanMarkdown(chat.lastSaid)
+            cleanPreviewText(chat.lastAsked) ||
+            cleanPreviewText(chat.lastSaid)
+          const asked = cleanPreviewText(chat.lastAsked)
+          const said = cleanPreviewText(chat.lastSaid)
           let p = ''
           if (asked && asked !== headline) p = asked
           else if (said && said !== headline) p = said
@@ -2338,6 +2650,201 @@
           return `<button class="tag-pill" data-action="filter-project" data-project="${esc(project)}" style="background:${c.bg};border-color:${c.bd};color:${c.fg}">${esc(project)}</button>`
         }
 
+        function getBotFrequentProjects(bot) {
+          const freq = new Map()
+          for (const c of getAllChats()) {
+            if (c.bot !== bot || c.hidden) continue
+            for (const p of c.projects || []) {
+              freq.set(p, (freq.get(p) || 0) + 1)
+            }
+          }
+          return [...freq.entries()].sort((a, b) => b[1] - a[1]).map(([p]) => p)
+        }
+
+        function highlightMatch(text, query) {
+          if (!query) return esc(text)
+          const idx = text.toLowerCase().indexOf(query.toLowerCase())
+          if (idx === -1) return esc(text)
+          return (
+            esc(text.slice(0, idx)) +
+            `<mark>${esc(text.slice(idx, idx + query.length))}</mark>` +
+            esc(text.slice(idx + query.length))
+          )
+        }
+
+        function buildPickerState(chat, draft) {
+          const filterRaw = (draft.filter || '').trim()
+          const filterLower = filterRaw.toLowerCase()
+          const allKnown = uniqueProjects([
+            ...(state.snapshot?.projects || []),
+            ...(chat.suggestions || []),
+            ...(draft.projects || [])
+          ]).sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'))
+
+          const sugSet = new Set(chat.suggestions || [])
+          const botFreq = getBotFrequentProjects(chat.bot)
+          const botFreqSet = new Set(botFreq)
+
+          const flatItems = []
+          const sections = []
+
+          if (!filterLower) {
+            const recList = uniqueProjects([...(chat.suggestions || []), ...botFreq]).filter((p) =>
+              allKnown.includes(p)
+            )
+            const recSet = new Set(recList)
+            const restList = allKnown.filter((p) => !recSet.has(p))
+
+            if (recList.length > 0) {
+              const items = recList.map((p) => {
+                const item = {
+                  type: 'project',
+                  project: p,
+                  badge: sugSet.has(p) ? '推荐' : botFreqSet.has(p) ? '常用' : '',
+                  idx: flatItems.length
+                }
+                flatItems.push(item)
+                return item
+              })
+              sections.push({ label: '推荐 · 本 Bot 常用', items })
+            }
+            if (restList.length > 0) {
+              const items = restList.map((p) => {
+                const item = { type: 'project', project: p, badge: '', idx: flatItems.length }
+                flatItems.push(item)
+                return item
+              })
+              sections.push({ label: recList.length > 0 ? `全部项目 (${allKnown.length})` : '', items })
+            }
+          } else {
+            const prefix = []
+            const contains = []
+            for (const p of allKnown) {
+              const low = p.toLowerCase()
+              if (low.startsWith(filterLower)) prefix.push(p)
+              else if (low.includes(filterLower)) contains.push(p)
+            }
+            const matched = [...prefix, ...contains]
+            const items = matched.map((p) => {
+              const item = {
+                type: 'project',
+                project: p,
+                badge: sugSet.has(p) ? '推荐' : '',
+                idx: flatItems.length
+              }
+              flatItems.push(item)
+              return item
+            })
+            const exactExists = allKnown.some((p) => p.toLowerCase() === filterLower)
+            const createVal = normalizeProject(filterRaw)
+            if (createVal && !exactExists) {
+              const item = { type: 'create', project: createVal, badge: '回车', idx: flatItems.length }
+              flatItems.push(item)
+              items.push(item)
+            }
+            if (items.length > 0) sections.push({ label: '', items })
+          }
+
+          return { filterRaw, sections, flatItems }
+        }
+
+        function renderSelectedTrayInner(chat, draft) {
+          return (draft.projects || [])
+            .map((p) => {
+              const col = projectColor(p)
+              return `<span class="sel-chip" style="background:${col.bg};border-color:${col.bd};color:${col.fg}"><span class="sel-dot" style="background:${col.dot}"></span><span class="sel-name">${esc(p)}</span><button class="sel-rm" type="button" data-action="remove-draft-tag" data-key="${esc(chat.key)}" data-project="${esc(p)}" title="移除 ${esc(p)}">×</button></span>`
+            })
+            .join('')
+        }
+
+        function renderProjectMetaInner(chat, draft) {
+          const n = (draft.projects || []).length
+          if (n === 0) return '<span>未归类</span>'
+          return `<span>已选 ${n}</span><button type="button" class="drawer-link" data-action="clear-draft-tags" data-key="${esc(chat.key)}">清空</button>`
+        }
+
+        function renderPickerListInner(chat, draft) {
+          const { filterRaw, sections, flatItems } = buildPickerState(chat, draft)
+          const activeIdx =
+            typeof draft.activeIdx === 'number' && draft.activeIdx >= 0 && draft.activeIdx < flatItems.length
+              ? draft.activeIdx
+              : 0
+          draft.activeIdx = activeIdx
+
+          if (flatItems.length === 0) {
+            return '<div class="picker-empty">输入项目名并按回车，创建第一个项目标签</div>'
+          }
+
+          return sections
+            .map((sec) => {
+              const head = sec.label ? `<div class="picker-group">${esc(sec.label)}</div>` : ''
+              const rows = sec.items
+                .map((item) => {
+                  const isActive = item.idx === activeIdx
+                  if (item.type === 'create') {
+                    return `<button type="button" class="picker-opt create ${isActive ? 'active' : ''}" data-action="create-draft-tag" data-key="${esc(chat.key)}" data-project="${esc(item.project)}" data-opt-idx="${item.idx}">
+                      <span style="width:7px;text-align:center;font-weight:700">+</span>
+                      <span class="picker-opt-name">新建并添加「${esc(item.project)}」</span>
+                      <span class="picker-opt-badge">⏎</span>
+                    </button>`
+                  }
+                  const sel = (draft.projects || []).includes(item.project)
+                  const col = projectColor(item.project)
+                  return `<button type="button" class="picker-opt ${sel ? 'selected' : ''} ${isActive ? 'active' : ''}" data-action="toggle-draft-tag" data-key="${esc(chat.key)}" data-project="${esc(item.project)}" data-opt-idx="${item.idx}">
+                    <span class="picker-opt-dot" style="background:${col.dot}"></span>
+                    <span class="picker-opt-name">${highlightMatch(item.project, filterRaw)}</span>
+                    ${item.badge ? `<span class="picker-opt-badge">${esc(item.badge)}</span>` : ''}
+                    <span class="picker-opt-check">${
+                      sel
+                        ? '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M3.2 8.4l3.2 3.2 6.4-6.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+                        : ''
+                    }</span>
+                  </button>`
+                })
+                .join('')
+              return head + rows
+            })
+            .join('')
+        }
+
+        function refreshDrawerInPlace(chat, keepActiveVisible = false) {
+          const drawer = $listContent.querySelector(`.drawer[data-drawer-key="${CSS.escape(chat.key)}"]`)
+          if (!drawer) return false
+          const draft = state.drafts[chat.key] || {
+            projects: [...chat.projects],
+            filter: '',
+            label: chat.label || '',
+            activeIdx: 0
+          }
+          const tray = drawer.querySelector('[data-role="selected-tray"]')
+          const meta = drawer.querySelector('[data-role="project-meta"]')
+          const list = drawer.querySelector('[data-role="picker-list"]')
+          const clearBtn = drawer.querySelector('[data-role="picker-clear"]')
+          const prevListScroll = list ? list.scrollTop : 0
+          if (tray) tray.innerHTML = renderSelectedTrayInner(chat, draft)
+          if (meta) meta.innerHTML = renderProjectMetaInner(chat, draft)
+          if (list) {
+            list.innerHTML = renderPickerListInner(chat, draft)
+            list.scrollTop = prevListScroll
+            if (keepActiveVisible) {
+              const activeEl = list.querySelector('.picker-opt.active')
+              if (activeEl) activeEl.scrollIntoView({ block: 'nearest' })
+            }
+          }
+          if (clearBtn) clearBtn.style.display = (draft.filter || '').length > 0 ? 'inline-flex' : 'none'
+          return true
+        }
+
+        function focusDrawerPicker(key) {
+          requestAnimationFrame(() => {
+            const drawer = $listContent.querySelector(`.drawer[data-drawer-key="${CSS.escape(key)}"]`)
+            if (!drawer) return
+            drawer.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+            const input = drawer.querySelector('input[data-field="filter"]')
+            if (input) input.focus()
+          })
+        }
+
         function renderChatRow(chat, opts) {
           const { showBot, showTags, showSuggestions, compact, rowId } = opts
           const idx = visibleRowOrder.length
@@ -2398,36 +2905,54 @@
           if (isEditing) {
             const draft = state.drafts[chat.key] || {
               projects: [...chat.projects],
-              manual: '',
-              label: chat.label || ''
+              filter: '',
+              label: chat.label || '',
+              activeIdx: 0
             }
-            const knownProjects = uniqueProjects([
-              ...draft.projects,
-              ...(chat.suggestions || []),
-              ...(state.snapshot?.projects || [])
-            ]).slice(0, 14)
-            const chipsHtml = knownProjects
-              .map((p) => {
-                const sel = draft.projects.includes(p)
-                return `<button class="edit-chip ${sel ? 'selected' : ''}" data-action="toggle-draft-tag" data-key="${esc(chat.key)}" data-project="${esc(p)}">${sel ? '✓ ' : '+ '}${esc(p)}</button>`
-              })
-              .join('')
             drawerHtml = `
               <div class="drawer" data-drawer-key="${esc(chat.key)}">
-                <div class="chip-pool">${chipsHtml || '<span style="font-size:12px;color:var(--fg-tertiary)">输入项目名创建第一个标签</span>'}</div>
-                <div class="drawer-row">
-                  <input class="field" data-field="manual" data-key="${esc(chat.key)}" placeholder="新项目标签（回车添加）" value="${esc(draft.manual)}" />
-                  <button class="btn xs" data-action="add-manual-tag" data-key="${esc(chat.key)}">添加</button>
+                <div class="drawer-head">
+                  <span class="drawer-title">编辑对话</span>
+                  <button type="button" class="drawer-close" data-action="cancel-edit" data-key="${esc(chat.key)}" title="关闭 (Esc)">
+                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4l8 8M12 4l-8 8" stroke-linecap="round"/></svg>
+                  </button>
                 </div>
-                <div class="drawer-row">
-                  <input class="field" data-field="label" data-key="${esc(chat.key)}" placeholder="备注标题（可选），如：梅丽主窗 · Harness + Video" value="${esc(draft.label)}" maxlength="80" />
-                </div>
-                <div class="drawer-row" style="justify-content:space-between">
-                  <div style="display:flex;gap:4px">
-                    <button class="btn primary xs" data-action="save-edit" data-key="${esc(chat.key)}">保存</button>
-                    ${chat.projects.length > 0 ? `<button class="btn ghost xs" data-action="clear-tags" data-key="${esc(chat.key)}">清空标签</button>` : ''}
+
+                <div class="drawer-field">
+                  <div class="drawer-label-row">
+                    <span class="drawer-label">归属项目</span>
+                    <span class="drawer-meta" data-role="project-meta">${renderProjectMetaInner(chat, draft)}</span>
                   </div>
-                  <button class="btn ghost xs" data-action="toggle-hide" data-key="${esc(chat.key)}">${chat.hidden ? '恢复显示' : '隐藏'}</button>
+                  <div class="selected-tray" data-role="selected-tray">${renderSelectedTrayInner(chat, draft)}</div>
+                  <div class="picker-box">
+                    <div class="picker-search">
+                      <svg class="picker-search-icon" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7">
+                        <circle cx="7" cy="7" r="4.6" />
+                        <path d="M10.8 10.8L14 14" stroke-linecap="round" />
+                      </svg>
+                      <input class="picker-input" data-field="filter" data-key="${esc(chat.key)}" placeholder="搜索项目，或输入新名称回车创建…" value="${esc(draft.filter || '')}" autocomplete="off" />
+                      <button type="button" class="picker-clear" data-role="picker-clear" data-action="clear-picker-filter" data-key="${esc(chat.key)}" title="清空搜索" style="display:${(draft.filter || '').length > 0 ? 'inline-flex' : 'none'}">
+                        <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4l8 8M12 4l-8 8" stroke-linecap="round"/></svg>
+                      </button>
+                    </div>
+                    <div class="picker-list" data-role="picker-list">${renderPickerListInner(chat, draft)}</div>
+                  </div>
+                </div>
+
+                <div class="drawer-field">
+                  <div class="drawer-label-row">
+                    <span class="drawer-label">备注名称</span>
+                    <span class="drawer-meta">选填 · 覆盖原标题</span>
+                  </div>
+                  <input class="field" data-field="label" data-key="${esc(chat.key)}" placeholder="如：梅丽主窗 · 核心开发" value="${esc(draft.label || '')}" maxlength="80" />
+                </div>
+
+                <div class="drawer-foot">
+                  <button type="button" class="btn ghost xs" data-action="toggle-hide" data-row-id="${esc(rowId)}" data-key="${esc(chat.key)}">${chat.hidden ? '恢复显示' : '隐藏此对话'}</button>
+                  <div style="display:flex;gap:5px">
+                    <button type="button" class="btn ghost xs" data-action="cancel-edit" data-key="${esc(chat.key)}">取消</button>
+                    <button type="button" class="btn primary xs" data-action="save-edit" data-key="${esc(chat.key)}">保存</button>
+                  </div>
                 </div>
               </div>
             `
@@ -2469,18 +2994,18 @@
                       <path d="M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6 4.2 13.6l.7-4.3-3.1-3 4.3-.6L8 1.8z" stroke-linejoin="round" />
                     </svg>
                   </button>
-                  <button class="act-btn ${isEditing ? 'active' : ''}" data-action="toggle-edit" data-row-id="${esc(rowId)}" data-key="${esc(chat.key)}" title="编辑标签与备注 (e)">
+                  <button class="act-btn ${isEditing ? 'active' : ''}" data-action="toggle-edit" data-row-id="${esc(rowId)}" data-key="${esc(chat.key)}" title="编辑项目与备注 (e)">
                     <svg width="12.5" height="12.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
                       <path d="M11.3 2.5l2.2 2.2-7.8 7.8-2.8.6.6-2.8 7.8-7.8z" stroke-linejoin="round" />
                     </svg>
                   </button>
-                  <button class="act-btn ${chat.hidden ? '' : 'danger'}" data-action="toggle-hide" data-key="${esc(chat.key)}" title="${chat.hidden ? '恢复显示' : '隐藏此对话'}">
-                    ${
-                      chat.hidden
-                        ? '<svg width="12.5" height="12.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 8a5 5 0 1 1 1.5 3.5" stroke-linecap="round"/><path d="M3 4.8V8h3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
-                        : '<svg width="12.5" height="12.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke-linecap="round"/></svg>'
-                    }
-                  </button>
+                  ${
+                    chat.hidden
+                      ? `<button class="act-btn" data-action="toggle-hide" data-key="${esc(chat.key)}" title="恢复显示">
+                          <svg width="12.5" height="12.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 8a5 5 0 1 1 1.5 3.5" stroke-linecap="round"/><path d="M3 4.8V8h3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        </button>`
+                      : ''
+                  }
                 </div>
               </div>
               ${err ? `<div class="row-error">${esc(err)}</div>` : ''}
@@ -3218,44 +3743,109 @@
           const key = input.dataset.key
           const chat = findChatByKey(key)
           if (!chat) return
-          const draft = state.drafts[key] || { projects: [...chat.projects], manual: '', label: chat.label || '' }
+          const draft = state.drafts[key] || { projects: [...chat.projects], filter: '', label: chat.label || '', activeIdx: 0 }
           draft[input.dataset.field] = input.value
-          state.drafts[key] = draft
+          if (input.dataset.field === 'filter') {
+            draft.activeIdx = 0
+            state.drafts[key] = draft
+            refreshDrawerInPlace(chat)
+          } else {
+            state.drafts[key] = draft
+          }
         })
 
         $scroller.addEventListener('keydown', (e) => {
           const input = e.target.closest('input[data-field]')
           if (!input) return
-          if (e.key === 'Escape') {
+          const key = input.dataset.key
+          const chat = findChatByKey(key)
+          if (!chat) return
+          const draft = state.drafts[key] || { projects: [...chat.projects], filter: '', label: chat.label || '', activeIdx: 0 }
+
+          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
             e.preventDefault()
-            state.editingKey = null
-            renderAll()
+            e.stopPropagation()
+            void saveEditFor(chat)
             return
           }
-          if (e.key === 'Enter') {
+
+          if (e.key === 'Escape') {
             e.preventDefault()
-            const key = input.dataset.key
-            const chat = findChatByKey(key)
-            if (!chat) return
-            if (input.dataset.field === 'manual') {
-              const val = normalizeProject(input.value)
-              if (val) {
-                const draft = state.drafts[key] || { projects: [...chat.projects], manual: '', label: chat.label || '' }
-                draft.projects = uniqueProjects([...draft.projects, val])
-                draft.manual = ''
-                state.drafts[key] = draft
-                renderAll()
-              }
-            } else if (input.dataset.field === 'label') {
-              void saveEditFor(chat)
+            e.stopPropagation()
+            if (input.dataset.field === 'filter' && draft.filter) {
+              draft.filter = ''
+              draft.activeIdx = 0
+              state.drafts[key] = draft
+              input.value = ''
+              refreshDrawerInPlace(chat)
+            } else {
+              state.editingKey = null
+              delete state.drafts[key]
+              renderAll()
             }
+            return
+          }
+
+          if (input.dataset.field === 'filter') {
+            const { flatItems } = buildPickerState(chat, draft)
+            if (e.key === 'ArrowDown') {
+              e.preventDefault()
+              if (flatItems.length > 0) {
+                draft.activeIdx = ((draft.activeIdx || 0) + 1) % flatItems.length
+                state.drafts[key] = draft
+                refreshDrawerInPlace(chat, true)
+              }
+              return
+            }
+            if (e.key === 'ArrowUp') {
+              e.preventDefault()
+              if (flatItems.length > 0) {
+                draft.activeIdx = ((draft.activeIdx || 0) - 1 + flatItems.length) % flatItems.length
+                state.drafts[key] = draft
+                refreshDrawerInPlace(chat, true)
+              }
+              return
+            }
+            if (e.key === 'Backspace' && !input.value && draft.projects.length > 0) {
+              draft.projects = draft.projects.slice(0, -1)
+              state.drafts[key] = draft
+              refreshDrawerInPlace(chat)
+              return
+            }
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              const active = flatItems[draft.activeIdx || 0]
+              if (active) {
+                if (active.type === 'create') {
+                  draft.projects = uniqueProjects([...draft.projects, active.project])
+                  draft.filter = ''
+                  draft.activeIdx = 0
+                  input.value = ''
+                } else {
+                  const p = active.project
+                  draft.projects = draft.projects.includes(p)
+                    ? draft.projects.filter((x) => x !== p)
+                    : uniqueProjects([...draft.projects, p])
+                  if (draft.filter) {
+                    draft.filter = ''
+                    draft.activeIdx = 0
+                    input.value = ''
+                  }
+                }
+                state.drafts[key] = draft
+                refreshDrawerInPlace(chat)
+              }
+              return
+            }
+          } else if (input.dataset.field === 'label' && e.key === 'Enter') {
+            e.preventDefault()
+            void saveEditFor(chat)
           }
         })
 
         async function saveEditFor(chat) {
-          const draft = state.drafts[chat.key] || { projects: [...chat.projects], manual: '', label: chat.label || '' }
-          const manual = normalizeProject(draft.manual)
-          const nextProjects = uniqueProjects(manual ? [...draft.projects, manual] : draft.projects)
+          const draft = state.drafts[chat.key] || { projects: [...chat.projects], filter: '', label: chat.label || '', activeIdx: 0 }
+          const nextProjects = uniqueProjects(draft.projects)
           const label = (draft.label || '').trim() || null
           const ok = await mutateChat(chat, { projects: nextProjects, label }, '保存', true)
           if (ok) {
@@ -3350,28 +3940,63 @@
               if (state.editingKey === rowId) {
                 state.editingKey = null
                 delete state.drafts[key]
+                renderAll()
               } else {
                 state.editingKey = rowId
-                state.drafts[key] = { projects: [...chat.projects], manual: '', label: chat.label || '' }
+                state.drafts[key] = { projects: [...chat.projects], filter: '', label: chat.label || '', activeIdx: 0 }
+                renderAll()
+                focusDrawerPicker(key)
               }
+            } else if (action === 'cancel-edit') {
+              state.editingKey = null
+              delete state.drafts[key]
               renderAll()
             } else if (action === 'toggle-draft-tag') {
               const proj = actBtn.dataset.project
-              const draft = state.drafts[key] || { projects: [...chat.projects], manual: '', label: chat.label || '' }
+              const draft = state.drafts[key] || { projects: [...chat.projects], filter: '', label: chat.label || '', activeIdx: 0 }
               draft.projects = draft.projects.includes(proj)
                 ? draft.projects.filter((p) => p !== proj)
                 : uniqueProjects([...draft.projects, proj])
+              if (actBtn.dataset.optIdx !== undefined) draft.activeIdx = Number(actBtn.dataset.optIdx)
               state.drafts[key] = draft
-              renderAll()
-            } else if (action === 'add-manual-tag') {
-              const draft = state.drafts[key] || { projects: [...chat.projects], manual: '', label: chat.label || '' }
-              const val = normalizeProject(draft.manual)
-              if (val) {
-                draft.projects = uniqueProjects([...draft.projects, val])
-                draft.manual = ''
+              if (!refreshDrawerInPlace(chat)) renderAll()
+            } else if (action === 'remove-draft-tag') {
+              const proj = actBtn.dataset.project
+              const draft = state.drafts[key] || { projects: [...chat.projects], filter: '', label: chat.label || '', activeIdx: 0 }
+              draft.projects = draft.projects.filter((p) => p !== proj)
+              state.drafts[key] = draft
+              if (!refreshDrawerInPlace(chat)) renderAll()
+            } else if (action === 'create-draft-tag') {
+              const proj = normalizeProject(actBtn.dataset.project)
+              const draft = state.drafts[key] || { projects: [...chat.projects], filter: '', label: chat.label || '', activeIdx: 0 }
+              if (proj) {
+                draft.projects = uniqueProjects([...draft.projects, proj])
+                draft.filter = ''
+                draft.activeIdx = 0
                 state.drafts[key] = draft
-                renderAll()
+                const input = $listContent.querySelector(`.drawer[data-drawer-key="${CSS.escape(key)}"] input[data-field="filter"]`)
+                if (input) {
+                  input.value = ''
+                  input.focus()
+                }
+                if (!refreshDrawerInPlace(chat)) renderAll()
               }
+            } else if (action === 'clear-picker-filter') {
+              const draft = state.drafts[key] || { projects: [...chat.projects], filter: '', label: chat.label || '', activeIdx: 0 }
+              draft.filter = ''
+              draft.activeIdx = 0
+              state.drafts[key] = draft
+              const input = $listContent.querySelector(`.drawer[data-drawer-key="${CSS.escape(key)}"] input[data-field="filter"]`)
+              if (input) {
+                input.value = ''
+                input.focus()
+              }
+              if (!refreshDrawerInPlace(chat)) renderAll()
+            } else if (action === 'clear-draft-tags') {
+              const draft = state.drafts[key] || { projects: [...chat.projects], filter: '', label: chat.label || '', activeIdx: 0 }
+              draft.projects = []
+              state.drafts[key] = draft
+              if (!refreshDrawerInPlace(chat)) renderAll()
             } else if (action === 'save-edit') {
               void saveEditFor(chat)
             } else if (action === 'clear-tags') {
@@ -3511,9 +4136,13 @@
             state.quickLookRowId = null
             state.editingKey = state.editingKey === item.rowId ? null : item.rowId
             if (state.editingKey) {
-              state.drafts[item.key] = { projects: [...item.chat.projects], manual: '', label: item.chat.label || '' }
+              state.drafts[item.key] = { projects: [...item.chat.projects], filter: '', label: item.chat.label || '', activeIdx: 0 }
+              renderAll()
+              focusDrawerPicker(item.key)
+            } else {
+              delete state.drafts[item.key]
+              renderAll()
             }
-            renderAll()
           }
         })
 
