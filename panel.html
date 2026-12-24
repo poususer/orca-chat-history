@@ -43,34 +43,34 @@
         --radius-lg: 10px;
         --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
 
-        /* 3-step adaptive reading font scale: clear Section > Title > Sub hierarchy */
+        /* 3-step adaptive reading font scale: airy Linear hierarchy */
         --fs-base: 14px;
-        --fs-section: 14.5px;
-        --fs-title: 13.4px;
+        --fs-section: 14px;
+        --fs-title: 13px;
         --fs-sub: 12px;
         --fs-meta: 11.5px;
-        --fs-tag: 11.2px;
-        --row-py: 6.5px;
+        --fs-tag: 11px;
+        --row-py: 6px;
       }
 
       html[data-scale='compact'] {
         --fs-base: 13px;
-        --fs-section: 13.5px;
-        --fs-title: 12.5px;
-        --fs-sub: 11.3px;
+        --fs-section: 13.2px;
+        --fs-title: 12.3px;
+        --fs-sub: 11.2px;
         --fs-meta: 10.8px;
-        --fs-tag: 10.5px;
-        --row-py: 5px;
+        --fs-tag: 10.4px;
+        --row-py: 4.5px;
       }
 
       html[data-scale='comfort'] {
         --fs-base: 15.2px;
-        --fs-section: 16px;
-        --fs-title: 14.6px;
+        --fs-section: 15.5px;
+        --fs-title: 14.2px;
         --fs-sub: 13px;
         --fs-meta: 12.4px;
-        --fs-tag: 12px;
-        --row-py: 8px;
+        --fs-tag: 11.8px;
+        --row-py: 7.5px;
       }
 
       html.dark {
@@ -783,9 +783,9 @@
         color: var(--pulse-perm);
       }
 
-      /* ── Section Groups (Clear Parent Level + Indented Tree Rail) ─ */
+      /* ── Section Groups (Airy Transparent Linear Header + Subtle Rail) ─ */
       .section {
-        margin-bottom: 10px;
+        margin-bottom: 13px;
       }
 
       .section-head {
@@ -793,28 +793,23 @@
         align-items: center;
         gap: 7px;
         width: 100%;
-        padding: 6px 9px;
+        padding: 4px 6px;
         border: 0;
-        border-radius: var(--radius-md);
-        background: var(--surface-subtle);
+        border-radius: var(--radius-sm);
+        background: transparent;
         color: var(--fg-secondary);
-        font: 650 var(--fs-section) / 1.25 inherit;
-        letter-spacing: -0.005em;
+        font: 600 var(--fs-section) / 1.25 inherit;
+        letter-spacing: -0.01em;
         cursor: pointer;
         text-align: left;
-        transition: filter 120ms ease, background 120ms ease;
+        transition: background 120ms ease, color 120ms ease;
       }
 
       .section-head:hover {
-        filter: brightness(0.965);
-      }
-
-      html.dark .section-head:hover {
-        filter: brightness(1.1);
+        background: var(--surface-subtle);
       }
 
       .section-head.pinned-head {
-        background: linear-gradient(90deg, var(--star-soft) 0%, var(--surface-subtle) 65%);
         color: var(--star);
       }
 
@@ -825,28 +820,33 @@
         text-overflow: ellipsis;
         white-space: nowrap;
         color: var(--fg);
-        font-weight: 650;
+        font-weight: 600;
         font-size: var(--fs-section);
       }
 
       .section-head.pinned-head .section-title {
         color: var(--star);
+        font-size: calc(var(--fs-section) - 0.8px);
       }
 
       .section-count {
         font-size: var(--fs-meta);
-        font-weight: 600;
+        font-weight: 500;
         color: var(--fg-tertiary);
         font-variant-numeric: tabular-nums;
         flex-shrink: 0;
       }
 
       .chevron {
-        width: 13px;
-        height: 13px;
+        width: 12px;
+        height: 12px;
         color: var(--fg-tertiary);
         flex-shrink: 0;
-        transition: transform 190ms var(--ease-spring);
+        transition: transform 190ms var(--ease-spring), color 120ms ease;
+      }
+
+      .section-head:hover .chevron {
+        color: var(--fg-secondary);
       }
 
       .section.collapsed .chevron {
@@ -868,9 +868,9 @@
         display: flex;
         flex-direction: column;
         gap: 1px;
-        margin: 3px 0 0 11px;
-        padding-left: 7px;
-        border-left: 1.5px solid var(--border-hairline);
+        margin: 2px 0 0 11px;
+        padding-left: 8px;
+        border-left: 1px solid var(--border-hairline);
       }
 
       .avatar-stack {
@@ -959,7 +959,7 @@
         text-overflow: ellipsis;
         white-space: nowrap;
         font-size: var(--fs-title);
-        font-weight: 500;
+        font-weight: 480;
         color: var(--fg);
       }
 
@@ -1909,12 +1909,14 @@
         }
 
         function applyBotHeaderTints() {
+          // Subtle ambient halo on avatar ring / rail instead of heavy grey header bars
           const isDark = document.documentElement.classList.contains('dark')
-          const alpha = isDark ? 0.11 : 0.08
-          $listContent.querySelectorAll('.section-head[data-bot-tint]').forEach((el) => {
-            const rgb = state.botColors[el.dataset.botTint]
-            if (rgb) {
-              el.style.backgroundImage = `linear-gradient(90deg, rgba(${rgb}, ${alpha}) 0%, transparent 64%)`
+          const alpha = isDark ? 0.34 : 0.24
+          $listContent.querySelectorAll('.section[data-bot-tint]').forEach((sec) => {
+            const rgb = state.botColors[sec.dataset.botTint]
+            const inner = sec.querySelector('.section-inner')
+            if (rgb && inner) {
+              inner.style.borderLeftColor = `rgba(${rgb}, ${alpha})`
             }
           })
         }
@@ -2496,12 +2498,12 @@
           bodyHtml,
           isPinnedHead = false,
           botTint = '',
-          headStyle = ''
+          railColor = ''
         }) {
           const collapsed = Boolean(state.collapsedGroups[id])
           return `
-            <section class="section ${collapsed ? 'collapsed' : ''}" data-section-id="${esc(id)}">
-              <button class="section-head ${isPinnedHead ? 'pinned-head' : ''}" data-action="toggle-section" data-section-id="${esc(id)}" ${botTint ? `data-bot-tint="${esc(botTint)}"` : ''} ${headStyle ? `style="${esc(headStyle)}"` : ''}>
+            <section class="section ${collapsed ? 'collapsed' : ''}" data-section-id="${esc(id)}" ${botTint ? `data-bot-tint="${esc(botTint)}"` : ''}>
+              <button class="section-head ${isPinnedHead ? 'pinned-head' : ''}" data-action="toggle-section" data-section-id="${esc(id)}">
                 <svg class="chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6">
                   <path d="M3 4.5L6 7.5L9 4.5" stroke-linecap="round" stroke-linejoin="round" />
                 </svg>
@@ -2510,7 +2512,7 @@
                 <span class="section-count">${count}</span>
               </button>
               <div class="section-body">
-                <div class="section-inner">${bodyHtml}</div>
+                <div class="section-inner" ${railColor ? `style="border-left-color:${esc(railColor)}"` : ''}>${bodyHtml}</div>
               </div>
             </section>
           `
@@ -2732,11 +2734,11 @@
                 const dotHtml =
                   projPulse && projPulse !== 'idle'
                     ? `<span class="live-dot ${projPulse}"></span>`
-                    : `<span class="proj-dot" style="background:${col.dot}"></span>`
+                    : `<span class="proj-dot" style="background:${col.dot};box-shadow:0 0 0 3px ${col.bg}"></span>`
                 parts.push(
                   renderSection({
                     id: `proj:${g.project}`,
-                    headStyle: `background-image:linear-gradient(90deg, ${col.bg} 0%, transparent 64%)`,
+                    railColor: col.bd,
                     titleHtml: `${dotHtml}<span class="section-title">${esc(g.project)}</span>`,
                     extraRightHtml: stackHtml,
                     count: g.chats.length,
