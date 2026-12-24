@@ -1234,33 +1234,125 @@
         color: var(--fg-tertiary);
       }
 
-      /* ── Inline Animated Edit Drawer (Linear / Notion Combobox) ─ */
-      .drawer {
-        margin: 3px 4px 9px 11px;
-        padding: 10px 11px;
-        border-radius: var(--radius-lg);
-        background: var(--surface-drawer);
-        border: 1px solid var(--border-strong);
-        box-shadow: var(--shadow-card);
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
-        animation: qlIn 150ms var(--ease-spring);
+      /* ── Viewport-Centered Floating Edit Modal (Zero Clipping / Zero Nested Scroll) ─ */
+      .modal-layer {
+        position: fixed;
+        inset: 0;
+        z-index: 35;
+        pointer-events: none;
       }
 
-      .drawer-head {
+      .modal-backdrop {
+        position: absolute;
+        inset: 0;
+        padding: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(15, 23, 42, 0.24);
+        backdrop-filter: blur(2px);
+        pointer-events: auto;
+        animation: fadeBackdrop 140ms ease;
+      }
+
+      html.dark .modal-backdrop {
+        background: rgba(0, 0, 0, 0.52);
+      }
+
+      @keyframes fadeBackdrop {
+        from {
+          opacity: 0;
+        }
+        to {
+          opacity: 1;
+        }
+      }
+
+      .edit-modal {
+        width: 100%;
+        max-width: 344px;
+        max-height: calc(100vh - 24px);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        border-radius: 12px;
+        background: var(--bg);
+        border: 1px solid var(--border-strong);
+        box-shadow:
+          0 18px 44px rgba(15, 23, 42, 0.22),
+          0 2px 8px rgba(15, 23, 42, 0.08);
+        animation: modalIn 160ms var(--ease-spring);
+      }
+
+      html.dark .edit-modal {
+        box-shadow:
+          0 20px 50px rgba(0, 0, 0, 0.56),
+          0 2px 10px rgba(0, 0, 0, 0.3);
+      }
+
+      @keyframes modalIn {
+        from {
+          opacity: 0;
+          transform: translateY(8px) scale(0.97);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0) scale(1);
+        }
+      }
+
+      .modal-head {
+        flex-shrink: 0;
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 8px;
-        padding-bottom: 6px;
+        padding: 10px 12px 9px;
         border-bottom: 1px solid var(--border-hairline);
       }
 
-      .drawer-title {
-        font-size: 12.5px;
+      .modal-head-main {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+      }
+
+      .modal-avatar {
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        object-fit: cover;
+        flex-shrink: 0;
+      }
+
+      .modal-title {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 13px;
         font-weight: 600;
         color: var(--fg);
+      }
+
+      .modal-subtitle {
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--fg-tertiary);
+        flex-shrink: 0;
+      }
+
+      .modal-body {
+        flex: 1 1 auto;
+        min-height: 0;
+        padding: 10px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        overflow: hidden;
       }
 
       .drawer-close {
@@ -1274,6 +1366,7 @@
         background: transparent;
         color: var(--fg-tertiary);
         cursor: pointer;
+        flex-shrink: 0;
         transition: background 110ms ease, color 110ms ease;
       }
 
@@ -1283,9 +1376,15 @@
       }
 
       .drawer-field {
+        flex-shrink: 0;
         display: flex;
         flex-direction: column;
         gap: 5px;
+      }
+
+      .drawer-field.projects-field {
+        flex: 1 1 auto;
+        min-height: 0;
       }
 
       .drawer-field .field {
@@ -1295,6 +1394,7 @@
       }
 
       .drawer-label-row {
+        flex-shrink: 0;
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -1330,6 +1430,9 @@
       }
 
       .selected-tray {
+        flex-shrink: 0;
+        max-height: 54px;
+        overflow-y: auto;
         display: flex;
         flex-wrap: wrap;
         gap: 4px;
@@ -1395,6 +1498,10 @@
       }
 
       .picker-box {
+        flex: 1 1 auto;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
         border: 1px solid var(--border-hairline);
         border-radius: var(--radius-md);
         background: var(--bg);
@@ -1408,6 +1515,7 @@
       }
 
       .picker-search {
+        flex-shrink: 0;
         display: flex;
         align-items: center;
         gap: 6px;
@@ -1455,7 +1563,9 @@
       }
 
       .picker-list {
-        max-height: 156px;
+        flex: 1 1 auto;
+        min-height: 84px;
+        max-height: 188px;
         overflow-y: auto;
         padding: 4px;
         display: flex;
@@ -1566,13 +1676,15 @@
         color: var(--fg-tertiary);
       }
 
-      .drawer-foot {
+      .modal-foot {
+        flex-shrink: 0;
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 6px;
-        padding-top: 7px;
+        padding: 9px 12px;
         border-top: 1px solid var(--border-hairline);
+        background: var(--surface-drawer);
       }
 
       .chip-pool {
@@ -1992,6 +2104,7 @@
         <div id="listContent" class="list-content"></div>
       </main>
 
+      <div id="modalLayer" class="modal-layer"></div>
       <div id="toastLayer" class="toast-layer"></div>
 
       <footer class="footer">
@@ -2081,6 +2194,7 @@
         const $scroller = document.getElementById('scroller')
         const $glideBar = document.getElementById('glideBar')
         const $listContent = document.getElementById('listContent')
+        const $modalLayer = document.getElementById('modalLayer')
         const $toastLayer = document.getElementById('toastLayer')
         const $relayPill = document.getElementById('relayPill')
         const $footerStatus = document.getElementById('footerStatus')
@@ -2093,6 +2207,7 @@
         let timerTickInterval = null
         let uiStateHydrated = false
         let animateNextTab = false
+        let renderedModalKey = null
 
         function esc(value) {
           return String(value ?? '')
@@ -2808,18 +2923,18 @@
         }
 
         function refreshDrawerInPlace(chat, keepActiveVisible = false) {
-          const drawer = $listContent.querySelector(`.drawer[data-drawer-key="${CSS.escape(chat.key)}"]`)
-          if (!drawer) return false
+          const modal = $modalLayer.querySelector(`.edit-modal[data-modal-key="${CSS.escape(chat.key)}"]`)
+          if (!modal) return false
           const draft = state.drafts[chat.key] || {
             projects: [...chat.projects],
             filter: '',
             label: chat.label || '',
             activeIdx: 0
           }
-          const tray = drawer.querySelector('[data-role="selected-tray"]')
-          const meta = drawer.querySelector('[data-role="project-meta"]')
-          const list = drawer.querySelector('[data-role="picker-list"]')
-          const clearBtn = drawer.querySelector('[data-role="picker-clear"]')
+          const tray = modal.querySelector('[data-role="selected-tray"]')
+          const meta = modal.querySelector('[data-role="project-meta"]')
+          const list = modal.querySelector('[data-role="picker-list"]')
+          const clearBtn = modal.querySelector('[data-role="picker-clear"]')
           const prevListScroll = list ? list.scrollTop : 0
           if (tray) tray.innerHTML = renderSelectedTrayInner(chat, draft)
           if (meta) meta.innerHTML = renderProjectMetaInner(chat, draft)
@@ -2835,21 +2950,113 @@
           return true
         }
 
-        function focusDrawerPicker(key) {
+        function renderEditModal(force = false) {
+          const key = state.editingKey
+          if (!key) {
+            if (renderedModalKey !== null) {
+              renderedModalKey = null
+              $modalLayer.innerHTML = ''
+            }
+            return
+          }
+          if (!force && renderedModalKey === key) return
+          const chat = findChatByKey(key)
+          if (!chat) {
+            state.editingKey = null
+            renderedModalKey = null
+            $modalLayer.innerHTML = ''
+            return
+          }
+          renderedModalKey = key
+          const draft = state.drafts[chat.key] || {
+            projects: [...chat.projects],
+            filter: '',
+            label: chat.label || '',
+            activeIdx: 0
+          }
+          const avatarSrc = state.snapshot?.botAvatars?.[chat.bot] || ''
+          $modalLayer.innerHTML = `
+            <div class="modal-backdrop" data-action="cancel-edit" data-key="${esc(chat.key)}">
+              <div class="edit-modal" data-modal-key="${esc(chat.key)}" role="dialog" aria-modal="true" aria-label="编辑对话">
+                <div class="modal-head">
+                  <div class="modal-head-main">
+                    ${avatarSrc ? `<img class="modal-avatar" src="${esc(avatarSrc)}" alt="" onerror="this.remove()" />` : ''}
+                    <span class="modal-title" title="${esc(chat.displayTitle)}">${esc(chat.displayTitle)}</span>
+                    <span class="modal-subtitle">编辑</span>
+                  </div>
+                  <button type="button" class="drawer-close" data-action="cancel-edit" data-key="${esc(chat.key)}" title="关闭 (Esc)">
+                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4l8 8M12 4l-8 8" stroke-linecap="round"/></svg>
+                  </button>
+                </div>
+
+                <div class="modal-body">
+                  <div class="drawer-field projects-field">
+                    <div class="drawer-label-row">
+                      <span class="drawer-label">归属项目</span>
+                      <span class="drawer-meta" data-role="project-meta">${renderProjectMetaInner(chat, draft)}</span>
+                    </div>
+                    <div class="selected-tray" data-role="selected-tray">${renderSelectedTrayInner(chat, draft)}</div>
+                    <div class="picker-box">
+                      <div class="picker-search">
+                        <svg class="picker-search-icon" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7">
+                          <circle cx="7" cy="7" r="4.6" />
+                          <path d="M10.8 10.8L14 14" stroke-linecap="round" />
+                        </svg>
+                        <input class="picker-input" data-field="filter" data-key="${esc(chat.key)}" placeholder="搜索项目，或输入新名称回车创建…" value="${esc(draft.filter || '')}" autocomplete="off" />
+                        <button type="button" class="picker-clear" data-role="picker-clear" data-action="clear-picker-filter" data-key="${esc(chat.key)}" title="清空搜索" style="display:${(draft.filter || '').length > 0 ? 'inline-flex' : 'none'}">
+                          <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4l8 8M12 4l-8 8" stroke-linecap="round"/></svg>
+                        </button>
+                      </div>
+                      <div class="picker-list" data-role="picker-list">${renderPickerListInner(chat, draft)}</div>
+                    </div>
+                  </div>
+
+                  <div class="drawer-field">
+                    <div class="drawer-label-row">
+                      <span class="drawer-label">备注名称</span>
+                      <span class="drawer-meta">选填 · 覆盖原标题</span>
+                    </div>
+                    <input class="field" data-field="label" data-key="${esc(chat.key)}" placeholder="如：梅丽主窗 · 核心开发" value="${esc(draft.label || '')}" maxlength="80" />
+                  </div>
+                </div>
+
+                <div class="modal-foot">
+                  <button type="button" class="btn ghost xs" data-action="toggle-hide" data-key="${esc(chat.key)}">${chat.hidden ? '恢复显示' : '隐藏此对话'}</button>
+                  <div style="display:flex;gap:5px">
+                    <button type="button" class="btn ghost xs" data-action="cancel-edit" data-key="${esc(chat.key)}">取消</button>
+                    <button type="button" class="btn primary xs" data-action="save-edit" data-key="${esc(chat.key)}">保存</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          `
           requestAnimationFrame(() => {
-            const drawer = $listContent.querySelector(`.drawer[data-drawer-key="${CSS.escape(key)}"]`)
-            if (!drawer) return
-            drawer.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-            const input = drawer.querySelector('input[data-field="filter"]')
+            const input = $modalLayer.querySelector('input[data-field="filter"]')
             if (input) input.focus()
           })
+        }
+
+        function openEditModal(chat) {
+          state.quickLookRowId = null
+          state.editingKey = chat.key
+          state.drafts[chat.key] = { projects: [...chat.projects], filter: '', label: chat.label || '', activeIdx: 0 }
+          renderEditModal(true)
+          renderList()
+        }
+
+        function closeEditModal(key) {
+          const k = key || state.editingKey
+          state.editingKey = null
+          if (k) delete state.drafts[k]
+          renderEditModal(true)
+          renderList()
         }
 
         function renderChatRow(chat, opts) {
           const { showBot, showTags, showSuggestions, compact, rowId } = opts
           const idx = visibleRowOrder.length
           visibleRowOrder.push({ key: chat.key, rowId, chat })
-          const isEditing = state.editingKey === rowId
+          const isEditing = state.editingKey === chat.key
           const isPeeking = state.quickLookRowId === rowId
           const isBusy = Boolean(state.busyKeys[chat.key])
           const isFocused = state.focusedRowIndex === idx
@@ -2895,63 +3102,6 @@
                   <div style="display:flex;gap:5px">
                     <button class="btn xs" data-action="toggle-edit" data-row-id="${esc(rowId)}" data-key="${esc(chat.key)}">编辑</button>
                     <button class="btn primary xs" data-action="open-chat" data-key="${esc(chat.key)}">打开 ⏎</button>
-                  </div>
-                </div>
-              </div>
-            `
-          }
-
-          let drawerHtml = ''
-          if (isEditing) {
-            const draft = state.drafts[chat.key] || {
-              projects: [...chat.projects],
-              filter: '',
-              label: chat.label || '',
-              activeIdx: 0
-            }
-            drawerHtml = `
-              <div class="drawer" data-drawer-key="${esc(chat.key)}">
-                <div class="drawer-head">
-                  <span class="drawer-title">编辑对话</span>
-                  <button type="button" class="drawer-close" data-action="cancel-edit" data-key="${esc(chat.key)}" title="关闭 (Esc)">
-                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4l8 8M12 4l-8 8" stroke-linecap="round"/></svg>
-                  </button>
-                </div>
-
-                <div class="drawer-field">
-                  <div class="drawer-label-row">
-                    <span class="drawer-label">归属项目</span>
-                    <span class="drawer-meta" data-role="project-meta">${renderProjectMetaInner(chat, draft)}</span>
-                  </div>
-                  <div class="selected-tray" data-role="selected-tray">${renderSelectedTrayInner(chat, draft)}</div>
-                  <div class="picker-box">
-                    <div class="picker-search">
-                      <svg class="picker-search-icon" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7">
-                        <circle cx="7" cy="7" r="4.6" />
-                        <path d="M10.8 10.8L14 14" stroke-linecap="round" />
-                      </svg>
-                      <input class="picker-input" data-field="filter" data-key="${esc(chat.key)}" placeholder="搜索项目，或输入新名称回车创建…" value="${esc(draft.filter || '')}" autocomplete="off" />
-                      <button type="button" class="picker-clear" data-role="picker-clear" data-action="clear-picker-filter" data-key="${esc(chat.key)}" title="清空搜索" style="display:${(draft.filter || '').length > 0 ? 'inline-flex' : 'none'}">
-                        <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4l8 8M12 4l-8 8" stroke-linecap="round"/></svg>
-                      </button>
-                    </div>
-                    <div class="picker-list" data-role="picker-list">${renderPickerListInner(chat, draft)}</div>
-                  </div>
-                </div>
-
-                <div class="drawer-field">
-                  <div class="drawer-label-row">
-                    <span class="drawer-label">备注名称</span>
-                    <span class="drawer-meta">选填 · 覆盖原标题</span>
-                  </div>
-                  <input class="field" data-field="label" data-key="${esc(chat.key)}" placeholder="如：梅丽主窗 · 核心开发" value="${esc(draft.label || '')}" maxlength="80" />
-                </div>
-
-                <div class="drawer-foot">
-                  <button type="button" class="btn ghost xs" data-action="toggle-hide" data-row-id="${esc(rowId)}" data-key="${esc(chat.key)}">${chat.hidden ? '恢复显示' : '隐藏此对话'}</button>
-                  <div style="display:flex;gap:5px">
-                    <button type="button" class="btn ghost xs" data-action="cancel-edit" data-key="${esc(chat.key)}">取消</button>
-                    <button type="button" class="btn primary xs" data-action="save-edit" data-key="${esc(chat.key)}">保存</button>
                   </div>
                 </div>
               </div>
@@ -3010,7 +3160,6 @@
               </div>
               ${err ? `<div class="row-error">${esc(err)}</div>` : ''}
               ${quickLookHtml}
-              ${drawerHtml}
             </div>
           `
         }
@@ -3409,6 +3558,7 @@
           renderHeaderControls()
           renderAlerts()
           renderList()
+          renderEditModal(false)
           renderFooter()
           extractBotColors()
         }
@@ -3737,7 +3887,7 @@
           syncGlideBarResting()
         })
 
-        $scroller.addEventListener('input', (e) => {
+        $modalLayer.addEventListener('input', (e) => {
           const input = e.target.closest('input[data-field]')
           if (!input) return
           const key = input.dataset.key
@@ -3754,10 +3904,10 @@
           }
         })
 
-        $scroller.addEventListener('keydown', (e) => {
-          const input = e.target.closest('input[data-field]')
-          if (!input) return
-          const key = input.dataset.key
+        $modalLayer.addEventListener('keydown', (e) => {
+          const modal = e.target.closest('.edit-modal')
+          if (!modal) return
+          const key = modal.dataset.modalKey
           const chat = findChatByKey(key)
           if (!chat) return
           const draft = state.drafts[key] || { projects: [...chat.projects], filter: '', label: chat.label || '', activeIdx: 0 }
@@ -3772,19 +3922,21 @@
           if (e.key === 'Escape') {
             e.preventDefault()
             e.stopPropagation()
-            if (input.dataset.field === 'filter' && draft.filter) {
+            const input = e.target.closest('input[data-field]')
+            if (input && input.dataset.field === 'filter' && draft.filter) {
               draft.filter = ''
               draft.activeIdx = 0
               state.drafts[key] = draft
               input.value = ''
               refreshDrawerInPlace(chat)
             } else {
-              state.editingKey = null
-              delete state.drafts[key]
-              renderAll()
+              closeEditModal(key)
             }
             return
           }
+
+          const input = e.target.closest('input[data-field]')
+          if (!input) return
 
           if (input.dataset.field === 'filter') {
             const { flatItems } = buildPickerState(chat, draft)
@@ -3843,15 +3995,85 @@
           }
         })
 
+        $modalLayer.addEventListener('click', (e) => {
+          // Clicking dimmed backdrop outside .edit-modal closes modal cleanly
+          if (e.target.classList.contains('modal-backdrop')) {
+            closeEditModal(e.target.dataset.key)
+            return
+          }
+          const actBtn = e.target.closest('[data-action]')
+          if (!actBtn) return
+          e.stopPropagation()
+          const action = actBtn.dataset.action
+          const key = actBtn.dataset.key
+          if (action === 'cancel-edit') {
+            closeEditModal(key)
+            return
+          }
+          const chat = findChatByKey(key)
+          if (!chat) return
+
+          if (action === 'toggle-draft-tag') {
+            const proj = actBtn.dataset.project
+            const draft = state.drafts[key] || { projects: [...chat.projects], filter: '', label: chat.label || '', activeIdx: 0 }
+            draft.projects = draft.projects.includes(proj)
+              ? draft.projects.filter((p) => p !== proj)
+              : uniqueProjects([...draft.projects, proj])
+            if (actBtn.dataset.optIdx !== undefined) draft.activeIdx = Number(actBtn.dataset.optIdx)
+            state.drafts[key] = draft
+            refreshDrawerInPlace(chat)
+          } else if (action === 'remove-draft-tag') {
+            const proj = actBtn.dataset.project
+            const draft = state.drafts[key] || { projects: [...chat.projects], filter: '', label: chat.label || '', activeIdx: 0 }
+            draft.projects = draft.projects.filter((p) => p !== proj)
+            state.drafts[key] = draft
+            refreshDrawerInPlace(chat)
+          } else if (action === 'create-draft-tag') {
+            const proj = normalizeProject(actBtn.dataset.project)
+            const draft = state.drafts[key] || { projects: [...chat.projects], filter: '', label: chat.label || '', activeIdx: 0 }
+            if (proj) {
+              draft.projects = uniqueProjects([...draft.projects, proj])
+              draft.filter = ''
+              draft.activeIdx = 0
+              state.drafts[key] = draft
+              const input = $modalLayer.querySelector('input[data-field="filter"]')
+              if (input) {
+                input.value = ''
+                input.focus()
+              }
+              refreshDrawerInPlace(chat)
+            }
+          } else if (action === 'clear-picker-filter') {
+            const draft = state.drafts[key] || { projects: [...chat.projects], filter: '', label: chat.label || '', activeIdx: 0 }
+            draft.filter = ''
+            draft.activeIdx = 0
+            state.drafts[key] = draft
+            const input = $modalLayer.querySelector('input[data-field="filter"]')
+            if (input) {
+              input.value = ''
+              input.focus()
+            }
+            refreshDrawerInPlace(chat)
+          } else if (action === 'clear-draft-tags') {
+            const draft = state.drafts[key] || { projects: [...chat.projects], filter: '', label: chat.label || '', activeIdx: 0 }
+            draft.projects = []
+            state.drafts[key] = draft
+            refreshDrawerInPlace(chat)
+          } else if (action === 'toggle-hide') {
+            closeEditModal(key)
+            void mutateChat(chat, { hidden: !chat.hidden }, chat.hidden ? '恢复显示' : '隐藏', true)
+          } else if (action === 'save-edit') {
+            void saveEditFor(chat)
+          }
+        })
+
         async function saveEditFor(chat) {
           const draft = state.drafts[chat.key] || { projects: [...chat.projects], filter: '', label: chat.label || '', activeIdx: 0 }
           const nextProjects = uniqueProjects(draft.projects)
           const label = (draft.label || '').trim() || null
           const ok = await mutateChat(chat, { projects: nextProjects, label }, '保存', true)
           if (ok) {
-            state.editingKey = null
-            delete state.drafts[chat.key]
-            renderAll()
+            closeEditModal(chat.key)
           }
         }
 
@@ -3892,8 +4114,14 @@
             if (action === 'toggle-ql') {
               const rid = actBtn.dataset.rowId
               state.quickLookRowId = state.quickLookRowId === rid ? null : rid
-              state.editingKey = null
+              if (state.editingKey) closeEditModal()
               renderAll()
+              if (state.quickLookRowId) {
+                requestAnimationFrame(() => {
+                  const ql = $listContent.querySelector(`.quicklook[data-ql-row="${CSS.escape(rid)}"]`)
+                  if (ql) ql.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+                })
+              }
               return
             }
             if (action === 'open-chat') {
@@ -3929,83 +4157,21 @@
               void mutateChat(chat, { pinned: !chat.pinned }, chat.pinned ? '取消置顶' : '置顶', true)
             } else if (action === 'toggle-hide') {
               void mutateChat(chat, { hidden: !chat.hidden }, chat.hidden ? '恢复显示' : '隐藏', true)
-              if (state.editingKey === actBtn.dataset.rowId) state.editingKey = null
               if (state.quickLookRowId === actBtn.dataset.rowId) state.quickLookRowId = null
             } else if (action === 'adopt-sug') {
               const proj = actBtn.dataset.project
               void mutateChat(chat, { projects: uniqueProjects([...chat.projects, proj]) }, `归入 ${proj}`, true)
             } else if (action === 'toggle-edit') {
-              const rowId = actBtn.dataset.rowId
-              state.quickLookRowId = null
-              if (state.editingKey === rowId) {
-                state.editingKey = null
-                delete state.drafts[key]
-                renderAll()
+              if (state.editingKey === key) {
+                closeEditModal(key)
               } else {
-                state.editingKey = rowId
-                state.drafts[key] = { projects: [...chat.projects], filter: '', label: chat.label || '', activeIdx: 0 }
-                renderAll()
-                focusDrawerPicker(key)
+                openEditModal(chat)
               }
-            } else if (action === 'cancel-edit') {
-              state.editingKey = null
-              delete state.drafts[key]
-              renderAll()
-            } else if (action === 'toggle-draft-tag') {
-              const proj = actBtn.dataset.project
-              const draft = state.drafts[key] || { projects: [...chat.projects], filter: '', label: chat.label || '', activeIdx: 0 }
-              draft.projects = draft.projects.includes(proj)
-                ? draft.projects.filter((p) => p !== proj)
-                : uniqueProjects([...draft.projects, proj])
-              if (actBtn.dataset.optIdx !== undefined) draft.activeIdx = Number(actBtn.dataset.optIdx)
-              state.drafts[key] = draft
-              if (!refreshDrawerInPlace(chat)) renderAll()
-            } else if (action === 'remove-draft-tag') {
-              const proj = actBtn.dataset.project
-              const draft = state.drafts[key] || { projects: [...chat.projects], filter: '', label: chat.label || '', activeIdx: 0 }
-              draft.projects = draft.projects.filter((p) => p !== proj)
-              state.drafts[key] = draft
-              if (!refreshDrawerInPlace(chat)) renderAll()
-            } else if (action === 'create-draft-tag') {
-              const proj = normalizeProject(actBtn.dataset.project)
-              const draft = state.drafts[key] || { projects: [...chat.projects], filter: '', label: chat.label || '', activeIdx: 0 }
-              if (proj) {
-                draft.projects = uniqueProjects([...draft.projects, proj])
-                draft.filter = ''
-                draft.activeIdx = 0
-                state.drafts[key] = draft
-                const input = $listContent.querySelector(`.drawer[data-drawer-key="${CSS.escape(key)}"] input[data-field="filter"]`)
-                if (input) {
-                  input.value = ''
-                  input.focus()
-                }
-                if (!refreshDrawerInPlace(chat)) renderAll()
-              }
-            } else if (action === 'clear-picker-filter') {
-              const draft = state.drafts[key] || { projects: [...chat.projects], filter: '', label: chat.label || '', activeIdx: 0 }
-              draft.filter = ''
-              draft.activeIdx = 0
-              state.drafts[key] = draft
-              const input = $listContent.querySelector(`.drawer[data-drawer-key="${CSS.escape(key)}"] input[data-field="filter"]`)
-              if (input) {
-                input.value = ''
-                input.focus()
-              }
-              if (!refreshDrawerInPlace(chat)) renderAll()
-            } else if (action === 'clear-draft-tags') {
-              const draft = state.drafts[key] || { projects: [...chat.projects], filter: '', label: chat.label || '', activeIdx: 0 }
-              draft.projects = []
-              state.drafts[key] = draft
-              if (!refreshDrawerInPlace(chat)) renderAll()
-            } else if (action === 'save-edit') {
-              void saveEditFor(chat)
-            } else if (action === 'clear-tags') {
-              void clearChatTags(chat)
             }
             return
           }
 
-          if (e.target.closest('.drawer') || e.target.closest('.quicklook')) return
+          if (e.target.closest('.quicklook')) return
           const row = e.target.closest('.chat-row')
           if (!row) return
           const key = row.dataset.chatKey
@@ -4027,6 +4193,14 @@
             return
           }
 
+          if (state.editingKey) {
+            if (e.key === 'Escape') {
+              e.preventDefault()
+              closeEditModal()
+            }
+            return
+          }
+
           if (e.key === '/' && !isTyping && !e.metaKey && !e.ctrlKey) {
             e.preventDefault()
             $search.focus()
@@ -4039,9 +4213,6 @@
               renderHeaderControls()
             } else if (state.quickLookRowId) {
               state.quickLookRowId = null
-              renderAll()
-            } else if (state.editingKey) {
-              state.editingKey = null
               renderAll()
             } else if (document.activeElement === $search && state.query) {
               state.query = ''
@@ -4133,16 +4304,8 @@
           } else if (e.key === 'e' && state.focusedRowIndex >= 0 && visibleRowOrder[state.focusedRowIndex]) {
             e.preventDefault()
             const item = visibleRowOrder[state.focusedRowIndex]
-            state.quickLookRowId = null
-            state.editingKey = state.editingKey === item.rowId ? null : item.rowId
-            if (state.editingKey) {
-              state.drafts[item.key] = { projects: [...item.chat.projects], filter: '', label: item.chat.label || '', activeIdx: 0 }
-              renderAll()
-              focusDrawerPicker(item.key)
-            } else {
-              delete state.drafts[item.key]
-              renderAll()
-            }
+            if (state.editingKey === item.key) closeEditModal(item.key)
+            else openEditModal(item.chat)
           }
         })
 
