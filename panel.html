@@ -2976,7 +2976,7 @@
           }
           const avatarSrc = state.snapshot?.botAvatars?.[chat.bot] || ''
           $modalLayer.innerHTML = `
-            <div class="modal-backdrop" data-action="cancel-edit" data-key="${esc(chat.key)}">
+            <div class="modal-backdrop" data-backdrop-key="${esc(chat.key)}">
               <div class="edit-modal" data-modal-key="${esc(chat.key)}" role="dialog" aria-modal="true" aria-label="编辑对话">
                 <div class="modal-head">
                   <div class="modal-head-main">
@@ -3995,12 +3995,21 @@
           }
         })
 
+        let modalPointerDownOnBackdrop = false
+
+        $modalLayer.addEventListener('pointerdown', (e) => {
+          modalPointerDownOnBackdrop = e.target.classList.contains('modal-backdrop')
+        })
+
         $modalLayer.addEventListener('click', (e) => {
-          // Clicking dimmed backdrop outside .edit-modal closes modal cleanly
+          // Close only when both pointerdown and click landed directly on the dimmed backdrop
           if (e.target.classList.contains('modal-backdrop')) {
-            closeEditModal(e.target.dataset.key)
+            const shouldClose = modalPointerDownOnBackdrop
+            modalPointerDownOnBackdrop = false
+            if (shouldClose) closeEditModal(e.target.dataset.backdropKey)
             return
           }
+          modalPointerDownOnBackdrop = false
           const actBtn = e.target.closest('[data-action]')
           if (!actBtn) return
           e.stopPropagation()
