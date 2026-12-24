@@ -8,6 +8,7 @@ import {
   chatPreviewFor,
   cleanMarkdownText,
   collectRepoBindings,
+  computeLiveStatus,
   displayTitleFor,
   emptyMap,
   groupChatsByBot,
@@ -705,4 +706,45 @@ test('suggestions include custom map projects and configured aliases, and resolv
   assert.equal(batched.ledger.assigned, 1)
   assert.equal(batched.chats.find((c) => c.id === 'c-custom')?.hidden, true)
   assert.equal(batched.ledger.reconciled, true)
+})
+
+test('computeLiveStatus aggregates permission, working and unread states across Bots and Projects', () => {
+  const result = computeLiveStatus(
+    [
+      {
+        id: 'ws-meili',
+        kind: 'folder',
+        name: '梅丽',
+        path: 'C:/Users/Windows/.orca/bots/bot-4',
+        status: { state: 'working', unread: false, terminalCount: 1, lastActivityAt: 100 }
+      },
+      {
+        id: 'ws-jimi',
+        kind: 'folder',
+        name: '基米氖',
+        path: 'C:/Users/Windows/.orca/bots/bot',
+        status: { state: 'done', unread: true, terminalCount: 1, lastActivityAt: 90 }
+      },
+      {
+        id: 'ws-proj',
+        kind: 'worktree',
+        name: 'feat-ui',
+        project: 'gem-trade',
+        path: 'C:/agent_project/gem-trade',
+        status: { state: 'working', unread: false, terminalCount: 1, lastActivityAt: 95 }
+      }
+    ],
+    {
+      'ws-meili': [
+        { state: 'blocked', stateStartedAt: 500, task: { title: '等待大哥哥拍板' } }
+      ]
+    },
+    ['梅丽', '基米氖'],
+    1000
+  )
+  assert.equal(result.byBot['梅丽']?.state, 'permission')
+  assert.equal(result.byBot['梅丽']?.taskTitle, '等待大哥哥拍板')
+  assert.equal(result.byBot['梅丽']?.startedAt, 500)
+  assert.equal(result.byBot['基米氖']?.state, 'unread')
+  assert.equal(result.byProject['gem-trade'], 'working')
 })

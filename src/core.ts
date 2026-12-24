@@ -171,6 +171,16 @@ export type BatchUpdateResult =
 export type OpenResult = { ok: true } | { ok: false; error: string; code: string }
 
 export type PanelTabId = 'bot' | 'project' | 'triage'
+export type FontScale = 'compact' | 'standard' | 'comfort'
+
+export type JumpTrailItem = {
+  key: string
+  bot: string
+  chatId: string
+  title: string
+  project: string | null
+  at: number
+}
 
 export type PanelUiState = {
   tab: PanelTabId
@@ -178,8 +188,10 @@ export type PanelUiState = {
   query: string
   selectedProject: string | null
   onlyImportant: boolean
+  fontScale: FontScale
   collapsedGroups: Record<string, boolean>
   lastOpenedKey: string | null
+  recentJumps: JumpTrailItem[]
   updatedAt: number
 }
 
@@ -192,10 +204,129 @@ export function defaultPanelUiState(): PanelUiState {
     query: '',
     selectedProject: null,
     onlyImportant: false,
+    fontScale: 'standard',
     collapsedGroups: {},
     lastOpenedKey: null,
+    recentJumps: [],
     updatedAt: 0
   }
+}
+
+export type LivePulseState = 'permission' | 'working' | 'unread' | 'idle'
+
+export type LiveBotPulse = {
+  bot: string
+  state: LivePulseState
+  unread: boolean
+  startedAt: number | null
+  taskTitle: string | null
+  workspaceId: string | null
+}
+
+export type LiveStatusSnapshot = {
+  updatedAt: number
+  byBot: Record<string, LiveBotPulse>
+  byProject: Record<string, LivePulseState>
+}
+
+export type WorkspaceStatusInput = {
+  id: string
+  kind: 'worktree' | 'folder'
+  name: string
+  project?: string | null
+  path: string
+  status?: {
+    state: 'working' | 'permission' | 'done' | 'active' | 'inactive'
+    unread: boolean
+    terminalCount: number
+    lastActivityAt: number | null
+  }
+}
+
+export type WorkspaceAgentInput = {
+  state: 'working' | 'blocked' | 'waiting' | 'done'
+  stateStartedAt: number
+  title?: string | null
+  task?: { title: string } | null
+}
+
+const PULSE_PRIORITY: Record<LivePulseState, number> = {
+  permission: 3,
+  working: 2,
+  unread: 1,
+  idle: 0
+}
+
+function higherPulse(a: LivePulseState, b: LivePulseState): LivePulseState {
+  return PULSE_PRIORITY[a] >= PULSE_PRIORITY[b] ? a : b
+}
+
+export function computeLiveStatus(
+  workspaces: readonly WorkspaceStatusInput[],
+  agentsByWorkspace: Readonly<Record<string, readonly WorkspaceAgentInput[]>>,
+  botNames: readonly string[],
+  now: number
+): LiveStatusSnapshot {
+  const botByLower = new Map<string, string>()
+  for (const name of botNames) {
+    const clean = name.trim()
+    if (clean) botByLower.set(clean.toLowerCase(), clean)
+  }
+
+  const byBot: Record<string, LiveBotPulse> = {}
+  const byProject: Record<string, LivePulseState> = {}
+
+  for (const ws of workspaces) {
+    const wsStatus = ws.status
+    const agents = agentsByWorkspace[ws.id] ?? []
+    let derived: LivePulseState = 'idle'
+    let startedAt: number | null = null
+    let taskTitle: string | null = null
+
+    for (const ag of agents) {
+      if (ag.state === 'blocked' || ag.state === 'waiting') {
+        derived = higherPulse(derived, 'permission')
+        if (!startedAt || ag.stateStartedAt < startedAt) startedAt = ag.stateStartedAt
+        if (!taskTitle && ag.task?.title) taskTitle = clipText(ag.task.title, 80)
+      } else if (ag.state === 'working') {
+        derived = higherPulse(derived, 'working')
+        if (!startedAt || ag.stateStartedAt < startedAt) startedAt = ag.stateStartedAt
+        if (!taskTitle && ag.task?.title) taskTitle = clipText(ag.task.title, 80)
+      }
+    }
+
+    if (wsStatus) {
+      if (wsStatus.state === 'permission') derived = higherPulse(derived, 'permission')
+      else if (wsStatus.state === 'working') derived = higherPulse(derived, 'working')
+      else if (wsStatus.unread || wsStatus.state === 'done') {
+        if (wsStatus.unread) derived = higherPulse(derived, 'unread')
+      }
+    }
+
+    const unread = Boolean(wsStatus?.unread)
+    const matchedBot =
+      ws.kind === 'folder' ? botByLower.get(ws.name.trim().toLowerCase()) ?? null : null
+
+    if (matchedBot) {
+      const prev = byBot[matchedBot]
+      const nextState = prev ? higherPulse(prev.state, derived) : derived
+      byBot[matchedBot] = {
+        bot: matchedBot,
+        state: nextState,
+        unread: Boolean(prev?.unread || unread),
+        startedAt: startedAt ?? prev?.startedAt ?? null,
+        taskTitle: taskTitle ?? prev?.taskTitle ?? null,
+        workspaceId: ws.id
+      }
+    }
+
+    const project = normalizeProjectName(ws.project ?? '')
+    if (project && derived !== 'idle') {
+      byProject[project] = byProject[project] ? higherPulse(byProject[project], derived) : derived
+    }
+  }
+
+  return { updatedAt: now, byBot, byProject }
 }
 
 export type FocusedWorkspaceContext = {

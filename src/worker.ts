@@ -9,6 +9,7 @@ import {
   buildSnapshot,
   clipText,
   collectRepoBindings,
+  computeLiveStatus,
   defaultPanelUiState,
   emptyMap,
   jointKey,
@@ -36,12 +37,15 @@ import {
   type ClearResult,
   type CliBot,
   type CliRepo,
+  type FontScale,
   type HistoryAssignInput,
   type HistoryBatchUpdateInput,
   type HistoryClearInput,
   type HistoryOpenInput,
   type HistorySnapshot,
   type HistoryUpdateMetaInput,
+  type JumpTrailItem,
+  type LiveStatusSnapshot,
   type MetaResult,
   type OpenResult,
   type PanelTabId,
@@ -50,7 +54,9 @@ import {
   type ProjectChatMap,
   type RawChat,
   type SnapshotCacheFile,
-  type SnapshotFailure
+  type SnapshotFailure,
+  type WorkspaceAgentInput,
+  type WorkspaceStatusInput
 } from './core.ts'
 
 const MAP_RELATIVE = ['.orca', 'project-chat-map.json']
@@ -562,6 +568,7 @@ async function readCachedSnapshot(cachePath: string): Promise<SnapshotCacheFile 
 export type ProjectHistory = {
   cached(): Promise<SnapshotCacheFile | null>
   snapshot(): Promise<HistorySnapshot>
+  liveStatus(): Promise<LiveStatusSnapshot>
   assign(input: HistoryAssignInput): Promise<AssignResult>
   clear(input: HistoryClearInput): Promise<ClearResult>
   updateMeta(input: HistoryUpdateMetaInput): Promise<MetaResult>
@@ -569,6 +576,11 @@ export type ProjectHistory = {
   open(input: HistoryOpenInput, signal?: AbortSignal): Promise<OpenResult>
   getUiState(): PanelUiState
   setUiState(patch: PanelUiStatePatch): PanelUiState
+}
+
+export type LiveStatusHost = {
+  listWorkspaces(): Promise<WorkspaceStatusInput[]>
+  listAgents?(workspaceId: string): Promise<WorkspaceAgentInput[]>
 }
 
 export type HistoryDeps = {
@@ -580,6 +592,7 @@ export type HistoryDeps = {
   log?: (message: string) => void
   pluginKey?: string
   reopenPanelDelayMs?: number
+  liveHost?: LiveStatusHost
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -613,6 +626,7 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
   let writeQueue: Promise<unknown> = Promise.resolve()
   let snapshotInFlight: Promise<HistorySnapshot> | null = null
   let uiState: PanelUiState = defaultPanelUiState()
+  let knownBotNames: string[] = []
 
   const discoverPluginKey = async (signal?: AbortSignal): Promise<string | null> => {
     try {
@@ -696,6 +710,7 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
         now,
         concurrency: deps.concurrency
       })
+      if (result.botNames.length > 0) knownBotNames = [...result.botNames]
       const elapsed = Date.now() - startedAt
       const cache = summarizeSnapshotForCache(result, result.generatedAt)
       const usable = cache !== null && (result.totalChats > 0 || result.failures.length === 0)
@@ -753,6 +768,44 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
     },
 
     snapshot,
+
+    async liveStatus() {
+      const ts = now()
+      if (!deps.liveHost) {
+        return { updatedAt: ts, byBot: {}, byProject: {} }
+      }
+      let workspaces: WorkspaceStatusInput[] = []
+      try {
+        workspaces = await deps.liveHost.listWorkspaces()
+      } catch {
+        return { updatedAt: ts, byBot: {}, byProject: {} }
+      }
+      if (knownBotNames.length === 0) {
+        const cached = await readCachedSnapshot(cachePath)
+        if (cached && cached.snapshot.botNames.length > 0) {
+          knownBotNames = [...cached.snapshot.botNames]
+        }
+      }
+      const botLower = new Set(knownBotNames.map((n) => n.toLowerCase()))
+      const agentsByWorkspace: Record<string, WorkspaceAgentInput[]> = {}
+      if (deps.liveHost.listAgents) {
+        const targetWorkspaces = workspaces.filter(
+          (ws) =>
+            (ws.kind === 'folder' && botLower.has(ws.name.trim().toLowerCase())) ||
+            ws.status?.state === 'working' ||
+            ws.status?.state === 'permission'
+        )
+        await mapWithConcurrency(targetWorkspaces, 4, async (ws) => {
+          try {
+            const list = await deps.liveHost!.listAgents!(ws.id)
+            if (list.length > 0) agentsByWorkspace[ws.id] = list
+          } catch {
+            // agent:read may be absent or workspace may have no active agent; degrade gracefully.
+          }
+        })
+      }
+      return computeLiveStatus(workspaces, agentsByWorkspace, knownBotNames, ts)
+    },
 
     async assign(input) {
       if (!isRecord(input)) return { ok: false, error: '请求参数必须是对象', code: 'invalid_input' }
@@ -921,15 +974,23 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
     getUiState() {
       return {
         ...uiState,
-        collapsedGroups: { ...uiState.collapsedGroups }
+        collapsedGroups: { ...uiState.collapsedGroups },
+        recentJumps: uiState.recentJumps.map((item) => ({ ...item }))
       }
     },
 
     setUiState(patch) {
-      if (!isRecord(patch)) return { ...uiState, collapsedGroups: { ...uiState.collapsedGroups } }
+      if (!isRecord(patch)) {
+        return {
+          ...uiState,
+          collapsedGroups: { ...uiState.collapsedGroups },
+          recentJumps: uiState.recentJumps.map((item) => ({ ...item }))
+        }
+      }
       const next: PanelUiState = {
         ...uiState,
         collapsedGroups: { ...uiState.collapsedGroups },
+        recentJumps: uiState.recentJumps.map((item) => ({ ...item })),
         updatedAt: now()
       }
       if (patch.tab === 'bot' || patch.tab === 'project' || patch.tab === 'triage') {
@@ -949,6 +1010,13 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
       if (typeof patch.onlyImportant === 'boolean') {
         next.onlyImportant = patch.onlyImportant
       }
+      if (
+        patch.fontScale === 'compact' ||
+        patch.fontScale === 'standard' ||
+        patch.fontScale === 'comfort'
+      ) {
+        next.fontScale = patch.fontScale as FontScale
+      }
       if (isRecord(patch.collapsedGroups)) {
         const cleanGroups: Record<string, boolean> = {}
         for (const [key, val] of Object.entries(patch.collapsedGroups)) {
@@ -961,19 +1029,68 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
       } else if (typeof patch.lastOpenedKey === 'string') {
         next.lastOpenedKey = patch.lastOpenedKey.slice(0, 300)
       }
+      if (Array.isArray(patch.recentJumps)) {
+        const cleaned: JumpTrailItem[] = []
+        const seen = new Set<string>()
+        for (const rawItem of patch.recentJumps) {
+          if (!isRecord(rawItem)) continue
+          const key = typeof rawItem.key === 'string' ? rawItem.key.trim().slice(0, 300) : ''
+          const bot = typeof rawItem.bot === 'string' ? rawItem.bot.trim().slice(0, 80) : ''
+          const chatId = typeof rawItem.chatId === 'string' ? rawItem.chatId.trim().slice(0, 128) : ''
+          const title = typeof rawItem.title === 'string' ? clipText(rawItem.title, 80) ?? '' : ''
+          const project =
+            typeof rawItem.project === 'string' ? normalizeProjectName(rawItem.project) || null : null
+          const at =
+            typeof rawItem.at === 'number' && Number.isFinite(rawItem.at) ? rawItem.at : next.updatedAt
+          if (!key || !bot || !chatId || seen.has(key)) continue
+          seen.add(key)
+          cleaned.push({ key, bot, chatId, title: title || bot, project, at })
+          if (cleaned.length >= 6) break
+        }
+        next.recentJumps = cleaned
+      }
       uiState = next
       return {
         ...uiState,
-        collapsedGroups: { ...uiState.collapsedGroups }
+        collapsedGroups: { ...uiState.collapsedGroups },
+        recentJumps: uiState.recentJumps.map((item) => ({ ...item }))
       }
     }
   }
 }
 
 export default function activate(orca: OrcaWorkerApi): void {
-  const history = createProjectHistory({ log: (message) => orca.log(message) })
+  const liveHost: LiveStatusHost = {
+    async listWorkspaces() {
+      if (!orca.host.has('workspace.list')) return []
+      const res = await orca.host.call('workspace.list', { includeStatus: true })
+      return res.workspaces.map((ws) => ({
+        id: ws.id,
+        kind: ws.kind,
+        name: ws.name,
+        project: ws.project ?? null,
+        path: ws.path,
+        status: ws.status
+      }))
+    },
+    async listAgents(workspaceId: string) {
+      if (!orca.host.has('agents.list')) return []
+      const res = await orca.host.call('agents.list', { workspaceId })
+      return res.agents.map((ag) => ({
+        state: ag.state,
+        stateStartedAt: ag.stateStartedAt,
+        title: ag.title ?? null,
+        task: ag.task ?? null
+      }))
+    }
+  }
+  const history = createProjectHistory({
+    log: (message) => orca.log(message),
+    liveHost
+  })
   orca.panels.handle('history.cached', () => history.cached())
   orca.panels.handle('history.snapshot', () => history.snapshot())
+  orca.panels.handle('history.liveStatus', () => history.liveStatus())
   orca.panels.handle('history.assign', (input) => history.assign(input))
   orca.panels.handle('history.clear', (input) => history.clear(input))
   orca.panels.handle('history.updateMeta', (input) => history.updateMeta(input))

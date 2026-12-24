@@ -616,3 +616,51 @@ test('getUiState and setUiState preserve scrollTop and navigation state across p
     await rm(home, { recursive: true, force: true })
   }
 })
+
+test('liveStatus degrades gracefully without agent:read and UI state persists fontScale and recentJumps', async () => {
+  const home = await tempHome()
+  try {
+    const history = createProjectHistory({
+      run: async (args) => {
+        if (args[0] === 'bot' && args[1] === 'list') {
+          return JSON.stringify({ ok: true, result: { bots: [{ name: '梅丽' }], unreachable: [] } })
+        }
+        if (args[0] === 'repo') return JSON.stringify({ ok: true, result: { repos: [] } })
+        return JSON.stringify({ ok: true, result: { chats: [] } })
+      },
+      homeDir: home,
+      now: () => 2000,
+      liveHost: {
+        async listWorkspaces() {
+          return [
+            {
+              id: 'ws-1',
+              kind: 'folder',
+              name: '梅丽',
+              path: 'C:/Users/Windows/.orca/bots/bot-4',
+              status: { state: 'working', unread: false, terminalCount: 1, lastActivityAt: 1999 }
+            }
+          ]
+        },
+        async listAgents() {
+          throw new Error('capability_denied')
+        }
+      }
+    })
+    await history.snapshot()
+    const live = await history.liveStatus()
+    assert.equal(live.byBot['梅丽']?.state, 'working')
+
+    const nextUi = history.setUiState({
+      fontScale: 'comfort',
+      recentJumps: [
+        { key: '梅丽\u001fc1', bot: '梅丽', chatId: 'c1', title: '主窗', project: 'harness', at: 1 },
+        { key: '梅丽\u001fc1', bot: '梅丽', chatId: 'c1', title: '重复应去重', project: null, at: 2 }
+      ]
+    })
+    assert.equal(nextUi.fontScale, 'comfort')
+    assert.equal(nextUi.recentJumps.length, 1)
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})

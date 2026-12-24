@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "project-history-panel",
   "name": "项目历史",
-  "version": "0.4.0-mvp",
-  "description": "Raycast / Linear 风格自定义 HTML 极客工作台 MVP：多项目标签、跨 Bot 像素级保滚动条、键盘导航、当前工作区联动与批量整理。",
+  "version": "0.5.0",
+  "description": "Raycast / Linear 风格自定义 HTML 极客工作台：活体脉搏、接力键 n、足迹秒回、空格速览、滑行指示条、Bot 色温、撤销胶囊与跨 Bot 像素级保滚动条。",
   "engines": {
     "orca": ">=1.4.246"
   },
@@ -23,6 +23,9 @@
   "capabilities": [
     {
       "kind": "workspace:read"
+    },
+    {
+      "kind": "agent:read"
     }
   ]
 }

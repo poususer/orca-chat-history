@@ -9,6 +9,7 @@ import type {
   HistoryOpenInput,
   HistoryUpdateMetaInput,
   HistorySnapshot,
+  LiveStatusSnapshot,
   MetaResult,
   OpenResult,
   PanelUiState,
@@ -24,6 +25,8 @@ declare module 'orca' {
     'history.cached': { output: SnapshotCacheFile | null }
     /** Read every Bot's chats (including closed ones), merge the map and repo bindings. */
     'history.snapshot': { output: HistorySnapshot }
+    /** Read live Bot/Project working, permission and unread pulse status. */
+    'history.liveStatus': { output: LiveStatusSnapshot }
     /** Persist one chat's project assignment to ~/.orca/project-chat-map.json. */
     'history.assign': { input: HistoryAssignInput; output: AssignResult }
     /** Persist an explicit "unassigned" record for one chat. */
