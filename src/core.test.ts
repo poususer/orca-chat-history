@@ -4,6 +4,8 @@ import {
   applyBatchMeta,
   applyChatMeta,
   applyClear,
+  buildBatchLabelsPrompt,
+  buildSingleLabelPrompt,
   buildSnapshot,
   chatPreviewFor,
   cleanMarkdownText,
@@ -11,11 +13,14 @@ import {
   computeLiveStatus,
   displayTitleFor,
   emptyMap,
+  extractLabelContext,
+  fallbackLabelForChat,
   groupChatsByBot,
   isImportantChat,
   isOneOffChat,
   jointKey,
   mapWithConcurrency,
+  parseBatchLabelsOutput,
   parseBotList,
   parseChatList,
   parseProjectChatMap,
@@ -23,7 +28,9 @@ import {
   parseRepoList,
   parseSnapshotCache,
   resolveWorkspaceProject,
+  sanitizeGeneratedLabel,
   serializeMap,
+  stripAgentMailNoise,
   suggestProject,
   suggestProjects,
   summarizeSnapshotForCache,
@@ -781,4 +788,66 @@ test('ignoredProjects hides stale repos from snapshot projects and suggestions a
 
   const restored = withIgnoredProject(parsed, 'roxy-rag', false)
   assert.equal(restored.ignoredProjects, undefined)
+})
+
+test('label context extraction strips agent mail noise, rejects low-signal chit-chat and sanitizes AI output', () => {
+  assert.equal(
+    stripAgentMailNoise(
+      '──── From: ORCA:SIDE-CHAT (orca:side-chat) (status) ────\nSubject: Inherited active work from replaced Home Chat\n[Payload: {"sideChatHandover":"123"}]'
+    ),
+    ''
+  )
+  assert.match(
+    stripAgentMailNoise(
+      '──── From: ORCA_SESSION_ID:abc ────\nSubject: 修复登录态超时\n请检查网关重连逻辑\n[Agent mail. Status never wakes.]'
+    ),
+    /修复登录态超时.*请检查网关重连逻辑/
+  )
+
+  const emptyHome = extractLabelContext({
+    bot: '贝蒂',
+    chatId: 'c-empty',
+    title: 'Home',
+    projects: [],
+    lastAsked: '重试',
+    lastSaid: '',
+    home: true
+  })
+  assert.equal(emptyHome.hasSubstantiveContent, false)
+  assert.equal(fallbackLabelForChat(emptyHome), null)
+
+  const projOnlyHome = extractLabelContext({
+    bot: '基米氖',
+    chatId: 'c-proj',
+    title: 'Home',
+    projects: ['gem-trade'],
+    lastAsked: '好的',
+    lastSaid: null,
+    home: true
+  })
+  assert.equal(projOnlyHome.hasSubstantiveContent, false)
+  assert.equal(fallbackLabelForChat(projOnlyHome), 'gem-trade · 主窗')
+
+  const richHome = extractLabelContext({
+    bot: '安可',
+    chatId: 'c-xmap',
+    title: 'Home',
+    projects: ['XMapSeek'],
+    lastAsked: '把发布流程收尾',
+    lastSaid: 'XMapSeek 开源发布、GitHub 门面装潢与首版 Release 已完成。',
+    home: true
+  })
+  assert.equal(richHome.hasSubstantiveContent, true)
+  assert.match(buildSingleLabelPrompt(richHome), /XMapSeek/)
+  assert.match(buildBatchLabelsPrompt([richHome]), /"id": "c1"/)
+
+  assert.equal(sanitizeGeneratedLabel('标题：「XMapSeek 开源首版发布」。\n附注说明'), 'XMapSeek 开源首版发布')
+  assert.equal(sanitizeGeneratedLabel('1. **璀璨宝石 CD 流水线落地**！'), '璀璨宝石 CD 流水线落地')
+  assert.equal(sanitizeGeneratedLabel('Home'), '')
+
+  const parsedBatch = parseBatchLabelsOutput(
+    '```json\n{"c1": "《XMapSeek 首版开源发布》", "unknown": "忽略"}\n```',
+    ['c1']
+  )
+  assert.deepEqual(parsedBatch, { c1: 'XMapSeek 首版开源发布' })
 })

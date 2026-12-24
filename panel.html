@@ -1429,6 +1429,62 @@
         color: var(--danger);
       }
 
+      .ai-gen-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        height: 22px;
+        padding: 0 8px;
+        border-radius: 99px;
+        border: 1px solid var(--accent-border);
+        background: var(--accent-soft);
+        color: var(--accent);
+        font: 550 11px/1 inherit;
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: filter 110ms ease, background 110ms ease, opacity 110ms ease;
+      }
+
+      .ai-gen-btn:hover:not(:disabled) {
+        filter: brightness(0.95);
+      }
+
+      html.dark .ai-gen-btn:hover:not(:disabled) {
+        filter: brightness(1.14);
+      }
+
+      .ai-gen-btn:disabled {
+        opacity: 0.65;
+        cursor: wait;
+      }
+
+      .ai-spin {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        border: 1.6px solid currentColor;
+        border-top-color: transparent;
+        animation: aiSpin 0.75s linear infinite;
+        flex-shrink: 0;
+      }
+
+      @keyframes aiSpin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      .drawer-error {
+        font-size: 11px;
+        line-height: 1.35;
+        color: var(--danger);
+      }
+
+      .drawer-error:empty {
+        display: none;
+      }
+
       .selected-tray {
         flex-shrink: 0;
         max-height: 54px;
@@ -2245,6 +2301,10 @@
           loading: true,
           refreshing: false,
           batchBusy: false,
+          aiBatchBusy: false,
+          aiGeneratingKey: null,
+          aiGenToken: 0,
+          aiGenError: '',
           loadError: null,
           tab: 'bot',
           query: '',
@@ -3118,6 +3178,10 @@
             activeIdx: 0
           }
           const avatarSrc = state.snapshot?.botAvatars?.[chat.bot] || ''
+          const aiBusy = state.aiGeneratingKey === chat.key
+          const aiBtnInner = aiBusy
+            ? '<span class="ai-spin"></span><span>生成中…</span>'
+            : '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 1.6l1.3 3.7L13 6.6l-3.7 1.3L8 11.6 6.7 7.9 3 6.6l3.7-1.3L8 1.6z" stroke-linejoin="round"/><path d="M12.6 10.6l.6 1.7 1.7.6-1.7.6-.6 1.7-.6-1.7-1.7-.6 1.7-.6.6-1.7z" stroke-linejoin="round"/></svg><span>AI 生成</span>'
           $modalLayer.innerHTML = `
             <div class="modal-backdrop" data-backdrop-key="${esc(chat.key)}">
               <div class="edit-modal" data-modal-key="${esc(chat.key)}" role="dialog" aria-modal="true" aria-label="编辑对话">
@@ -3157,9 +3221,10 @@
                   <div class="drawer-field">
                     <div class="drawer-label-row">
                       <span class="drawer-label">备注名称</span>
-                      <span class="drawer-meta">选填 · 覆盖原标题</span>
+                      <button type="button" class="ai-gen-btn" data-role="ai-gen-btn" data-action="ai-generate-label" data-key="${esc(chat.key)}" title="用 0 元免费模型根据问答摘要生成标题" ${aiBusy ? 'disabled' : ''}>${aiBtnInner}</button>
                     </div>
-                    <input class="field" data-field="label" data-key="${esc(chat.key)}" placeholder="如：梅丽主窗 · 核心开发" value="${esc(draft.label || '')}" maxlength="80" />
+                    <input class="field" data-field="label" data-key="${esc(chat.key)}" placeholder="留空显示原标题，或点右上「AI 生成」" value="${esc(draft.label || '')}" maxlength="80" />
+                    <div class="drawer-error" data-role="ai-gen-error">${esc(state.aiGenError || '')}</div>
                   </div>
                 </div>
 
@@ -3179,8 +3244,140 @@
           })
         }
 
+        function syncModalAiUi(key) {
+          const modal = $modalLayer.querySelector(`.edit-modal[data-modal-key="${CSS.escape(key)}"]`)
+          if (!modal) return
+          const btn = modal.querySelector('[data-role="ai-gen-btn"]')
+          const errEl = modal.querySelector('[data-role="ai-gen-error"]')
+          const aiBusy = state.aiGeneratingKey === key
+          if (btn) {
+            btn.disabled = aiBusy
+            btn.innerHTML = aiBusy
+              ? '<span class="ai-spin"></span><span>生成中…</span>'
+              : '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 1.6l1.3 3.7L13 6.6l-3.7 1.3L8 11.6 6.7 7.9 3 6.6l3.7-1.3L8 1.6z" stroke-linejoin="round"/><path d="M12.6 10.6l.6 1.7 1.7.6-1.7.6-.6 1.7-.6-1.7-1.7-.6 1.7-.6.6-1.7z" stroke-linejoin="round"/></svg><span>AI 生成</span>'
+          }
+          if (errEl) errEl.textContent = state.aiGenError || ''
+        }
+
+        async function generateLabelForDraft(chat) {
+          if (!chat || state.aiGeneratingKey === chat.key) return
+          const draft = state.drafts[chat.key] || {
+            projects: [...chat.projects],
+            filter: '',
+            label: chat.label || '',
+            activeIdx: 0
+          }
+          state.drafts[chat.key] = draft
+          const token = ++state.aiGenToken
+          state.aiGeneratingKey = chat.key
+          state.aiGenError = ''
+          syncModalAiUi(chat.key)
+          try {
+            const res = await window.orca.plugin.request(
+              'history.generateLabel',
+              {
+                bot: chat.bot,
+                chatId: chat.id,
+                title: chat.title,
+                projects: draft.projects,
+                lastAsked: chat.lastAsked,
+                lastSaid: chat.lastSaid,
+                home: chat.home
+              },
+              { timeoutMs: 45000 }
+            )
+            if (token !== state.aiGenToken || state.editingKey !== chat.key) return
+            if (!res.ok) {
+              state.aiGenError = res.error || '生成失败'
+              return
+            }
+            draft.label = res.label
+            const labelInput = $modalLayer.querySelector('input[data-field="label"]')
+            if (labelInput) {
+              labelInput.value = res.label
+              labelInput.focus()
+              labelInput.select()
+            }
+            showToast(
+              res.source === 'fallback'
+                ? '已按项目自动补全标题，可修改后保存'
+                : '已由 0 元免费模型生成标题，可修改后保存'
+            )
+          } catch (err) {
+            if (token !== state.aiGenToken || state.editingKey !== chat.key) return
+            state.aiGenError = `生成失败：${err?.message || String(err)}`
+          } finally {
+            if (token === state.aiGenToken) {
+              state.aiGeneratingKey = null
+              syncModalAiUi(chat.key)
+            }
+          }
+        }
+
+        function isUnlabeledHomeChat(chat) {
+          if (!chat || chat.hidden || chat.label) return false
+          const rawTitle = (chat.title || '').trim()
+          return !rawTitle || /^home$/i.test(rawTitle)
+        }
+
+        async function batchGenerateHomeLabels(targets) {
+          if (!targets.length || state.aiBatchBusy || state.batchBusy) return
+          const capped = targets.slice(0, 16)
+          state.aiBatchBusy = true
+          state.loadError = null
+          renderAll()
+          try {
+            const res = await window.orca.plugin.request(
+              'history.batchGenerateLabels',
+              {
+                chats: capped.map((c) => ({
+                  bot: c.bot,
+                  chatId: c.id,
+                  title: c.title,
+                  projects: c.projects,
+                  lastAsked: c.lastAsked,
+                  lastSaid: c.lastSaid,
+                  home: c.home
+                }))
+              },
+              { timeoutMs: 60000 }
+            )
+            if (!res.ok) {
+              showToast(`AI 起名失败：${res.error}`)
+              return
+            }
+            if (!res.items.length) {
+              showToast('没有可生成标题的对话（均无足够内容）')
+              return
+            }
+            const updates = res.items.map((item) => ({
+              bot: item.bot,
+              chatId: item.chatId,
+              label: item.label
+            }))
+            const undoUpdates = res.items.map((item) => ({
+              bot: item.bot,
+              chatId: item.chatId,
+              label: null
+            }))
+            const skipNote = res.skipped > 0 ? `，跳过 ${res.skipped} 条无内容空窗` : ''
+            state.aiBatchBusy = false
+            await runBatch(updates, `AI 起名${skipNote}`, undoUpdates)
+          } catch (err) {
+            showToast(`AI 起名失败：${err?.message || String(err)}`)
+          } finally {
+            if (state.aiBatchBusy) {
+              state.aiBatchBusy = false
+              renderAll()
+            }
+          }
+        }
+
         function openEditModal(chat) {
           state.quickLookRowId = null
+          state.aiGenToken += 1
+          state.aiGeneratingKey = null
+          state.aiGenError = ''
           state.editingKey = chat.key
           state.drafts[chat.key] = { projects: [...chat.projects], filter: '', label: chat.label || '', activeIdx: 0 }
           renderEditModal(true)
@@ -3189,6 +3386,9 @@
 
         function closeEditModal(key) {
           const k = key || state.editingKey
+          state.aiGenToken += 1
+          state.aiGeneratingKey = null
+          state.aiGenError = ''
           state.editingKey = null
           if (k) delete state.drafts[k]
           renderEditModal(true)
@@ -3595,6 +3795,7 @@
               }
             }
           } else {
+            const unlabeledHomes = active.filter((c) => isUnlabeledHomeChat(c) && matchesQuery(c, lowered))
             const unassignedActive = (state.snapshot.unassigned || []).filter(
               (c) => !c.hidden && matchesQuery(c, lowered)
             )
@@ -3607,6 +3808,7 @@
             )
 
             if (
+              unlabeledHomes.length === 0 &&
               suggested.length === 0 &&
               oneOff.length === 0 &&
               other.length === 0 &&
@@ -3617,6 +3819,32 @@
                 '<div class="empty"><div class="empty-title">全部整理完毕</div><div class="empty-desc">所有活跃对话都已归类或清理干净</div></div>'
               )
             } else {
+              if (unlabeledHomes.length > 0) {
+                const batchLabel = state.aiBatchBusy
+                  ? '<span class="ai-spin"></span><span>AI 起名中…</span>'
+                  : `<span>✨ 一键 AI 起名（${Math.min(unlabeledHomes.length, 16)}）</span>`
+                const body =
+                  `<div class="triage-bar"><span style="font-size:12px;color:var(--fg-secondary)">用 0 元免费模型提炼标题（可撤销）</span><button class="btn primary xs" data-action="batch-ai-labels" ${state.aiBatchBusy || state.batchBusy ? 'disabled' : ''}>${batchLabel}</button></div>` +
+                  unlabeledHomes
+                    .map((c) =>
+                      renderChatRow(c, {
+                        showBot: true,
+                        showTags: true,
+                        showSuggestions: false,
+                        compact: false,
+                        rowId: `home-ai::${c.key}`
+                      })
+                    )
+                    .join('')
+                parts.push(
+                  renderSection({
+                    id: 'triage:unlabeled-home',
+                    titleHtml: '<span class="section-title">未备注的 Home 对话</span>',
+                    count: unlabeledHomes.length,
+                    bodyHtml: body
+                  })
+                )
+              }
               if (suggested.length > 0) {
                 const body =
                   `<div class="triage-bar"><span style="font-size:12px;color:var(--fg-secondary)">检测到项目关键词</span><button class="btn primary xs" data-action="batch-adopt" ${state.batchBusy ? 'disabled' : ''}>一键全部采纳（${suggested.length}）</button></div>` +
@@ -4245,6 +4473,8 @@
           } else if (action === 'ignore-project') {
             const proj = actBtn.dataset.project
             if (proj) void toggleProjectIgnored(proj, true, true)
+          } else if (action === 'ai-generate-label') {
+            void generateLabelForDraft(chat)
           } else if (action === 'toggle-hide') {
             closeEditModal(key)
             void mutateChat(
@@ -4380,6 +4610,12 @@
             if (action === 'unignore-project') {
               const proj = actBtn.dataset.project
               if (proj) void toggleProjectIgnored(proj, false, true)
+              return
+            }
+            if (action === 'batch-ai-labels') {
+              const lowered = state.query.trim().toLowerCase()
+              const targets = getAllChats().filter((c) => isUnlabeledHomeChat(c) && matchesQuery(c, lowered))
+              void batchGenerateHomeLabels(targets)
               return
             }
             if (action === 'batch-adopt') {

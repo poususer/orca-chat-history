@@ -4,15 +4,17 @@ import path from 'node:path'
 import { assert, test } from 'orca/testing'
 import {
   cachePathFor,
+  CliRunError,
   createProjectHistory,
   mapPathFor,
+  parseCodebuddyJsonResult,
   resolveOrcaCommand,
   runOrcaCli,
   syncBotAvatars,
   writeMapAtomic,
   type RunOrca
 } from './worker.ts'
-import { emptyMap, withAssignment } from './core.ts'
+import { emptyMap, jointKey, withAssignment } from './core.ts'
 
 async function tempHome(): Promise<string> {
   return mkdtemp(path.join(os.tmpdir(), 'project-history-test-'))
@@ -689,6 +691,144 @@ test('setProjectIgnored atomically persists and restores ignored repos in projec
     assert.equal(savedAfter.ignoredProjects, undefined)
 
     assert.equal((await history.setProjectIgnored({ project: '   ', ignored: true })).ok, false)
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('parseCodebuddyJsonResult extracts result and blocks 429 rate-limit errors', () => {
+  const okOut = JSON.stringify([
+    { type: 'message', role: 'assistant' },
+    { type: 'result', subtype: 'success', is_error: false, result: 'XMapSeek 开源发布完成' }
+  ])
+  assert.equal(parseCodebuddyJsonResult(okOut, ''), 'XMapSeek 开源发布完成')
+
+  assert.throws(
+    () => parseCodebuddyJsonResult('', '429 usage exceeds frequency limit'),
+    (err: unknown) => err instanceof CliRunError && err.code === 'rate_limited'
+  )
+  assert.throws(
+    () => parseCodebuddyJsonResult(JSON.stringify([{ type: 'result', is_error: true, result: 'bad' }]), ''),
+    (err: unknown) => err instanceof CliRunError && err.code === 'ai_failed'
+  )
+})
+
+test('generateLabel and batchGenerateLabels support free model fallback, context guard and batch parsing', async () => {
+  const home = await tempHome()
+  try {
+    const calledModels: string[] = []
+    const history = createProjectHistory({
+      run: async () => '{}',
+      homeDir: home,
+      aiModels: ['hy4flash-free', 'deepseek-v4.1-flash'],
+      runAi: async ({ model, userPrompt }) => {
+        calledModels.push(model)
+        if (userPrompt.includes('模拟 CD 流水线') && model === 'hy4flash-free') {
+          throw new CliRunError('429 limit', 'rate_limited')
+        }
+        if (userPrompt.includes('请根据下面 JSON 数组中')) {
+          return JSON.stringify({
+            c1: 'XMapSeek 首版开源发布',
+            c2: 'Q 版洛琪希绿幕基准图'
+          })
+        }
+        return '「璀璨宝石 CD 流水线落地」'
+      }
+    })
+
+    // 1. Empty Home chat with no project -> insufficient_context without calling AI
+    const emptyRes = await history.generateLabel({
+      bot: '贝蒂',
+      chatId: 'c-empty',
+      title: 'Home',
+      projects: [],
+      lastAsked: '──── From: ORCA:SIDE-CHAT ────\nInherited active work from replaced Home Chat',
+      lastSaid: '',
+      home: true
+    })
+    assert.equal(emptyRes.ok, false)
+    if (!emptyRes.ok) assert.equal(emptyRes.code, 'insufficient_context')
+    assert.equal(calledModels.length, 0)
+
+    // 2. Low-signal Home chat with project -> clean rule fallback without calling AI
+    const fbRes = await history.generateLabel({
+      bot: '基米氖',
+      chatId: 'c-fb',
+      title: 'Home',
+      projects: ['gem-trade'],
+      lastAsked: '好的',
+      lastSaid: null,
+      home: true
+    })
+    assert.deepEqual(fbRes, { ok: true, label: 'gem-trade · 主窗', model: 'rule-fallback', source: 'fallback' })
+    assert.equal(calledModels.length, 0)
+
+    // 3. Single AI call with primary model rate-limited -> falls back to second free model
+    const singleRes = await history.generateLabel({
+      bot: '维里奈',
+      chatId: 'c-rate-limit',
+      title: 'Home',
+      projects: ['gem-trade'],
+      lastAsked: '帮我把部署流程收尾',
+      lastSaid: '璀璨宝石的模拟 CD 流水线已经落盘并自测通过。',
+      home: true
+    })
+    assert.deepEqual(singleRes, {
+      ok: true,
+      label: '璀璨宝石 CD 流水线落地',
+      model: 'deepseek-v4.1-flash',
+      source: 'ai'
+    })
+    assert.deepEqual(calledModels, ['hy4flash-free', 'deepseek-v4.1-flash'])
+
+    // 4. Batch-in-one call mixes AI items, fallback items and skipped empty chats
+    const batchRes = await history.batchGenerateLabels({
+      chats: [
+        {
+          bot: '安可',
+          chatId: 'c-xmap',
+          title: 'Home',
+          projects: ['XMapSeek'],
+          lastSaid: 'XMapSeek 开源发布与 GitHub 门面装潢已完成',
+          home: true
+        },
+        {
+          bot: '爱夏',
+          chatId: 'c-aixa',
+          title: 'Home',
+          projects: [],
+          lastSaid: 'Q 版洛琪希纯绿幕基准图已经生成好了',
+          home: true
+        },
+        {
+          bot: '基米氖',
+          chatId: 'c-proj-only',
+          title: 'Home',
+          projects: ['ai-parse-document'],
+          lastAsked: 'ok',
+          home: true
+        },
+        {
+          bot: '贝蒂',
+          chatId: 'c-skip',
+          title: 'Home',
+          projects: [],
+          lastAsked: '重试',
+          home: true
+        }
+      ]
+    })
+    assert.equal(batchRes.ok, true)
+    if (batchRes.ok) {
+      assert.equal(batchRes.skipped, 1)
+      assert.equal(batchRes.model, 'hy4flash-free')
+      assert.equal(batchRes.items.length, 3)
+      const byKey = new Map(batchRes.items.map((item) => [item.key, item]))
+      assert.equal(byKey.get(jointKey('安可', 'c-xmap'))?.label, 'XMapSeek 首版开源发布')
+      assert.equal(byKey.get(jointKey('爱夏', 'c-aixa'))?.label, 'Q 版洛琪希绿幕基准图')
+      assert.equal(byKey.get(jointKey('基米氖', 'c-proj-only'))?.label, 'ai-parse-document · 主窗')
+      assert.equal(byKey.get(jointKey('基米氖', 'c-proj-only'))?.source, 'fallback')
+    }
   } finally {
     await rm(home, { recursive: true, force: true })
   }
