@@ -4,7 +4,7 @@
   "name": "Chat History",
   "version": "0.6.0",
   "license": "MIT",
-  "description": "Keyboard-first multi-bot chat history workbench for Orca: group by Bot or multi-project tags, live bot pulse & n-key relay, quick look, footprint jump-back, and bring-your-own tool-less AI title naming.",
+  "description": "Never lose past Orca chats or scattered project history across bots. Browse every active and closed chat in one keyboard-first sidebar, reunite cross-bot project threads with multi-project tags, jump to waiting bots with n, and optionally name chats with your own tool-less AI.",
   "repository": "https://github.com/poususer/orca-chat-history",
   "homepage": "https://github.com/poususer/orca-chat-history",
   "icon": "images/icon.png",

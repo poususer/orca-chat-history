@@ -4,6 +4,14 @@ Group Orca chats by bot or project. Press <kbd>n</kbd> to jump to a bot waiting 
 
 在 Orca 右侧栏，按 Bot 或项目翻看所有对话。按 <kbd>n</kbd> 跳到等你处理的 Bot，按 <kbd>[</kbd> 回到刚才的对话。
 
+## Why · 为什么做它？
+
+- **Keep every past thread within reach** — Closed or buried windows shouldn't feel lost. Keep every active and closed chat visible in one sidebar so you have peace of mind and can jump right back into any past conversation in one click.
+- **Reunite projects split across bots** — Pause a project for a few weeks and come back to find its original bot busy with something else? Hand it to a new bot without fragmenting history: tag chats across bots under the same project (or multiple projects) and view the whole timeline together.
+
+- **旧窗看得见、点得回，心里有底** — 历史窗口关掉或沉底后看不见总让人没安全感。把所有活跃与已关闭的对话集中留在侧边栏，随时一键跳回现场翻记录。
+- **跨 Bot 接力不断档** — 老项目搁置一阵再重启，原来的 Bot 已经被新项目占了、只能换新 Bot 接手？给散落在不同 Bot 里的窗口贴上同一个项目标签，整个项目的来龙去脉重新聚到一起。
+
 ## Install · 安装
 
 ```sh
@@ -43,15 +51,27 @@ Focus the panel and leave the search field before using letter shortcuts. 使用
 </details>
 
 <details>
-<summary><strong>Permissions & optional AI titles · 权限与可选的 AI 命名</strong></summary>
+<summary><strong>Permissions, privacy & optional AI titles · 权限、隐私与可选的 AI 命名</strong></summary>
 
-The plugin runs as a trusted worker. It requests `workspace:read` and `agent:read` for workspace context and bot activity. It reads chat history through the Orca CLI and stores tags, labels and a history cache locally under `~/.orca/`.
+The plugin runs as a `trusted-worker` and requests `workspace:read` and `agent:read` for focused workspace matching and live bot status.
 
-AI naming is **off by default**. In Settings, choose an agent CLI or an OpenAI-compatible endpoint and how many turns to include. When you generate a title, the selected provider receives chat excerpts. You can always edit labels by hand.
+- **Local files read/written under `~/.orca/`**:
+  - `~/.orca/project-chat-map.json` (read/write): project tags, custom labels, pinned/hidden flags, and ignored repos.
+  - `~/.orca/project-chat-cache.json` (read/write): lightweight summary cache without chat bodies.
+  - `~/.orca/project-history-ai.json` (read/write, `0600` mode): optional AI engine settings and local API keys.
+  - Read-only: `~/.orca/bots/*/bot.json` and bot avatars (loaded inline as data URIs; never writes inside the plugin install directory), optional `docs/PROJECT-MEMORY.md` in local repos, optional read-only excerpts from Orca's local `agent-session-domain.db` (only when AI naming is enabled with context depth > 1 turn), and optional read-only `~/.codex/config.toml` / `~/.claude/settings.json` when fetching CLI model lists.
+- **Subprocesses**: `orca` CLI (`bot list`, `repo list`, `bot chats --all`, `bot chats open`, `plugin list`/`open`), plus user-selected tool-less agent CLIs (`codex`, `agy`, `claude`, or `codebuddy`, always spawned in an empty temp directory with tools disabled) only when AI naming is explicitly enabled and triggered.
+- **Network**: zero network requests by default. Only contacts a user-configured `https://` or local `localhost` / `127.0.0.1` OpenAI-compatible endpoint when HTTP API AI naming or model fetching is explicitly triggered.
 
-插件以受信任的工作进程运行，请求 `workspace:read` 和 `agent:read` 来读取工作区信息与 Bot 状态。它通过 Orca CLI 读取对话历史，标签、备注和历史缓存保存在本机的 `~/.orca/` 下。
+AI naming is **off by default**. In Settings (`⚙`), choose an agent CLI or OpenAI-compatible endpoint and how many turns (last turn / 4 / 8 / 16) to sample.
 
-AI 命名**默认关闭**。你可以手写备注，也可以在设置中选择智能体 CLI 或兼容 OpenAI 的接口，并指定上下文轮数。生成标题时，所选服务会收到对话片段。
+---
+
+插件以 `trusted-worker` 运行，仅申请 `workspace:read` 和 `agent:read` 用于匹配当前工作区与展示 Bot 实时状态：
+
+- **本地文件读写**：在 `~/.orca/` 下保存映射（`project-chat-map.json`）、轻量无正文缓存（`project-chat-cache.json`）及 `0600` 权限的 AI 配置（`project-history-ai.json`）；只读 Bot 头像（内存转 Data URI，不向插件安装目录写文件）、仓库 `docs/PROJECT-MEMORY.md`；仅当主动开启 AI 起名且上下文 > 1 轮时只读抽样本机 `agent-session-domain.db`；仅点「拉取模型」时只读本地 CLI 配置。
+- **子进程**：调用 `orca` CLI 读取并跳转对话；仅在手动开启并触发 AI 起名时，在空临时目录启动无工具隔离的所选 CLI。
+- **网络**：默认零联网；仅在主动选用 HTTP API 模式并触发起名或拉取模型时，请求你自行填写的 `https://` 或本机 `localhost` / `127.0.0.1` 地址。
 
 </details>
 
