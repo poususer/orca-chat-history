@@ -39,6 +39,14 @@ test('ai settings isolate API keys per provider slot and expose only masked valu
     let cur = await loadAiSettings(home)
     assert.equal(cur.mode, 'off')
     assert.equal(cur.useMultiTurnContext, true)
+    assert.equal(cur.contextTurns, 8)
+
+    const t16 = applyAiSettingsPatch(cur, { contextTurns: 16 })
+    assert.equal(t16.contextTurns, 16)
+    assert.equal(t16.useMultiTurnContext, true)
+    const t1 = applyAiSettingsPatch(t16, { contextTurns: 1 })
+    assert.equal(t1.contextTurns, 1)
+    assert.equal(t1.useMultiTurnContext, false)
 
     cur = applyAiSettingsPatch(cur, {
       mode: 'http',

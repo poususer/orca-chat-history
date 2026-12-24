@@ -20,6 +20,9 @@ export const AI_ENGINE_MODES = [
 
 export type AiEngineMode = (typeof AI_ENGINE_MODES)[number]
 
+export const AI_CONTEXT_TURN_OPTIONS = [1, 4, 8, 16] as const
+export type AiContextTurns = (typeof AI_CONTEXT_TURN_OPTIONS)[number]
+
 export type AiHttpPresetId = 'siliconflow' | 'dashscope' | 'deepseek' | 'openai' | 'ollama' | 'custom'
 
 export type AiHttpPreset = {
@@ -90,6 +93,7 @@ export type StoredAiSettings = {
   apiKey: string
   apiKeysBySlot: Record<string, string>
   useMultiTurnContext: boolean
+  contextTurns: AiContextTurns
 }
 
 export type PublicAiSettings = {
@@ -100,6 +104,7 @@ export type PublicAiSettings = {
   apiKeyMasked: string
   apiKeysMasked: Record<string, string>
   useMultiTurnContext: boolean
+  contextTurns: AiContextTurns
   clis: CliAvailability
 }
 
@@ -110,6 +115,7 @@ export type AiSettingsPatch = {
   apiKey?: string
   clearApiKey?: boolean
   useMultiTurnContext?: boolean
+  contextTurns?: number
 }
 
 export type ListAiModelsInput = {
@@ -146,6 +152,15 @@ export function aiSettingsPathFor(homeDir: string): string {
   return path.join(homeDir, ...AI_SETTINGS_RELATIVE)
 }
 
+export function normalizeContextTurns(value: unknown, fallback: AiContextTurns = 8): AiContextTurns {
+  const num = typeof value === 'number' ? Math.round(value) : Number(value)
+  if (!Number.isFinite(num)) return fallback
+  if (num <= 1) return 1
+  if (num <= 4) return 4
+  if (num <= 8) return 8
+  return 16
+}
+
 export function defaultStoredAiSettings(): StoredAiSettings {
   return {
     version: 1,
@@ -154,7 +169,8 @@ export function defaultStoredAiSettings(): StoredAiSettings {
     apiBase: AI_HTTP_PRESETS[0].apiBase,
     apiKey: '',
     apiKeysBySlot: {},
-    useMultiTurnContext: true
+    useMultiTurnContext: true,
+    contextTurns: 8
   }
 }
 
@@ -208,8 +224,15 @@ export function normalizeStoredAiSettings(raw: unknown): StoredAiSettings {
   if (apiKey && !apiKeysBySlot[activeSlot]) {
     apiKeysBySlot[activeSlot] = apiKey
   }
-  const useMultiTurnContext =
+  const legacyMulti =
     typeof raw.useMultiTurnContext === 'boolean' ? raw.useMultiTurnContext : true
+  const contextTurns: AiContextTurns =
+    raw.contextTurns !== undefined
+      ? normalizeContextTurns(raw.contextTurns, legacyMulti ? 8 : 1)
+      : legacyMulti
+        ? 8
+        : 1
+  const useMultiTurnContext = contextTurns > 1
   return {
     version: 1,
     mode,
@@ -217,7 +240,8 @@ export function normalizeStoredAiSettings(raw: unknown): StoredAiSettings {
     apiBase,
     apiKey: apiKeysBySlot[activeSlot] || apiKey,
     apiKeysBySlot,
-    useMultiTurnContext
+    useMultiTurnContext,
+    contextTurns
   }
 }
 
@@ -238,8 +262,12 @@ export function applyAiSettingsPatch(
   if (typeof patch.apiBase === 'string') {
     next.apiBase = patch.apiBase.trim().slice(0, 300)
   }
-  if (typeof patch.useMultiTurnContext === 'boolean') {
+  if (patch.contextTurns !== undefined) {
+    next.contextTurns = normalizeContextTurns(patch.contextTurns, next.contextTurns)
+    next.useMultiTurnContext = next.contextTurns > 1
+  } else if (typeof patch.useMultiTurnContext === 'boolean') {
     next.useMultiTurnContext = patch.useMultiTurnContext
+    next.contextTurns = patch.useMultiTurnContext ? (next.contextTurns > 1 ? next.contextTurns : 8) : 1
   }
   const slot = detectHttpPresetSlot(next.apiBase)
   if (patch.clearApiKey === true) {
@@ -274,6 +302,7 @@ export function toPublicAiSettings(
     apiKeyMasked: maskSecret(effectiveKey),
     apiKeysMasked,
     useMultiTurnContext: stored.useMultiTurnContext,
+    contextTurns: stored.contextTurns,
     clis
   }
 }

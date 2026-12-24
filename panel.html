@@ -2214,8 +2214,101 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 6px;
-        padding: 2px 6px 4px;
+        gap: 8px;
+        margin: 2px 0 6px;
+        padding: 5px 8px;
+        border-radius: var(--radius-md);
+        background: var(--surface-drawer);
+        border: 1px solid var(--border-hairline);
+      }
+
+      .triage-meta {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 11.5px;
+        color: var(--fg-secondary);
+      }
+
+      .triage-action-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        height: 24px;
+        padding: 0 9px;
+        border-radius: 6px;
+        border: 1px solid var(--border-strong);
+        background: var(--bg);
+        color: var(--fg);
+        font: 550 11.5px/1 inherit;
+        white-space: nowrap;
+        flex-shrink: 0;
+        cursor: pointer;
+        transition: background 110ms ease, border-color 110ms ease, color 110ms ease, filter 110ms ease;
+      }
+
+      .triage-action-btn:hover:not(:disabled) {
+        background: var(--surface-subtle);
+        border-color: var(--accent-border);
+      }
+
+      .triage-action-btn.accent {
+        border-color: var(--accent-border);
+        background: var(--accent-soft);
+        color: var(--accent);
+      }
+
+      .triage-action-btn.accent:hover:not(:disabled) {
+        filter: brightness(0.95);
+      }
+
+      html.dark .triage-action-btn.accent:hover:not(:disabled) {
+        filter: brightness(1.14);
+      }
+
+      .triage-action-btn:disabled {
+        opacity: 0.6;
+        cursor: wait;
+      }
+
+      .turns-seg {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 4px;
+      }
+
+      .turns-btn {
+        height: 27px;
+        padding: 0 6px;
+        border-radius: 6px;
+        border: 1px solid var(--border-hairline);
+        background: var(--bg);
+        color: var(--fg-secondary);
+        font: 500 11.5px/1 inherit;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: border-color 100ms ease, background 100ms ease, color 100ms ease;
+      }
+
+      .turns-btn:hover {
+        background: var(--surface-subtle);
+        color: var(--fg);
+      }
+
+      .turns-btn.selected {
+        border-color: var(--accent-border);
+        background: var(--accent-soft);
+        color: var(--accent);
+        font-weight: 560;
+      }
+
+      .turns-hint {
+        font-size: 11px;
+        color: var(--fg-tertiary);
+        line-height: 1.35;
       }
 
       /* ── Empty & Skeleton States ──────────────────────────────── */
@@ -2600,6 +2693,7 @@
             apiKeyMasked: '',
             apiKeysMasked: {},
             useMultiTurnContext: true,
+            contextTurns: 8,
             clis: {
               codex: { ready: false, path: null },
               agy: { ready: false, path: null },
@@ -3475,6 +3569,17 @@
           return true
         }
 
+        const ICON_SPARKLE =
+          '<svg width="11.5" height="11.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55"><path d="M8 1.6l1.3 3.7L13 6.6l-3.7 1.3L8 11.6 6.7 7.9 3 6.6l3.7-1.3L8 1.6z" stroke-linejoin="round"/><path d="M12.6 10.6l.6 1.7 1.7.6-1.7.6-.6 1.7-.6-1.7-1.7-.6 1.7-.6.6-1.7z" stroke-linejoin="round"/></svg>'
+        const ICON_GEAR =
+          '<svg width="11.5" height="11.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1" stroke-linecap="round"/></svg>'
+        const CONTEXT_TURN_CHOICES = [
+          { value: 1, label: '仅末轮' },
+          { value: 4, label: '4 条' },
+          { value: 8, label: '8 条' },
+          { value: 16, label: '16 条' }
+        ]
+
         function renderSettingsModalHtml() {
           const d = state.settingsDraft || {
             mode: state.aiSettings.mode || 'off',
@@ -3482,7 +3587,7 @@
             apiBase: state.aiSettings.apiBase || AI_HTTP_PRESETS[0].apiBase,
             apiKeyInput: '',
             clearApiKey: false,
-            useMultiTurnContext: state.aiSettings.useMultiTurnContext !== false
+            contextTurns: state.aiSettings.contextTurns || (state.aiSettings.useMultiTurnContext === false ? 1 : 8)
           }
           const clis = state.aiSettings.clis || {}
           const modeOptions = [
@@ -3590,13 +3695,22 @@
                       : ''
                   }
 
-                  <button type="button" role="switch" aria-checked="${d.useMultiTurnContext}" class="switch-row ${d.useMultiTurnContext ? 'on' : ''}" data-action="toggle-multiturn">
-                    <span class="switch-text">
-                      <span class="switch-title">读取本机多轮对话上下文</span>
-                      <span class="switch-desc">只读抽样开头/中段/结尾对话提升标题准确度，关闭后仅用最后一轮</span>
-                    </span>
-                    <span class="switch-pill"></span>
-                  </button>
+                  <div class="drawer-field">
+                    <div class="drawer-label-row">
+                      <span class="drawer-label">读取上下文条数</span>
+                      <span class="drawer-meta">${d.contextTurns <= 1 ? '不读本地历史库' : `首/中/尾抽样 ${d.contextTurns} 条`}</span>
+                    </div>
+                    <div class="turns-seg" role="radiogroup" aria-label="读取上下文条数">
+                      ${CONTEXT_TURN_CHOICES.map(
+                        (opt) => `<button type="button" role="radio" aria-checked="${d.contextTurns === opt.value}" class="turns-btn ${d.contextTurns === opt.value ? 'selected' : ''}" data-action="set-context-turns" data-turns="${opt.value}">${esc(opt.label)}</button>`
+                      ).join('')}
+                    </div>
+                    <div class="turns-hint">${
+                      d.contextTurns <= 1
+                        ? '仅读取最后 1 轮问答，零本地库访问，适合轻量快速命名。'
+                        : '只读抽样本机对话开头、中段与结尾实质消息，大幅提升长对话标题准确度。'
+                    }</div>
+                  </div>
                 </div>
 
                 <div class="modal-foot">
@@ -3647,8 +3761,8 @@
           const aiBtnInner = aiBusy
             ? '<span class="ai-spin"></span><span>生成中…</span>'
             : aiEnabled
-              ? '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 1.6l1.3 3.7L13 6.6l-3.7 1.3L8 11.6 6.7 7.9 3 6.6l3.7-1.3L8 1.6z" stroke-linejoin="round"/><path d="M12.6 10.6l.6 1.7 1.7.6-1.7.6-.6 1.7-.6-1.7-1.7-.6 1.7-.6.6-1.7z" stroke-linejoin="round"/></svg><span>AI 生成</span>'
-              : '<span>⚙ 配置 AI</span>'
+              ? `${ICON_SPARKLE}<span>AI 生成</span>`
+              : `${ICON_GEAR}<span>配置 AI</span>`
           $modalLayer.innerHTML = `
             <div class="modal-backdrop" data-backdrop-key="${esc(chat.key)}">
               <div class="edit-modal" data-modal-key="${esc(chat.key)}" role="dialog" aria-modal="true" aria-label="编辑对话">
@@ -3735,7 +3849,7 @@
             apiBase: state.aiSettings.apiBase || AI_HTTP_PRESETS[0].apiBase,
             apiKeyInput: '',
             clearApiKey: false,
-            useMultiTurnContext: state.aiSettings.useMultiTurnContext !== false
+            contextTurns: state.aiSettings.contextTurns || (state.aiSettings.useMultiTurnContext === false ? 1 : 8)
           }
           renderEditModal(true)
           await refreshAiSettings()
@@ -3743,7 +3857,8 @@
             state.settingsDraft.mode = state.aiSettings.mode || 'off'
             state.settingsDraft.model = state.aiSettings.model || ''
             state.settingsDraft.apiBase = state.aiSettings.apiBase || AI_HTTP_PRESETS[0].apiBase
-            state.settingsDraft.useMultiTurnContext = state.aiSettings.useMultiTurnContext !== false
+            state.settingsDraft.contextTurns =
+              state.aiSettings.contextTurns || (state.aiSettings.useMultiTurnContext === false ? 1 : 8)
             renderEditModal(true)
             if (state.settingsDraft.mode !== 'off') void fetchSettingsModels()
           }
@@ -3801,7 +3916,7 @@
               mode: d.mode,
               model: (d.model || '').trim(),
               apiBase: (d.apiBase || '').trim(),
-              useMultiTurnContext: Boolean(d.useMultiTurnContext)
+              contextTurns: Number(d.contextTurns) || 8
             }
             if (d.clearApiKey) patch.clearApiKey = true
             else if (d.apiKeyInput && d.apiKeyInput.trim()) patch.apiKey = d.apiKeyInput.trim()
@@ -4407,9 +4522,13 @@
               if (unlabeledHomes.length > 0) {
                 const aiOn = state.aiSettings.mode !== 'off'
                 const modeName = AI_MODE_LABELS[state.aiSettings.mode] || state.aiSettings.mode
+                const turnsNote =
+                  (state.aiSettings.contextTurns || 8) <= 1
+                    ? '末轮'
+                    : `${state.aiSettings.contextTurns || 8} 条上下文`
                 const barHtml = aiOn
-                  ? `<div class="triage-bar"><span style="font-size:12px;color:var(--fg-secondary)">由 ${esc(modeName)} 批量提炼标题（可撤销）</span><button class="btn primary xs" data-action="batch-ai-labels" ${state.aiBatchBusy || state.batchBusy ? 'disabled' : ''}>${state.aiBatchBusy ? '<span class="ai-spin"></span><span>AI 起名中…</span>' : `<span>✨ 一键 AI 起名（${Math.min(unlabeledHomes.length, 16)}）</span>`}</button></div>`
-                  : `<div class="triage-bar"><span style="font-size:12px;color:var(--fg-secondary)">开启 AI 引擎后可一键批量起名</span><button class="btn xs" data-action="open-ai-settings">⚙ 配置 AI</button></div>`
+                  ? `<div class="triage-bar"><span class="triage-meta" title="${esc(modeName)} · ${esc(turnsNote)} · 可撤销">${esc(modeName)} · ${esc(turnsNote)}</span><button type="button" class="triage-action-btn accent" data-action="batch-ai-labels" ${state.aiBatchBusy || state.batchBusy ? 'disabled' : ''}>${state.aiBatchBusy ? '<span class="ai-spin"></span><span>起名中…</span>' : `${ICON_SPARKLE}<span>AI 起名 (${Math.min(unlabeledHomes.length, 16)})</span>`}</button></div>`
+                  : `<div class="triage-bar"><span class="triage-meta">开启 AI 引擎即可一键批量起名</span><button type="button" class="triage-action-btn" data-action="open-ai-settings">${ICON_GEAR}<span>配置 AI</span></button></div>`
                 const body =
                   barHtml +
                   unlabeledHomes
@@ -4434,7 +4553,7 @@
               }
               if (suggested.length > 0) {
                 const body =
-                  `<div class="triage-bar"><span style="font-size:12px;color:var(--fg-secondary)">检测到项目关键词</span><button class="btn primary xs" data-action="batch-adopt" ${state.batchBusy ? 'disabled' : ''}>一键全部采纳（${suggested.length}）</button></div>` +
+                  `<div class="triage-bar"><span class="triage-meta">检测到项目关键词</span><button type="button" class="triage-action-btn accent" data-action="batch-adopt" ${state.batchBusy ? 'disabled' : ''}>全部采纳 (${suggested.length})</button></div>` +
                   suggested
                     .map((c) =>
                       renderChatRow(c, { showBot: true, showTags: false, showSuggestions: true, compact: false, rowId: `sug::${c.key}` })
@@ -4451,7 +4570,7 @@
               }
               if (oneOff.length > 0) {
                 const body =
-                  `<div class="triage-bar"><span style="font-size:12px;color:var(--fg-secondary)">自动化 / 跨 Bot 短窗</span><button class="btn xs" data-action="batch-hide" ${state.batchBusy ? 'disabled' : ''}>一键隐藏短窗（${oneOff.length}）</button></div>` +
+                  `<div class="triage-bar"><span class="triage-meta">自动化 / 跨 Bot 短窗</span><button type="button" class="triage-action-btn" data-action="batch-hide" ${state.batchBusy ? 'disabled' : ''}>隐藏短窗 (${oneOff.length})</button></div>` +
                   oneOff
                     .map((c) =>
                       renderChatRow(c, { showBot: true, showTags: false, showSuggestions: true, compact: false, rowId: `oneoff-t::${c.key}` })
@@ -5075,9 +5194,12 @@
             renderEditModal(true)
             return
           }
-          if (action === 'toggle-multiturn' && state.settingsDraft) {
-            state.settingsDraft.useMultiTurnContext = !state.settingsDraft.useMultiTurnContext
-            renderEditModal(true)
+          if (action === 'set-context-turns' && state.settingsDraft) {
+            const val = Number(actBtn.dataset.turns)
+            if (Number.isFinite(val)) {
+              state.settingsDraft.contextTurns = val
+              renderEditModal(true)
+            }
             return
           }
           const key = actBtn.dataset.key

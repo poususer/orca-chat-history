@@ -1743,7 +1743,10 @@ export type CleanedChatContext = {
   hasSubstantiveContent: boolean
 }
 
-export function extractLabelContext(input: GenerateLabelChatInput): CleanedChatContext {
+export function extractLabelContext(
+  input: GenerateLabelChatInput,
+  maxExcerpts = 16
+): CleanedChatContext {
   const bot = cleanText(input.bot)
   const chatId = cleanText(input.chatId)
   const rawTitle = cleanMarkdownText(input.title)
@@ -1753,6 +1756,7 @@ export function extractLabelContext(input: GenerateLabelChatInput): CleanedChatC
   const rawSaid = stripAgentMailNoise(input.lastSaid)
   const lastAsked = isLowSignalSnippet(rawAsked) ? '' : clipText(rawAsked, 280) ?? ''
   const lastSaid = isLowSignalSnippet(rawSaid) ? '' : clipText(rawSaid, 360) ?? ''
+  const limit = Math.max(1, Math.min(20, Math.round(maxExcerpts)))
   const excerpts: ChatExcerpt[] = []
   const seenExcerpts = new Set<string>()
   for (const item of input.excerpts ?? []) {
@@ -1765,7 +1769,7 @@ export function extractLabelContext(input: GenerateLabelChatInput): CleanedChatC
     if (seenExcerpts.has(dedupeKey)) continue
     seenExcerpts.add(dedupeKey)
     excerpts.push({ role: item.role, text: clipped })
-    if (excerpts.length >= 10) break
+    if (excerpts.length >= limit) break
   }
   const hasSubstantiveContent = Boolean(
     excerpts.length > 0 || lastAsked || lastSaid || (title && !isLowSignalSnippet(title))

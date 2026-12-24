@@ -130,7 +130,8 @@ export type RunConfiguredAiFn = (input: {
 }) => Promise<{ raw: string; model: string; provider: AiEngineMode }>
 
 export type ReadSessionExcerpts = (
-  sessionIds: readonly string[]
+  sessionIds: readonly string[],
+  maxExcerptsPerChat?: number
 ) => Promise<Record<string, ChatExcerpt[]>>
 
 export type ResolvedOrca = { file: string; viaCmd: boolean }
@@ -205,7 +206,7 @@ export async function readLocalSessionExcerpts(
           .filter((n): n is number => typeof n === 'number' && Number.isFinite(n))
         if (ordinals.length === 0) continue
 
-        const sampledIdx = sampleConversationIndices(ordinals.length, 32)
+        const sampledIdx = sampleConversationIndices(ordinals.length, Math.max(32, maxExcerpts * 3))
         const targetOrdinals = sampledIdx.map((i) => ordinals[i])
         const placeholders = targetOrdinals.map(() => '?').join(',')
         const detailRows = db
@@ -791,9 +792,10 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
       }))
   const readExcerpts: ReadSessionExcerpts =
     deps.readExcerpts ??
-    ((ids) =>
+    ((ids, maxExcerptsPerChat) =>
       readLocalSessionExcerpts(ids, {
         dbPath: deps.sessionDbPath ?? resolveOrcaSessionDbPath(homeDir),
+        maxExcerptsPerChat,
         log
       }))
   const now = deps.now ?? (() => Date.now())
@@ -1249,21 +1251,24 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
       const loadedExcerpts =
         providedExcerpts && providedExcerpts.length > 0
           ? providedExcerpts
-          : aiSettings.useMultiTurnContext
-            ? (await readExcerpts([checked.values.chatId]))[checked.values.chatId]
+          : aiSettings.contextTurns > 1
+            ? (await readExcerpts([checked.values.chatId], aiSettings.contextTurns))[checked.values.chatId]
             : undefined
-      const ctx = extractLabelContext({
-        bot: checked.values.bot,
-        chatId: checked.values.chatId,
-        title: typeof input.title === 'string' ? input.title : null,
-        projects: Array.isArray(input.projects)
-          ? input.projects.filter((p): p is string => typeof p === 'string')
-          : [],
-        lastAsked: typeof input.lastAsked === 'string' ? input.lastAsked : null,
-        lastSaid: typeof input.lastSaid === 'string' ? input.lastSaid : null,
-        excerpts: loadedExcerpts,
-        home: Boolean(input.home)
-      })
+      const ctx = extractLabelContext(
+        {
+          bot: checked.values.bot,
+          chatId: checked.values.chatId,
+          title: typeof input.title === 'string' ? input.title : null,
+          projects: Array.isArray(input.projects)
+            ? input.projects.filter((p): p is string => typeof p === 'string')
+            : [],
+          lastAsked: typeof input.lastAsked === 'string' ? input.lastAsked : null,
+          lastSaid: typeof input.lastSaid === 'string' ? input.lastSaid : null,
+          excerpts: loadedExcerpts,
+          home: Boolean(input.home)
+        },
+        aiSettings.contextTurns
+      )
 
       if (!ctx.hasSubstantiveContent) {
         const fb = fallbackLabelForChat(ctx)
@@ -1336,12 +1341,14 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
         validRawItems.push({ bot: checked.values.bot, chatId: checked.values.chatId, raw: rawItem })
       }
 
-      const idsToLoad = aiSettings.useMultiTurnContext
-        ? validRawItems
-            .filter((item) => !Array.isArray(item.raw.excerpts) || item.raw.excerpts.length === 0)
-            .map((item) => item.chatId)
-        : []
-      const excerptsBySession = idsToLoad.length > 0 ? await readExcerpts(idsToLoad) : {}
+      const idsToLoad =
+        aiSettings.contextTurns > 1
+          ? validRawItems
+              .filter((item) => !Array.isArray(item.raw.excerpts) || item.raw.excerpts.length === 0)
+              .map((item) => item.chatId)
+          : []
+      const excerptsBySession =
+        idsToLoad.length > 0 ? await readExcerpts(idsToLoad, aiSettings.contextTurns) : {}
 
       for (const item of validRawItems) {
         const key = jointKey(item.bot, item.chatId)
@@ -1350,18 +1357,21 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
           Array.isArray(rawItem.excerpts) && rawItem.excerpts.length > 0
             ? (rawItem.excerpts as ChatExcerpt[])
             : excerptsBySession[item.chatId]
-        const ctx = extractLabelContext({
-          bot: item.bot,
-          chatId: item.chatId,
-          title: typeof rawItem.title === 'string' ? rawItem.title : null,
-          projects: Array.isArray(rawItem.projects)
-            ? rawItem.projects.filter((p): p is string => typeof p === 'string')
-            : [],
-          lastAsked: typeof rawItem.lastAsked === 'string' ? rawItem.lastAsked : null,
-          lastSaid: typeof rawItem.lastSaid === 'string' ? rawItem.lastSaid : null,
-          excerpts: itemExcerpts,
-          home: Boolean(rawItem.home)
-        } as GenerateLabelChatInput)
+        const ctx = extractLabelContext(
+          {
+            bot: item.bot,
+            chatId: item.chatId,
+            title: typeof rawItem.title === 'string' ? rawItem.title : null,
+            projects: Array.isArray(rawItem.projects)
+              ? rawItem.projects.filter((p): p is string => typeof p === 'string')
+              : [],
+            lastAsked: typeof rawItem.lastAsked === 'string' ? rawItem.lastAsked : null,
+            lastSaid: typeof rawItem.lastSaid === 'string' ? rawItem.lastSaid : null,
+            excerpts: itemExcerpts,
+            home: Boolean(rawItem.home)
+          } as GenerateLabelChatInput,
+          aiSettings.contextTurns
+        )
 
         if (ctx.hasSubstantiveContent) {
           aiCandidates.push(ctx)
