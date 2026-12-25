@@ -1838,9 +1838,13 @@
         display: flex;
         flex-wrap: wrap;
         gap: 4px;
-        max-height: 74px;
+        max-height: 112px;
         overflow-y: auto;
         padding-top: 2px;
+      }
+
+      .drawer-meta.warn {
+        color: var(--warn);
       }
 
       .model-chip {
@@ -3168,7 +3172,8 @@
             modelLabel: '模型名称',
             fetchingModels: '拉取中…',
             fetchModels: '↻ 拉取模型',
-            modelsLoaded: (n) => `已加载 ${n} 个`,
+            modelsLoaded: (n) => `已拉取 ${n} 个`,
+            modelsPreset: (n) => `预设 ${n} 个`,
             modelsFailed: '拉取失败',
             modelPlaceholderCb: '默认 hy4flash-free（可留空）',
             modelPlaceholderAny: '留空使用默认模型，或点选下方推荐',
@@ -3403,6 +3408,7 @@
             fetchingModels: 'Fetching…',
             fetchModels: '↻ Fetch models',
             modelsLoaded: (n) => `${n} loaded`,
+            modelsPreset: (n) => `${n} presets`,
             modelsFailed: 'Fetch failed',
             modelPlaceholderCb: 'Default: hy4flash-free (optional)',
             modelPlaceholderAny: 'Leave blank for default or pick below',
@@ -3646,6 +3652,8 @@
           settingsModels: [],
           settingsModelsBusy: false,
           settingsModelsTip: '',
+          settingsModelsWarn: false,
+          settingsModelsSeq: 0,
           settingsSaving: false,
           projectModal: null,
           loading: true,
@@ -4893,6 +4901,47 @@
           }
         }
 
+        function getFilteredSettingsModels(d) {
+          const fetched = [...new Set(state.settingsModels.filter(Boolean))]
+          const q = (d?.model || '').trim().toLowerCase()
+          if (!q || fetched.some((m) => m.toLowerCase() === q)) return fetched.slice(0, 80)
+          const matched = fetched.filter((m) => m.toLowerCase().includes(q))
+          return (matched.length > 0 ? matched : fetched).slice(0, 80)
+        }
+
+        function renderModelSuggestionsHtml(d) {
+          const list = getFilteredSettingsModels(d)
+          if (list.length === 0) return ''
+          return list
+            .map(
+              (m) => `<button type="button" class="model-chip ${d.model === m ? 'selected' : ''}" data-action="pick-ai-model" data-model="${esc(m)}" title="${esc(m)}">${esc(m)}</button>`
+            )
+            .join('')
+        }
+
+        function syncSettingsModelsUi() {
+          const modal = $modalLayer.querySelector('[data-settings-modal="1"]')
+          if (!modal || !state.settingsDraft) return
+          const dict = L()
+          const tipEl = modal.querySelector('[data-role="model-fetch-tip"]')
+          const btnEl = modal.querySelector('[data-role="fetch-models-btn"]')
+          const listEl = modal.querySelector('[data-role="model-suggestions"]')
+          if (tipEl) {
+            tipEl.textContent = state.settingsModelsTip || ''
+            tipEl.classList.toggle('warn', Boolean(state.settingsModelsWarn))
+            tipEl.style.display = state.settingsModelsTip ? '' : 'none'
+          }
+          if (btnEl) {
+            btnEl.disabled = state.settingsModelsBusy
+            btnEl.textContent = state.settingsModelsBusy ? dict.fetchingModels : dict.fetchModels
+          }
+          if (listEl) {
+            const html = renderModelSuggestionsHtml(state.settingsDraft)
+            listEl.innerHTML = html
+            listEl.style.display = html ? '' : 'none'
+          }
+        }
+
         function renderSettingsModalHtml() {
           const d = state.settingsDraft || {
             mode: state.aiSettings.mode || 'off',
@@ -4917,7 +4966,7 @@
           const savedMasked = !d.clearApiKey
             ? (state.aiSettings.apiKeysMasked?.[presetId] || (presetId === detectHttpPresetId(state.aiSettings.apiBase) ? state.aiSettings.apiKeyMasked : ''))
             : ''
-          const modelSuggestions = [...new Set([d.model, ...state.settingsModels].filter(Boolean))].slice(0, 12)
+          const modelSuggestionsHtml = renderModelSuggestionsHtml(d)
 
           return `
             <div class="modal-backdrop" data-backdrop-settings="1">
@@ -4991,20 +5040,12 @@
                           <div class="drawer-label-row">
                             <span class="drawer-label">${esc(dict.modelLabel)}</span>
                             <div style="display:inline-flex;align-items:center;gap:6px">
-                              ${state.settingsModelsTip ? `<span class="drawer-meta">${esc(state.settingsModelsTip)}</span>` : ''}
-                              <button type="button" class="drawer-link" style="color:var(--accent)" data-action="fetch-ai-models" ${state.settingsModelsBusy ? 'disabled' : ''}>${esc(state.settingsModelsBusy ? dict.fetchingModels : dict.fetchModels)}</button>
+                              <span class="drawer-meta ${state.settingsModelsWarn ? 'warn' : ''}" data-role="model-fetch-tip" style="display:${state.settingsModelsTip ? '' : 'none'}">${esc(state.settingsModelsTip || '')}</span>
+                              <button type="button" class="drawer-link" style="color:var(--accent)" data-role="fetch-models-btn" data-action="fetch-ai-models" ${state.settingsModelsBusy ? 'disabled' : ''}>${esc(state.settingsModelsBusy ? dict.fetchingModels : dict.fetchModels)}</button>
                             </div>
                           </div>
                           <input class="field" data-settings-field="model" placeholder="${esc(d.mode === 'cli_codebuddy' ? dict.modelPlaceholderCb : dict.modelPlaceholderAny)}" value="${esc(d.model || '')}" autocomplete="off" />
-                          ${
-                            modelSuggestions.length > 0
-                              ? `<div class="model-suggestions">${modelSuggestions
-                                  .map(
-                                    (m) => `<button type="button" class="model-chip ${d.model === m ? 'selected' : ''}" data-action="pick-ai-model" data-model="${esc(m)}" title="${esc(m)}">${esc(m)}</button>`
-                                  )
-                                  .join('')}</div>`
-                              : ''
-                          }
+                          <div class="model-suggestions" data-role="model-suggestions" style="display:${modelSuggestionsHtml ? '' : 'none'}">${modelSuggestionsHtml}</div>
                         </div>`
                       : ''
                   }
@@ -5686,8 +5727,11 @@
           state.settingsReturnEditKey = returnEditKey
           state.settingsOpen = true
           state.settingsDirty = false
+          state.settingsModelsSeq += 1
           state.settingsModels = []
+          state.settingsModelsBusy = false
           state.settingsModelsTip = ''
+          state.settingsModelsWarn = false
           state.settingsDraft = {
             mode: state.aiSettings.mode || 'off',
             model: state.aiSettings.model || '',
@@ -5710,6 +5754,8 @@
 
         function closeSettingsModal() {
           const returnKey = state.settingsReturnEditKey
+          state.settingsModelsSeq += 1
+          state.settingsModelsBusy = false
           state.settingsOpen = false
           state.settingsDirty = false
           state.settingsDraft = null
@@ -5722,32 +5768,54 @@
         }
 
         async function fetchSettingsModels() {
-          if (!state.settingsDraft || state.settingsDraft.mode === 'off' || state.settingsModelsBusy) return
+          if (!state.settingsDraft || state.settingsDraft.mode === 'off') return
+          const seq = ++state.settingsModelsSeq
+          const targetMode = state.settingsDraft.mode
           const dict = L()
           state.settingsModelsBusy = true
           state.settingsModelsTip = ''
-          renderEditModal(true)
+          state.settingsModelsWarn = false
+          syncSettingsModelsUi()
           try {
             const res = await window.orca.plugin.request(
               'history.listAiModels',
               {
-                mode: state.settingsDraft.mode,
-                apiBase: state.settingsDraft.apiBase,
-                apiKey: state.settingsDraft.apiKeyInput || undefined
+                mode: targetMode,
+                model: (state.settingsDraft.model || '').trim(),
+                apiBase: (state.settingsDraft.apiBase || '').trim(),
+                apiKey: state.settingsDraft.apiKeyInput || undefined,
+                clearApiKey: Boolean(state.settingsDraft.clearApiKey)
               },
               { timeoutMs: 12000 }
             )
+            if (seq !== state.settingsModelsSeq || !state.settingsOpen || !state.settingsDraft || state.settingsDraft.mode !== targetMode) {
+              return
+            }
             if (res.ok) {
               state.settingsModels = res.models || []
-              state.settingsModelsTip = dict.modelsLoaded(state.settingsModels.length)
+              if (res.warning) {
+                state.settingsModelsTip = res.warning
+                state.settingsModelsWarn = true
+              } else {
+                state.settingsModelsTip =
+                  res.source === 'preset'
+                    ? dict.modelsPreset(state.settingsModels.length)
+                    : dict.modelsLoaded(state.settingsModels.length)
+                state.settingsModelsWarn = false
+              }
             } else {
               state.settingsModelsTip = res.error || dict.modelsFailed
+              state.settingsModelsWarn = true
             }
           } catch (err) {
+            if (seq !== state.settingsModelsSeq || !state.settingsOpen) return
             state.settingsModelsTip = err?.message || dict.modelsFailed
+            state.settingsModelsWarn = true
           } finally {
-            state.settingsModelsBusy = false
-            if (state.settingsOpen) renderEditModal(true)
+            if (seq === state.settingsModelsSeq) {
+              state.settingsModelsBusy = false
+              if (state.settingsOpen) syncSettingsModelsUi()
+            }
           }
         }
 
@@ -7458,6 +7526,9 @@
             if (field === 'apiKeyInput' && settingsInput.value.trim()) {
               state.settingsDraft.clearApiKey = false
             }
+            if (field === 'model') {
+              syncSettingsModelsUi()
+            }
             return
           }
           const input = e.target.closest('input[data-field]')
@@ -7699,10 +7770,13 @@
             const nextMode = actBtn.dataset.mode
             if (nextMode && state.settingsDraft.mode !== nextMode) {
               state.settingsDirty = true
+              state.settingsModelsSeq += 1
+              state.settingsModelsBusy = false
               state.settingsDraft.mode = nextMode
               state.settingsDraft.model = ''
               state.settingsModels = []
               state.settingsModelsTip = ''
+              state.settingsModelsWarn = false
               renderEditModal(true)
               if (nextMode !== 'off') void fetchSettingsModels()
             }
@@ -7712,13 +7786,18 @@
             const preset = AI_HTTP_PRESETS.find((p) => p.id === actBtn.dataset.preset)
             if (preset) {
               state.settingsDirty = true
+              state.settingsModelsSeq += 1
+              state.settingsModelsBusy = false
               state.settingsDraft.apiBase = preset.apiBase
               state.settingsDraft.model = preset.model
               state.settingsDraft.apiKeyInput = ''
               state.settingsDraft.clearApiKey = false
               state.settingsModels = preset.model ? [preset.model] : []
               state.settingsModelsTip = ''
+              state.settingsModelsWarn = false
               renderEditModal(true)
+              const hasSaved = Boolean(state.aiSettings.apiKeysMasked?.[preset.id])
+              if (!preset.needsKey || hasSaved) void fetchSettingsModels()
             }
             return
           }
@@ -7736,16 +7815,9 @@
           if (action === 'pick-ai-model' && state.settingsDraft) {
             state.settingsDirty = true
             state.settingsDraft.model = actBtn.dataset.model || ''
-            renderEditModal(true)
-            return
-          }
-          if (action === 'set-ui-lang' && state.settingsDraft) {
-            const nextLang = actBtn.dataset.lang
-            if (nextLang === 'auto' || nextLang === 'en' || nextLang === 'zh') {
-              state.settingsDirty = true
-              state.settingsDraft.uiLanguage = nextLang
-              renderEditModal(true)
-            }
+            const modelInput = $modalLayer.querySelector('input[data-settings-field="model"]')
+            if (modelInput) modelInput.value = state.settingsDraft.model
+            syncSettingsModelsUi()
             return
           }
           if (action === 'set-context-turns') {

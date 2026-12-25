@@ -1856,9 +1856,17 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
       const overridePatch: AiSettingsPatch = {}
       if (input?.mode && (AI_ENGINE_MODES as readonly string[]).includes(input.mode)) {
         overridePatch.mode = input.mode
+        if (input.mode !== stored.mode && input.model === undefined) {
+          overridePatch.model = ''
+        }
       }
+      if (typeof input?.model === 'string') overridePatch.model = input.model
       if (typeof input?.apiBase === 'string') overridePatch.apiBase = input.apiBase
-      if (typeof input?.apiKey === 'string' && input.apiKey.trim()) overridePatch.apiKey = input.apiKey
+      if (input?.clearApiKey === true) {
+        overridePatch.clearApiKey = true
+      } else if (typeof input?.apiKey === 'string' && input.apiKey.trim()) {
+        overridePatch.apiKey = input.apiKey
+      }
       const effective = applyAiSettingsPatch(stored, overridePatch)
       try {
         return await listAvailableAiModels({

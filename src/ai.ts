@@ -2,7 +2,7 @@
 // Modeled after orca-video-reader's Quarantined Reader: zero hardcoded vendor lock-in,
 // supports local agent CLIs (Codex, Antigravity, Claude Code, CodeBuddy) and any OpenAI-compatible HTTP API / Ollama.
 
-import { execFileSync, spawn } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { chmod, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
@@ -131,12 +131,14 @@ export type AiSettingsPatch = {
 
 export type ListAiModelsInput = {
   mode?: AiEngineMode
+  model?: string
   apiBase?: string
   apiKey?: string
+  clearApiKey?: boolean
 }
 
 export type ListAiModelsResult =
-  | { ok: true; source: string; models: string[] }
+  | { ok: true; source: string; models: string[]; warning?: string }
   | { ok: false; error: string; models: string[] }
 
 export type AiSettingsUpdateResult =
@@ -904,29 +906,120 @@ function dedupeModels(list: readonly string[]): string[] {
   return out
 }
 
+async function fetchOpenAiModelsDetailed(
+  apiBase: string,
+  apiKey: string,
+  fetchImpl: typeof fetch
+): Promise<{ models: string[]; error?: string }> {
+  const base = String(apiBase || '').trim().replace(/\/+$/, '')
+  if (!base) return { models: [], error: '未填写 API Base URL' }
+  const isLocal = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(base)
+  if (!isLocal && !/^https:\/\//i.test(base)) {
+    return { models: [], error: '地址须为 https:// 或本机 localhost' }
+  }
+  const url = /\/v\d+$/i.test(base) ? `${base}/models` : `${base}/v1/models`
+  const headers: Record<string, string> = {}
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`
+  const extractList = (data: { data?: unknown[]; models?: unknown[] }): string[] => {
+    const arr = Array.isArray(data?.data) ? data.data : Array.isArray(data?.models) ? data.models : []
+    return arr
+      .map((x) => {
+        if (typeof x === 'string') return x.trim()
+        if (isRecord(x)) return String(x.id || x.name || '').trim()
+        return ''
+      })
+      .filter(Boolean)
+  }
+
+  let primaryError = ''
+  try {
+    const res = await fetchImpl(url, { headers, signal: AbortSignal.timeout(6000) })
+    if (res.ok) {
+      const data = (await res.json()) as { data?: unknown[]; models?: unknown[] }
+      const models = extractList(data)
+      if (models.length > 0) return { models }
+      primaryError = '接口返回空列表'
+    } else if (res.status === 401 || res.status === 403) {
+      primaryError = apiKey ? `鉴权失败 (${res.status})` : '需先填写 API Key'
+    } else {
+      primaryError = `HTTP ${res.status}`
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    primaryError = /abort|timeout/i.test(msg) ? '请求超时' : isLocal ? '本机服务未启动' : clipText(msg, 48) ?? '网络错误'
+  }
+
+  // Ollama fallback: /api/tags when /v1/models is unavailable
+  if (isLocal) {
+    try {
+      const origin = base.replace(/\/v\d+$/i, '')
+      const res = await fetchImpl(`${origin}/api/tags`, { signal: AbortSignal.timeout(4000) })
+      if (res.ok) {
+        const data = (await res.json()) as { models?: unknown[] }
+        const models = extractList(data)
+        if (models.length > 0) return { models }
+      }
+    } catch {
+      // ignore fallback failure
+    }
+  }
+  return { models: [], error: primaryError || '拉取失败' }
+}
+
 async function fetchOpenAiModels(
   apiBase: string,
   apiKey: string,
   fetchImpl: typeof fetch
 ): Promise<string[]> {
-  const base = String(apiBase || '').trim().replace(/\/+$/, '')
-  if (!base) return []
-  const isLocal = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(base)
-  if (!isLocal && !/^https:\/\//i.test(base)) return []
-  const url = /\/v\d+$/i.test(base) ? `${base}/models` : `${base}/v1/models`
-  const headers: Record<string, string> = {}
-  if (apiKey) headers.Authorization = `Bearer ${apiKey}`
-  const res = await fetchImpl(url, { headers, signal: AbortSignal.timeout(6000) })
-  if (!res.ok) return []
-  const data = (await res.json()) as { data?: unknown[]; models?: unknown[] }
-  const arr = Array.isArray(data?.data) ? data.data : Array.isArray(data?.models) ? data.models : []
-  return arr
-    .map((x) => {
-      if (typeof x === 'string') return x.trim()
-      if (isRecord(x)) return String(x.id || x.name || '').trim()
-      return ''
+  const res = await fetchOpenAiModelsDetailed(apiBase, apiKey, fetchImpl)
+  return res.models
+}
+
+function runQuickCliStdout(
+  binPath: string,
+  args: readonly string[],
+  timeoutMs = 4000
+): Promise<{ stdout: string; timedOut: boolean }> {
+  return new Promise((resolve) => {
+    let stdout = ''
+    let settled = false
+    let timedOut = false
+    let child: ReturnType<typeof spawn>
+    try {
+      child = spawn(binPath, [...args], {
+        stdio: ['ignore', 'pipe', 'ignore'],
+        windowsHide: true
+      })
+    } catch {
+      resolve({ stdout: '', timedOut: false })
+      return
+    }
+    const done = (): void => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve({ stdout, timedOut })
+    }
+    const timer = setTimeout(() => {
+      timedOut = true
+      try {
+        child.kill()
+      } catch {}
+      done()
+    }, timeoutMs)
+    child.stdout?.setEncoding('utf8')
+    child.stdout?.on('data', (chunk: string) => {
+      stdout += chunk
+      if (stdout.length > 256 * 1024) {
+        try {
+          child.kill()
+        } catch {}
+        done()
+      }
     })
-    .filter(Boolean)
+    child.on('error', done)
+    child.on('close', done)
+  })
 }
 
 export async function listAvailableAiModels(options: {
@@ -944,25 +1037,29 @@ export async function listAvailableAiModels(options: {
 
   if (mode === 'http') {
     const cfg = resolveHttpConfig(settings)
-    try {
-      const remote = await fetchOpenAiModels(cfg.apiBase, cfg.apiKey, fetchFn)
-      if (remote.length > 0) {
-        return {
-          ok: true,
-          source: 'remote',
-          models: dedupeModels([cfg.model, ...remote]).slice(0, 80)
-        }
+    const slot = detectHttpPresetSlot(cfg.apiBase)
+    const activePreset = AI_HTTP_PRESETS.find((p) => p.id === slot)
+    if (!cfg.isLocal && !cfg.apiKey && activePreset?.needsKey !== false) {
+      return {
+        ok: true,
+        source: 'preset',
+        models: dedupeModels([cfg.model, activePreset?.model || '']),
+        warning: '需先填写 API Key'
       }
-    } catch {
-      // fall through to curated presets
+    }
+    const remote = await fetchOpenAiModelsDetailed(cfg.apiBase, cfg.apiKey, fetchFn)
+    if (remote.models.length > 0) {
+      return {
+        ok: true,
+        source: 'remote',
+        models: dedupeModels([cfg.model, ...remote.models]).slice(0, 80)
+      }
     }
     return {
       ok: true,
       source: 'preset',
-      models: dedupeModels([
-        cfg.model,
-        ...AI_HTTP_PRESETS.map((p) => p.model).filter(Boolean)
-      ])
+      models: dedupeModels([cfg.model, activePreset?.model || '']),
+      warning: remote.error || '无法连接模型列表接口'
     }
   }
 
@@ -1022,18 +1119,15 @@ export async function listAvailableAiModels(options: {
     }
   }
 
-  // cli_agy
+  // cli_agy (async non-blocking with 4s cap so a hung `agy models` never freezes the worker)
   const found: string[] = []
+  let timedOut = false
   try {
     const detected = options.clis ?? detectAiClis(homeDir)
     if (detected.agy.ready && detected.agy.path) {
-      const out = execFileSync(detected.agy.path, ['models'], {
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore'],
-        timeout: 6000,
-        windowsHide: true
-      })
-      for (const line of String(out || '').split(/\r?\n/)) {
+      const res = await runQuickCliStdout(detected.agy.path, ['models'], 4000)
+      timedOut = res.timedOut
+      for (const line of String(res.stdout || '').split(/\r?\n/)) {
         const m = line.trim().match(/^([a-zA-Z0-9._/-]{3,60})\b/)
         if (m && !/^(Model|Name|Fetching|Available|ID|---)/i.test(m[1])) {
           found.push(m[1])
@@ -1046,6 +1140,7 @@ export async function listAvailableAiModels(options: {
   return {
     ok: true,
     source: found.length > 0 ? 'cli' : 'preset',
-    models: dedupeModels([settings.model, ...found, 'flash_lite', 'flash', 'pro']).slice(0, 80)
+    models: dedupeModels([settings.model, ...found, 'flash_lite', 'flash', 'pro']).slice(0, 80),
+    ...(found.length === 0 && timedOut ? { warning: 'CLI 响应超时，已显示推荐项' } : {})
   }
 }

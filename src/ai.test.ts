@@ -259,7 +259,23 @@ test('listAvailableAiModels fetches remote HTTP models and falls back to presets
   })
   assert.equal(fallback.ok, true)
   assert.equal(fallback.source, 'preset')
-  assert.ok(fallback.models.includes('deepseek-chat'))
+  assert.deepEqual(fallback.models, ['deepseek-chat'])
+  if (fallback.ok) {
+    assert.ok(fallback.warning && fallback.warning.length > 0, 'fallback should explain fetch failure')
+  }
+
+  // HTTP mode without API key warns instead of mixing unrelated provider presets
+  const noKeyHttp = await listAvailableAiModels({
+    mode: 'http',
+    settings: applyAiSettingsPatch(defaultStoredAiSettings(), {
+      mode: 'http',
+      apiBase: 'https://api.openai.com/v1'
+    })
+  })
+  assert.equal(noKeyHttp.ok, true)
+  assert.equal(noKeyHttp.source, 'preset')
+  assert.deepEqual(noKeyHttp.models, ['gpt-4o-mini'])
+  if (noKeyHttp.ok) assert.match(noKeyHttp.warning ?? '', /API Key/)
   assert.equal(
     parseCodebuddyJsonResult(JSON.stringify([{ type: 'result', is_error: false, result: 'ok' }]), ''),
     'ok'
