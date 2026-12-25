@@ -81,6 +81,7 @@ import {
   type BatchUpdateItem,
   type BatchUpdateResult,
   type BotAvatarResult,
+  type CancelAiNamingResult,
   type ChatExcerpt,
   type ChatMetaPatch,
   type ClearResult,
@@ -96,6 +97,7 @@ import {
   type HistoryBatchGenerateLabelsInput,
   type HistoryBatchUpdateInput,
   type HistoryBotAvatarInput,
+  type HistoryCancelAiNamingInput,
   type HistoryClearInput,
   type HistoryCreateProjectInput,
   type HistoryDeleteProjectInput,
@@ -227,10 +229,15 @@ export async function readLocalSessionExcerpts(
       ) => { prepare: (sql: string) => { all: (...params: unknown[]) => unknown[] }; close: () => void }
     }
     db = new sqlite.DatabaseSync(dbPath, { readOnly: true, timeout: 1500 })
-    const listOpeningRows = db.prepare(
+    const listHeadRows = db.prepare(
       `SELECT ordinal, message_role, payload_json FROM journal_items
        WHERE session_id = ? AND hidden = 0 AND subagent_row = 0 AND message_role IN ('user', 'assistant')
-       ORDER BY ordinal ASC LIMIT 64`
+       ORDER BY ordinal ASC LIMIT 32`
+    )
+    const listTailRows = db.prepare(
+      `SELECT ordinal, message_role, payload_json FROM journal_items
+       WHERE session_id = ? AND hidden = 0 AND subagent_row = 0 AND message_role IN ('user', 'assistant')
+       ORDER BY ordinal DESC LIMIT 32`
     )
     const listRoleOrdinals = db.prepare(
       `SELECT ordinal FROM journal_items
@@ -323,24 +330,52 @@ export async function readLocalSessionExcerpts(
         }
 
         if (maxExcerpts <= 4) {
-          // Opening-turn mode (default First 4): capture the earliest substantive turns that set the topic.
-          const openingRows = listOpeningRows.all(sid) as DetailRow[]
-          const picked: ChatExcerpt[] = []
-          const seen = new Set<string>()
-          for (const row of openingRows) {
-            const role = row.message_role === 'user' || row.message_role === 'assistant' ? row.message_role : null
-            if (!role) continue
-            const text = extractJournalMessageText(row.payload_json)
-            if (isLowSignalSnippet(text)) continue
-            const clipped = clipText(text, 160)
-            if (!clipped) continue
-            const dedupeKey = `${role}:${clipped}`
-            if (seen.has(dedupeKey)) continue
-            seen.add(dedupeKey)
-            picked.push({ role, text: clipped })
-            if (picked.length >= maxExcerpts) break
+          // Head & tail mode (default 首尾 4 条): earliest 2 + latest 2 substantive turns chronologically.
+          const parseMixed = (rows: readonly DetailRow[]): IndexedExcerpt[] => {
+            const items: IndexedExcerpt[] = []
+            for (const row of rows) {
+              const ord = typeof row.ordinal === 'number' && Number.isFinite(row.ordinal) ? row.ordinal : -1
+              if (ord < 0) continue
+              const role = row.message_role === 'user' || row.message_role === 'assistant' ? row.message_role : null
+              if (!role) continue
+              const text = extractJournalMessageText(row.payload_json)
+              if (isLowSignalSnippet(text)) continue
+              const clipped = clipText(text, 160)
+              if (!clipped) continue
+              items.push({ ordinal: ord, role, text: clipped })
+            }
+            return items
           }
-          if (picked.length > 0) out[sid] = picked
+
+          const headValid = parseMixed(listHeadRows.all(sid) as DetailRow[])
+          const tailValid = parseMixed(listTailRows.all(sid) as DetailRow[]).reverse()
+          const byOrd = new Map<number, IndexedExcerpt>()
+          const headQuota = Math.ceil(maxExcerpts / 2)
+          const tailQuota = maxExcerpts - headQuota
+
+          for (const item of headValid) {
+            if (byOrd.size >= headQuota) break
+            byOrd.set(item.ordinal, item)
+          }
+          let addedTail = 0
+          for (let i = tailValid.length - 1; i >= 0 && addedTail < tailQuota; i--) {
+            const item = tailValid[i]
+            if (byOrd.has(item.ordinal)) continue
+            byOrd.set(item.ordinal, item)
+            addedTail += 1
+          }
+          // Backfill if overlap left fewer than maxExcerpts items.
+          for (const item of headValid) {
+            if (byOrd.size >= maxExcerpts) break
+            if (!byOrd.has(item.ordinal)) byOrd.set(item.ordinal, item)
+          }
+          for (let i = tailValid.length - 1; i >= 0 && byOrd.size < maxExcerpts; i--) {
+            const item = tailValid[i]
+            if (!byOrd.has(item.ordinal)) byOrd.set(item.ordinal, item)
+          }
+
+          const picked = [...byOrd.values()].sort((a, b) => a.ordinal - b.ordinal)
+          if (picked.length > 0) out[sid] = picked.map(({ role, text }) => ({ role, text }))
           continue
         }
 
@@ -1064,6 +1099,7 @@ export type ProjectHistory = {
     input: HistoryBatchGenerateLabelsInput,
     signal?: AbortSignal
   ): Promise<BatchGenerateLabelsResult>
+  cancelAiNaming(input?: HistoryCancelAiNamingInput): CancelAiNamingResult
   getAiSettings(): Promise<PublicAiSettings>
   updateAiSettings(patch: AiSettingsPatch): Promise<AiSettingsUpdateResult>
   listAiModels(input?: ListAiModelsInput): Promise<ListAiModelsResult>
@@ -1144,6 +1180,42 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
   let knownBotNames: string[] = []
   let knownRepoProjects: string[] = []
   let checkedCacheForBots = false
+  let aiReqSeq = 0
+  const activeAiRequests = new Map<string, { scope: 'single' | 'batch'; controller: AbortController }>()
+
+  const beginAiRequest = (
+    scope: 'single' | 'batch',
+    rawId?: unknown,
+    parentSignal?: AbortSignal
+  ): { reqId: string; signal: AbortSignal; cleanup: () => void } => {
+    const cleanedId = typeof rawId === 'string' ? rawId.trim().slice(0, 80) : ''
+    const reqId = cleanedId || `${scope}:${++aiReqSeq}`
+    const prev = activeAiRequests.get(reqId)
+    if (prev) {
+      prev.controller.abort()
+      activeAiRequests.delete(reqId)
+    }
+    const controller = new AbortController()
+    const onParentAbort = (): void => {
+      controller.abort()
+    }
+    if (parentSignal?.aborted) {
+      controller.abort()
+    } else if (parentSignal) {
+      parentSignal.addEventListener('abort', onParentAbort, { once: true })
+    }
+    activeAiRequests.set(reqId, { scope, controller })
+    return {
+      reqId,
+      signal: controller.signal,
+      cleanup: () => {
+        if (parentSignal) parentSignal.removeEventListener('abort', onParentAbort)
+        if (activeAiRequests.get(reqId)?.controller === controller) {
+          activeAiRequests.delete(reqId)
+        }
+      }
+    }
+  }
 
   const discoverPluginKey = async (signal?: AbortSignal): Promise<string | null> => {
     try {
@@ -1814,59 +1886,66 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
         }
       }
 
-      const effectiveTurns =
-        input.contextTurns !== undefined
-          ? normalizeContextTurns(input.contextTurns, aiSettings.contextTurns)
-          : aiSettings.contextTurns
-      const providedExcerpts = Array.isArray(input.excerpts)
-        ? (input.excerpts as ChatExcerpt[])
-        : undefined
-      const loadedExcerpts =
-        providedExcerpts && providedExcerpts.length > 0
-          ? providedExcerpts
-          : (await readExcerpts([checked.values.chatId], effectiveTurns))[checked.values.chatId]
-      const ctx = extractLabelContext(
-        {
-          bot: checked.values.bot,
-          chatId: checked.values.chatId,
-          title: typeof input.title === 'string' ? input.title : null,
-          projects: Array.isArray(input.projects)
-            ? input.projects.filter((p): p is string => typeof p === 'string')
-            : [],
-          lastAsked: typeof input.lastAsked === 'string' ? input.lastAsked : null,
-          lastSaid: typeof input.lastSaid === 'string' ? input.lastSaid : null,
-          excerpts: loadedExcerpts,
-          home: Boolean(input.home)
-        },
-        effectiveTurns,
-        effectiveTurns === AI_CONTEXT_ALL ? { charBudget: ALL_CONTEXT_SINGLE_CHAR_BUDGET } : undefined
-      )
-
-      if (!ctx.hasSubstantiveContent) {
-        const fb = fallbackLabelForChat(ctx)
-        if (fb) return { ok: true, label: fb, model: 'rule-fallback', source: 'fallback' }
-        return {
-          ok: false,
-          error: '该对话暂无足够问答内容可供 AI 提炼标题',
-          code: 'insufficient_context'
-        }
-      }
-
-      const lang: 'zh' | 'en' =
-        input.lang === 'en' || input.lang === 'zh'
-          ? input.lang
-          : aiSettings.uiLanguage === 'en'
-            ? 'en'
-            : 'zh'
-      const userPrompt = buildSingleLabelPrompt(ctx, lang)
+      const req = beginAiRequest('single', input.requestId, signal)
       try {
+        const effectiveTurns =
+          input.contextTurns !== undefined
+            ? normalizeContextTurns(input.contextTurns, aiSettings.contextTurns)
+            : aiSettings.contextTurns
+        const providedExcerpts = Array.isArray(input.excerpts)
+          ? (input.excerpts as ChatExcerpt[])
+          : undefined
+        const loadedExcerpts =
+          providedExcerpts && providedExcerpts.length > 0
+            ? providedExcerpts
+            : (await readExcerpts([checked.values.chatId], effectiveTurns))[checked.values.chatId]
+        if (req.signal.aborted) {
+          return { ok: false, error: '已取消 AI 起名', code: 'aborted' }
+        }
+        const ctx = extractLabelContext(
+          {
+            bot: checked.values.bot,
+            chatId: checked.values.chatId,
+            title: typeof input.title === 'string' ? input.title : null,
+            projects: Array.isArray(input.projects)
+              ? input.projects.filter((p): p is string => typeof p === 'string')
+              : [],
+            lastAsked: typeof input.lastAsked === 'string' ? input.lastAsked : null,
+            lastSaid: typeof input.lastSaid === 'string' ? input.lastSaid : null,
+            excerpts: loadedExcerpts,
+            home: Boolean(input.home)
+          },
+          effectiveTurns,
+          effectiveTurns === AI_CONTEXT_ALL ? { charBudget: ALL_CONTEXT_SINGLE_CHAR_BUDGET } : undefined
+        )
+
+        if (!ctx.hasSubstantiveContent) {
+          const fb = fallbackLabelForChat(ctx)
+          if (fb) return { ok: true, label: fb, model: 'rule-fallback', source: 'fallback' }
+          return {
+            ok: false,
+            error: '该对话暂无足够问答内容可供 AI 提炼标题',
+            code: 'insufficient_context'
+          }
+        }
+
+        const lang: 'zh' | 'en' =
+          input.lang === 'en' || input.lang === 'zh'
+            ? input.lang
+            : aiSettings.uiLanguage === 'en'
+              ? 'en'
+              : 'zh'
+        const userPrompt = buildSingleLabelPrompt(ctx, lang)
         const startedAt = Date.now()
         const out = await runAi({
           settings: aiSettings,
           systemPrompt: aiLabelSystemPromptFor(lang),
           userPrompt,
-          signal
+          signal: req.signal
         })
+        if (req.signal.aborted) {
+          return { ok: false, error: '已取消 AI 起名', code: 'aborted' }
+        }
         const label = sanitizeGeneratedLabel(out.raw)
         if (!label) {
           return { ok: false, error: '模型返回了空标题', code: 'empty_output' }
@@ -1874,9 +1953,19 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
         log(`history.generateLabel ok via ${out.provider}/${out.model} in ${Date.now() - startedAt}ms -> "${label}"`)
         return { ok: true, label, model: out.model, source: 'ai' }
       } catch (error) {
-        const code = error instanceof AiRunError ? error.code : errorCodeOf(error, 'ai_failed')
+        const code = req.signal.aborted
+          ? 'aborted'
+          : error instanceof AiRunError
+            ? error.code
+            : errorCodeOf(error, 'ai_failed')
         log(`history.generateLabel failed (${code}): ${messageOf(error)}`)
-        return { ok: false, error: messageOf(error), code }
+        return {
+          ok: false,
+          error: code === 'aborted' ? '已取消 AI 起名' : messageOf(error),
+          code
+        }
+      } finally {
+        req.cleanup()
       }
     },
 
@@ -1919,78 +2008,82 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
         validRawItems.push({ bot: checked.values.bot, chatId: checked.values.chatId, raw: rawItem })
       }
 
-      const effectiveTurns =
-        input.contextTurns !== undefined
-          ? normalizeContextTurns(input.contextTurns, aiSettings.contextTurns)
-          : aiSettings.contextTurns
-      const idsToLoad = validRawItems
-        .filter((item) => !Array.isArray(item.raw.excerpts) || item.raw.excerpts.length === 0)
-        .map((item) => item.chatId)
-      const excerptsBySession =
-        idsToLoad.length > 0 ? await readExcerpts(idsToLoad, effectiveTurns) : {}
+      const req = beginAiRequest('batch', input.requestId, signal)
+      try {
+        const effectiveTurns =
+          input.contextTurns !== undefined
+            ? normalizeContextTurns(input.contextTurns, aiSettings.contextTurns)
+            : aiSettings.contextTurns
+        const idsToLoad = validRawItems
+          .filter((item) => !Array.isArray(item.raw.excerpts) || item.raw.excerpts.length === 0)
+          .map((item) => item.chatId)
+        const excerptsBySession =
+          idsToLoad.length > 0 ? await readExcerpts(idsToLoad, effectiveTurns) : {}
+        if (req.signal.aborted) {
+          return { ok: false, error: '已取消批量 AI 起名', code: 'aborted' }
+        }
 
-      for (const item of validRawItems) {
-        const key = jointKey(item.bot, item.chatId)
-        const rawItem = item.raw
-        const itemExcerpts =
-          Array.isArray(rawItem.excerpts) && rawItem.excerpts.length > 0
-            ? (rawItem.excerpts as ChatExcerpt[])
-            : excerptsBySession[item.chatId]
-        const ctx = extractLabelContext(
-          {
-            bot: item.bot,
-            chatId: item.chatId,
-            title: typeof rawItem.title === 'string' ? rawItem.title : null,
-            projects: Array.isArray(rawItem.projects)
-              ? rawItem.projects.filter((p): p is string => typeof p === 'string')
-              : [],
-            lastAsked: typeof rawItem.lastAsked === 'string' ? rawItem.lastAsked : null,
-            lastSaid: typeof rawItem.lastSaid === 'string' ? rawItem.lastSaid : null,
-            excerpts: itemExcerpts,
-            home: Boolean(rawItem.home)
-          } as GenerateLabelChatInput,
-          effectiveTurns,
-          effectiveTurns === AI_CONTEXT_ALL ? { charBudget: ALL_CONTEXT_BATCH_ITEM_CHAR_BUDGET } : undefined
-        )
+        for (const item of validRawItems) {
+          const key = jointKey(item.bot, item.chatId)
+          const rawItem = item.raw
+          const itemExcerpts =
+            Array.isArray(rawItem.excerpts) && rawItem.excerpts.length > 0
+              ? (rawItem.excerpts as ChatExcerpt[])
+              : excerptsBySession[item.chatId]
+          const ctx = extractLabelContext(
+            {
+              bot: item.bot,
+              chatId: item.chatId,
+              title: typeof rawItem.title === 'string' ? rawItem.title : null,
+              projects: Array.isArray(rawItem.projects)
+                ? rawItem.projects.filter((p): p is string => typeof p === 'string')
+                : [],
+              lastAsked: typeof rawItem.lastAsked === 'string' ? rawItem.lastAsked : null,
+              lastSaid: typeof rawItem.lastSaid === 'string' ? rawItem.lastSaid : null,
+              excerpts: itemExcerpts,
+              home: Boolean(rawItem.home)
+            } as GenerateLabelChatInput,
+            effectiveTurns,
+            effectiveTurns === AI_CONTEXT_ALL ? { charBudget: ALL_CONTEXT_BATCH_ITEM_CHAR_BUDGET } : undefined
+          )
 
-        if (ctx.hasSubstantiveContent) {
-          aiCandidates.push(ctx)
-        } else {
-          const fb = fallbackLabelForChat(ctx)
-          if (fb) {
-            fallbackItems.push({
-              key,
-              bot: ctx.bot,
-              chatId: ctx.chatId,
-              label: fb,
-              source: 'fallback'
-            })
+          if (ctx.hasSubstantiveContent) {
+            aiCandidates.push(ctx)
           } else {
-            skipped += 1
+            const fb = fallbackLabelForChat(ctx)
+            if (fb) {
+              fallbackItems.push({
+                key,
+                bot: ctx.bot,
+                chatId: ctx.chatId,
+                label: fb,
+                source: 'fallback'
+              })
+            } else {
+              skipped += 1
+            }
           }
         }
-      }
 
-      if (aiCandidates.length === 0) {
-        if (fallbackItems.length > 0) {
-          return { ok: true, items: fallbackItems, skipped, model: 'rule-fallback' }
+        if (aiCandidates.length === 0) {
+          if (fallbackItems.length > 0) {
+            return { ok: true, items: fallbackItems, skipped, model: 'rule-fallback' }
+          }
+          return {
+            ok: false,
+            error: '这些对话均无足够问答内容可供 AI 提炼标题',
+            code: 'insufficient_context'
+          }
         }
-        return {
-          ok: false,
-          error: '这些对话均无足够问答内容可供 AI 提炼标题',
-          code: 'insufficient_context'
-        }
-      }
 
-      const lang: 'zh' | 'en' =
-        input.lang === 'en' || input.lang === 'zh'
-          ? input.lang
-          : aiSettings.uiLanguage === 'en'
-            ? 'en'
-            : 'zh'
-      const batches = chunkBatchLabelCandidates(aiCandidates, effectiveTurns)
+        const lang: 'zh' | 'en' =
+          input.lang === 'en' || input.lang === 'zh'
+            ? input.lang
+            : aiSettings.uiLanguage === 'en'
+              ? 'en'
+              : 'zh'
+        const batches = chunkBatchLabelCandidates(aiCandidates, effectiveTurns)
 
-      try {
         const startedAt = Date.now()
         const aiItems: GeneratedLabelItem[] = []
         let totalSkipped = skipped
@@ -1998,14 +2091,20 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
         let usedProvider: AiEngineMode = aiSettings.mode
 
         for (const batch of batches) {
+          if (req.signal.aborted) {
+            return { ok: false, error: '已取消批量 AI 起名', code: 'aborted' }
+          }
           const expectedIds = batch.map((_, index) => `c${index + 1}`)
           const userPrompt = buildBatchLabelsPrompt(batch, lang)
           const out = await runAi({
             settings: aiSettings,
             systemPrompt: aiLabelSystemPromptFor(lang),
             userPrompt,
-            signal
+            signal: req.signal
           })
+          if (req.signal.aborted) {
+            return { ok: false, error: '已取消批量 AI 起名', code: 'aborted' }
+          }
           usedModel = out.model
           usedProvider = out.provider
           const parsed = parseBatchLabelsOutput(out.raw, expectedIds)
@@ -2033,10 +2132,46 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
         )
         return { ok: true, items: [...aiItems, ...fallbackItems], skipped: totalSkipped, model: usedModel }
       } catch (error) {
-        const code = error instanceof AiRunError ? error.code : errorCodeOf(error, 'ai_failed')
+        const code = req.signal.aborted
+          ? 'aborted'
+          : error instanceof AiRunError
+            ? error.code
+            : errorCodeOf(error, 'ai_failed')
         log(`history.batchGenerateLabels failed (${code}): ${messageOf(error)}`)
-        return { ok: false, error: messageOf(error), code }
+        return {
+          ok: false,
+          error: code === 'aborted' ? '已取消批量 AI 起名' : messageOf(error),
+          code
+        }
+      } finally {
+        req.cleanup()
       }
+    },
+
+    cancelAiNaming(input) {
+      let cancelled = 0
+      const targetId = isRecord(input) && typeof input.requestId === 'string' ? input.requestId.trim() : ''
+      if (targetId) {
+        const entry = activeAiRequests.get(targetId)
+        if (entry) {
+          entry.controller.abort()
+          activeAiRequests.delete(targetId)
+          cancelled += 1
+        }
+        return { ok: true, cancelled }
+      }
+      const scope =
+        isRecord(input) && (input.scope === 'single' || input.scope === 'batch' || input.scope === 'all')
+          ? input.scope
+          : 'all'
+      for (const [id, entry] of [...activeAiRequests.entries()]) {
+        if (scope === 'all' || entry.scope === scope) {
+          entry.controller.abort()
+          activeAiRequests.delete(id)
+          cancelled += 1
+        }
+      }
+      return { ok: true, cancelled }
     },
 
     getUiState() {
@@ -2174,6 +2309,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('history.batchGenerateLabels', (input, ctx) =>
     history.batchGenerateLabels(input, ctx.signal)
   )
+  orca.panels.handle('history.cancelAiNaming', (input) => history.cancelAiNaming(input))
   orca.panels.handle('history.getAiSettings', () => history.getAiSettings())
   orca.panels.handle('history.updateAiSettings', (input) => history.updateAiSettings(input))
   orca.panels.handle('history.listAiModels', (input) => history.listAiModels(input))

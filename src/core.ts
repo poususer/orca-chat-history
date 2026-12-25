@@ -290,6 +290,7 @@ export type GenerateLabelChatInput = {
 export type HistoryGenerateLabelInput = GenerateLabelChatInput & {
   lang?: 'zh' | 'en'
   contextTurns?: number
+  requestId?: string
 }
 
 export type GenerateLabelResult =
@@ -300,6 +301,17 @@ export type HistoryBatchGenerateLabelsInput = {
   chats: readonly GenerateLabelChatInput[]
   lang?: 'zh' | 'en'
   contextTurns?: number
+  requestId?: string
+}
+
+export type HistoryCancelAiNamingInput = {
+  requestId?: string
+  scope?: 'single' | 'batch' | 'all'
+}
+
+export type CancelAiNamingResult = {
+  ok: true
+  cancelled: number
 }
 
 export type GeneratedLabelItem = {

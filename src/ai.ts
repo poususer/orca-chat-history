@@ -21,7 +21,7 @@ export const AI_ENGINE_MODES = [
 export type AiEngineMode = (typeof AI_ENGINE_MODES)[number]
 
 export const AI_CONTEXT_ALL = 0 as const
-export const AI_CONTEXT_TURN_OPTIONS = [4, 8, 16, AI_CONTEXT_ALL] as const
+export const AI_CONTEXT_TURN_OPTIONS = [4, AI_CONTEXT_ALL] as const
 export type AiContextTurns = (typeof AI_CONTEXT_TURN_OPTIONS)[number]
 
 export function isAllContextTurns(value: number): boolean {
@@ -170,9 +170,7 @@ export function normalizeContextTurns(value: unknown, fallback: AiContextTurns =
   const rounded = Math.round(num)
   if (rounded === 0) return AI_CONTEXT_ALL
   if (rounded < 0) return fallback
-  if (rounded <= 4) return 4
-  if (rounded <= 8) return 8
-  return 16
+  return 4
 }
 
 export function defaultStoredAiSettings(): StoredAiSettings {
@@ -281,7 +279,7 @@ export function applyAiSettingsPatch(
     next.useMultiTurnContext = true
   } else if (typeof patch.useMultiTurnContext === 'boolean') {
     next.useMultiTurnContext = true
-    next.contextTurns = patch.useMultiTurnContext ? (next.contextTurns === 4 ? 8 : next.contextTurns) : 4
+    next.contextTurns = normalizeContextTurns(next.contextTurns, 4)
   }
   if (patch.uiLanguage !== undefined && (UI_LANGUAGE_OPTIONS as readonly string[]).includes(patch.uiLanguage)) {
     next.uiLanguage = patch.uiLanguage

@@ -904,13 +904,14 @@ test('readLocalSessionExcerpts reads head/middle/tail turns from SQLite journal_
     assert.match(map.s1[0].text, /无职转生全卷小说 RAG/)
     assert.match(map.s1[map.s1.length - 1].text, /已补全原卷页码引用/)
 
-    // Opening-turn mode (default First 4): captures the earliest 4 substantive turns chronologically
+    // Head & tail mode (default 首尾 4 条): captures earliest 2 + latest 2 substantive turns chronologically
     const map4 = await readLocalSessionExcerpts(['s1'], { dbPath, maxExcerptsPerChat: 4 })
     assert.equal(map4.s1?.length, 4)
     assert.match(map4.s1[0].text, /无职转生全卷小说 RAG/)
     assert.match(map4.s1[1].text, /洛琪希角色问答链路/)
-    assert.match(map4.s1[2].text, /纯绿幕动作基准图/)
-    assert.match(map4.s1[3].text, /中段助手长日志/)
+    assert.match(map4.s1[2].text, /原卷页码与章节引用/)
+    assert.match(map4.s1[3].text, /已补全原卷页码引用/)
+    assert.equal(map4.s1.some((x) => x.text.includes('中段助手长日志')), false)
 
     // All-context mode (0): includes ALL substantive user prompts + only first/last assistant anchors (skips mid assistant bloat)
     const mapAll = await readLocalSessionExcerpts(['s1'], { dbPath, maxExcerptsPerChat: 0 })
@@ -946,7 +947,7 @@ test('readLocalSessionExcerpts reads head/middle/tail turns from SQLite journal_
         }
       }
     })
-    await history.updateAiSettings({ mode: 'cli_codebuddy', model: 'hy4flash-free', contextTurns: 8 })
+    await history.updateAiSettings({ mode: 'cli_codebuddy', model: 'hy4flash-free', contextTurns: 4 })
     const res = await history.generateLabel({
       bot: '爱夏',
       chatId: 's1',
@@ -957,7 +958,8 @@ test('readLocalSessionExcerpts reads head/middle/tail turns from SQLite journal_
     })
     assert.equal(res.ok, true)
     assert.match(capturedPrompts[0], /无职转生全卷小说 RAG/)
-    assert.match(capturedPrompts[0], /纯绿幕动作基准图/)
+    assert.match(capturedPrompts[0], /已补全原卷页码引用/)
+    assert.equal(capturedPrompts[0].includes('中段助手长日志'), false)
 
     // Explicit per-request contextTurns: 0 triggers all-user-spine mode without modifying saved settings
     capturedPrompts = []
@@ -994,6 +996,42 @@ test('readLocalSessionExcerpts reads head/middle/tail turns from SQLite journal_
       assert.equal(batchAll.items.length, 6)
     }
     assert.ok(capturedPrompts.length >= 2, `expected batch all-context to chunk into >=2 AI calls, got ${capturedPrompts.length}`)
+
+    // cancelAiNaming aborts an in-flight generateLabel request and surfaces code: 'aborted'
+    let seenAbort = false
+    const cancelHistory = createProjectHistory({
+      run: async () => '{}',
+      homeDir: home,
+      sessionDbPath: dbPath,
+      runAi: async ({ signal }) =>
+        new Promise((resolve, reject) => {
+          const onAbort = () => {
+            seenAbort = true
+            reject(new Error('aborted by test'))
+          }
+          if (signal?.aborted) {
+            onAbort()
+            return
+          }
+          signal?.addEventListener('abort', onAbort, { once: true })
+          setTimeout(() => resolve({ raw: '太晚了', model: 'm', provider: 'cli_codebuddy' }), 5000)
+        })
+    })
+    const pendingGen = cancelHistory.generateLabel({
+      bot: '爱夏',
+      chatId: 's1',
+      title: 'Home',
+      home: true,
+      requestId: 'single-cancel-test'
+    })
+    await new Promise((r) => setTimeout(r, 30))
+    const cancelRes = cancelHistory.cancelAiNaming({ requestId: 'single-cancel-test' })
+    assert.equal(cancelRes.ok, true)
+    assert.equal(cancelRes.cancelled, 1)
+    const genRes = await pendingGen
+    assert.equal(seenAbort, true)
+    assert.equal(genRes.ok, false)
+    if (!genRes.ok) assert.equal(genRes.code, 'aborted')
   } finally {
     await rm(home, { recursive: true, force: true })
   }

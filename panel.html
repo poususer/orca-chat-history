@@ -2396,6 +2396,24 @@
         box-shadow: var(--btn-shadow), 0 0 0 3px var(--accent-soft);
       }
 
+      .ai-gen-btn.is-busy,
+      .triage-action-btn.accent[data-action='batch-ai-labels'].is-busy {
+        cursor: pointer;
+      }
+
+      .ai-gen-btn.is-busy:hover:not(:disabled),
+      .triage-action-btn.accent[data-action='batch-ai-labels'].is-busy:hover:not(:disabled) {
+        border-color: rgba(220, 38, 38, 0.42);
+        background: var(--danger-soft);
+        color: var(--danger);
+        box-shadow: none;
+      }
+
+      .ai-gen-btn.is-busy:hover:not(:disabled) .ai-spin,
+      .triage-action-btn.accent[data-action='batch-ai-labels'].is-busy:hover:not(:disabled) .ai-spin {
+        color: var(--danger);
+      }
+
       .ai-label-actions {
         display: inline-flex;
         align-items: center;
@@ -2650,9 +2668,10 @@
       }
 
       .turns-seg.compact {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
         flex: 1;
-        max-width: 224px;
-        gap: 3px;
+        max-width: 176px;
+        gap: 4px;
       }
 
       .turns-seg.compact .turns-btn {
@@ -3154,8 +3173,7 @@
             modelPlaceholderCb: '默认 hy4flash-free（可留空）',
             modelPlaceholderAny: '留空使用默认模型，或点选下方推荐',
             turnsLabel: '读取上下文',
-            turnsFirst4: '首 4 条',
-            turnsN: (n) => `${n} 条`,
+            turnsHeadTail4: '首尾 4 条',
             turnsAll: '全部',
             turnsAllWarn: '将读取全部用户主线与首尾回复锚点；超长对话或批量起名会更慢、消耗更多 Token，且部分模型可能触发长度限制。',
             settingsFootOff: 'AI 起名已关闭',
@@ -3167,9 +3185,10 @@
             editProjects: '归属项目',
             pickerSearchPlaceholder: '搜索项目，或输入新名称回车创建…',
             remarkLabel: '备注名称',
-            aiGenerating: '生成中…',
+            aiGenerating: '生成中 · 取消',
             aiGenerate: 'AI 生成',
             aiConfigure: '配置 AI',
+            aiCancelTip: '点击立即取消本次 AI 起名',
             aiGenTip: (m) => `用 ${m} 生成标题`,
             aiCfgTip: '点击配置 AI 标题引擎',
             remarkPlaceholder: '留空显示原标题，或点右上「AI 生成」',
@@ -3181,8 +3200,10 @@
             toastGenFallback: '已按项目自动补全标题，可修改后保存',
             toastGenOk: (m) => `已由 ${m} 生成标题，可修改后保存`,
             toastGenFail: (e) => `生成失败：${e}`,
+            toastGenCanceled: '已取消 AI 生成',
             toastBatchAiFail: (e) => `AI 起名失败：${e}`,
             toastBatchAiEmpty: '没有可生成标题的对话（均无足够内容）',
+            toastBatchAiCanceled: '已取消批量 AI 起名',
             batchAiLabel: (skipped) => `AI 起名${skipped > 0 ? `，跳过 ${skipped} 条无内容空窗` : ''}`,
             qlClose: '关闭速览 (Space / Esc)',
             qlAsked: '最后提问',
@@ -3211,10 +3232,9 @@
             triageDone: '全部整理完毕',
             triageDoneDesc: '所有活跃对话都已归类或清理干净',
             triageHomeHead: '未备注的 Home 对话',
-            triageTurnsFirst4: '首 4 条',
+            triageTurnsHeadTail4: '首尾 4 条',
             triageTurnsAll: '全部上下文',
-            triageTurnsN: (n) => `${n} 条上下文`,
-            triageAiBusy: '起名中…',
+            triageAiBusy: '起名中 · 取消',
             triageAiBtn: (n) => `AI 起名 (${n})`,
             triageAiOffHint: '开启 AI 引擎即可一键批量起名',
             triageSugHead: '有自动建议',
@@ -3387,8 +3407,7 @@
             modelPlaceholderCb: 'Default: hy4flash-free (optional)',
             modelPlaceholderAny: 'Leave blank for default or pick below',
             turnsLabel: 'Context',
-            turnsFirst4: 'First 4',
-            turnsN: (n) => `${n}`,
+            turnsHeadTail4: 'Head/Tail 4',
             turnsAll: 'All',
             turnsAllWarn: 'Reads the full user prompt spine plus first/last reply anchors. Long threads or batch naming will be slower, use more tokens, and may hit model context limits.',
             settingsFootOff: 'AI naming is off',
@@ -3400,9 +3419,10 @@
             editProjects: 'Projects',
             pickerSearchPlaceholder: 'Search projects or type a new name…',
             remarkLabel: 'Custom Title',
-            aiGenerating: 'Naming…',
+            aiGenerating: 'Naming · Cancel',
             aiGenerate: 'AI Name',
             aiConfigure: 'Setup AI',
+            aiCancelTip: 'Click to cancel AI naming',
             aiGenTip: (m) => `Generate title via ${m}`,
             aiCfgTip: 'Configure AI Title Engine',
             remarkPlaceholder: 'Leave blank for original, or click AI Name',
@@ -3414,8 +3434,10 @@
             toastGenFallback: 'Title suggested from project tag — edit or save',
             toastGenOk: (m) => `Named via ${m} — edit or save`,
             toastGenFail: (e) => `Naming failed: ${e}`,
+            toastGenCanceled: 'AI naming canceled',
             toastBatchAiFail: (e) => `Batch naming failed: ${e}`,
             toastBatchAiEmpty: 'No chats had enough context to name',
+            toastBatchAiCanceled: 'Batch AI naming canceled',
             batchAiLabel: (skipped) => `AI named${skipped > 0 ? ` (${skipped} empty skipped)` : ''}`,
             qlClose: 'Close Quick Look (Space / Esc)',
             qlAsked: 'Last Asked',
@@ -3444,10 +3466,9 @@
             triageDone: 'All caught up',
             triageDoneDesc: 'Every active chat is organized or archived',
             triageHomeHead: 'Unlabeled Home Chats',
-            triageTurnsFirst4: 'First 4 turns',
+            triageTurnsHeadTail4: 'Head & tail 4',
             triageTurnsAll: 'Full history',
-            triageTurnsN: (n) => `${n} turns`,
-            triageAiBusy: 'Naming…',
+            triageAiBusy: 'Naming · Cancel',
             triageAiBtn: (n) => `AI Name (${n})`,
             triageAiOffHint: 'Enable AI engine for 1-click batch naming',
             triageSugHead: 'Suggested Matches',
@@ -3631,8 +3652,11 @@
           refreshing: false,
           batchBusy: false,
           aiBatchBusy: false,
+          aiBatchToken: 0,
+          aiBatchRequestId: null,
           aiGeneratingKey: null,
           aiGenToken: 0,
+          aiGenRequestId: null,
           aiGenError: '',
           contextTurnsSeq: 0,
           loadError: null,
@@ -4793,11 +4817,7 @@
         function normalizeUiContextTurns(val) {
           const num = Number(val)
           if (!Number.isFinite(num)) return 4
-          const rounded = Math.round(num)
-          if (rounded === 0) return 0
-          if (rounded <= 4) return 4
-          if (rounded <= 8) return 8
-          return 16
+          return Math.round(num) === 0 ? 0 : 4
         }
 
         function getCurrentContextTurns() {
@@ -4809,9 +4829,7 @@
           const current = getCurrentContextTurns()
           const disabled = Boolean(options.disabled)
           const choices = [
-            { value: 4, label: dict.turnsFirst4, isWarn: false },
-            { value: 8, label: dict.turnsN(8), isWarn: false },
-            { value: 16, label: dict.turnsN(16), isWarn: false },
+            { value: 4, label: dict.turnsHeadTail4, isWarn: false },
             { value: 0, label: dict.turnsAll, isWarn: true }
           ]
           return `<div class="turns-inline" data-role="turns-control">
@@ -5627,7 +5645,7 @@
                             ? `<button type="button" class="btn ghost xs ai-cfg-icon-btn" data-action="open-ai-settings-from-edit" data-key="${esc(chat.key)}" title="${esc(dict.aiEngineTipOn(aiModeLabel(state.aiSettings.mode)))}" aria-label="${esc(dict.settingsTitle)}">${ICON_GEAR}</button>`
                             : ''
                         }
-                        <button type="button" class="ai-gen-btn" data-role="ai-gen-btn" data-action="ai-generate-label" data-key="${esc(chat.key)}" title="${esc(aiEnabled ? dict.aiGenTip(aiModeLabel(state.aiSettings.mode)) : dict.aiCfgTip)}" ${aiBusy ? 'disabled' : ''}>${aiBtnInner}</button>
+                        <button type="button" class="ai-gen-btn ${aiBusy ? 'is-busy' : ''}" data-role="ai-gen-btn" data-action="ai-generate-label" data-key="${esc(chat.key)}" title="${esc(aiBusy ? dict.aiCancelTip : aiEnabled ? dict.aiGenTip(aiModeLabel(state.aiSettings.mode)) : dict.aiCfgTip)}">${aiBtnInner}</button>
                       </div>
                     </div>
                     <input class="field" data-field="label" data-key="${esc(chat.key)}" placeholder="${esc(dict.remarkPlaceholder)}" value="${esc(draft.label || '')}" maxlength="80" />
@@ -5774,12 +5792,21 @@
           const btn = modal.querySelector('[data-role="ai-gen-btn"]')
           const errEl = modal.querySelector('[data-role="ai-gen-error"]')
           const turnsSlot = modal.querySelector('[data-role="turns-control"]')
+          const aiEnabled = state.aiSettings.mode !== 'off'
           const aiBusy = state.aiGeneratingKey === key
           if (btn) {
-            btn.disabled = aiBusy
+            btn.disabled = false
+            btn.classList.toggle('is-busy', aiBusy)
+            btn.title = aiBusy
+              ? dict.aiCancelTip
+              : aiEnabled
+                ? dict.aiGenTip(aiModeLabel(state.aiSettings.mode))
+                : dict.aiCfgTip
             btn.innerHTML = aiBusy
               ? `<span class="ai-spin"></span><span>${esc(dict.aiGenerating)}</span>`
-              : `${ICON_SPARKLE}<span>${esc(dict.aiGenerate)}</span>`
+              : aiEnabled
+                ? `${ICON_SPARKLE}<span>${esc(dict.aiGenerate)}</span>`
+                : `${ICON_GEAR}<span>${esc(dict.aiConfigure)}</span>`
           }
           if (turnsSlot) {
             turnsSlot.outerHTML = renderContextTurnsControlHtml({ disabled: aiBusy })
@@ -5787,8 +5814,41 @@
           if (errEl) errEl.textContent = state.aiGenError || ''
         }
 
+        function cancelSingleAiNaming(key, notify = true) {
+          const reqId = state.aiGenRequestId
+          state.aiGenToken += 1
+          state.aiGeneratingKey = null
+          state.aiGenRequestId = null
+          state.aiGenError = ''
+          if (key) syncModalAiUi(key)
+          if (reqId && window.orca?.plugin) {
+            void window.orca.plugin
+              .request('history.cancelAiNaming', { requestId: reqId }, { timeoutMs: 4000 })
+              .catch(() => {})
+          }
+          if (notify) showToast(L().toastGenCanceled)
+        }
+
+        function cancelBatchAiNaming(notify = true) {
+          const reqId = state.aiBatchRequestId
+          state.aiBatchToken += 1
+          state.aiBatchBusy = false
+          state.aiBatchRequestId = null
+          renderAll()
+          if (reqId && window.orca?.plugin) {
+            void window.orca.plugin
+              .request('history.cancelAiNaming', { requestId: reqId }, { timeoutMs: 4000 })
+              .catch(() => {})
+          }
+          if (notify) showToast(L().toastBatchAiCanceled)
+        }
+
         async function generateLabelForDraft(chat) {
-          if (!chat || state.aiGeneratingKey === chat.key) return
+          if (!chat) return
+          if (state.aiGeneratingKey === chat.key) {
+            cancelSingleAiNaming(chat.key, true)
+            return
+          }
           if (state.aiSettings.mode === 'off') {
             void openSettingsModal(chat.key)
             return
@@ -5802,8 +5862,10 @@
           }
           state.drafts[chat.key] = draft
           const token = ++state.aiGenToken
+          const requestId = `single-${token}`
           const turns = getCurrentContextTurns()
           state.aiGeneratingKey = chat.key
+          state.aiGenRequestId = requestId
           state.aiGenError = ''
           syncModalAiUi(chat.key)
           try {
@@ -5818,12 +5880,14 @@
                 lastSaid: chat.lastSaid,
                 home: chat.home,
                 lang: resolveLang(),
-                contextTurns: turns
+                contextTurns: turns,
+                requestId
               },
               { timeoutMs: turns === 0 ? 90000 : 65000 }
             )
             if (token !== state.aiGenToken || state.editingKey !== chat.key) return
             if (!res.ok) {
+              if (res.code === 'aborted') return
               state.aiGenError = res.error || dict.toastGenFail('')
               return
             }
@@ -5841,6 +5905,7 @@
           } finally {
             if (token === state.aiGenToken) {
               state.aiGeneratingKey = null
+              state.aiGenRequestId = null
               syncModalAiUi(chat.key)
             }
           }
@@ -5853,11 +5918,18 @@
         }
 
         async function batchGenerateHomeLabels(targets) {
-          if (!targets.length || state.aiBatchBusy || state.batchBusy) return
+          if (state.aiBatchBusy) {
+            cancelBatchAiNaming(true)
+            return
+          }
+          if (!targets.length || state.batchBusy) return
           const dict = L()
           const capped = targets.slice(0, 16)
+          const token = ++state.aiBatchToken
+          const requestId = `batch-${token}`
           const turns = getCurrentContextTurns()
           state.aiBatchBusy = true
+          state.aiBatchRequestId = requestId
           state.loadError = null
           renderAll()
           try {
@@ -5866,6 +5938,7 @@
               {
                 lang: resolveLang(),
                 contextTurns: turns,
+                requestId,
                 chats: capped.map((c) => ({
                   bot: c.bot,
                   chatId: c.id,
@@ -5878,7 +5951,9 @@
               },
               { timeoutMs: turns === 0 ? 180000 : 65000 }
             )
+            if (token !== state.aiBatchToken) return
             if (!res.ok) {
+              if (res.code === 'aborted') return
               showToast(dict.toastBatchAiFail(res.error))
               return
             }
@@ -5897,21 +5972,23 @@
               label: null
             }))
             state.aiBatchBusy = false
+            state.aiBatchRequestId = null
             await runBatch(updates, dict.batchAiLabel(res.skipped), undoUpdates)
           } catch (err) {
+            if (token !== state.aiBatchToken) return
             showToast(dict.toastBatchAiFail(err?.message || String(err)))
           } finally {
-            if (state.aiBatchBusy) {
+            if (token === state.aiBatchToken && state.aiBatchBusy) {
               state.aiBatchBusy = false
+              state.aiBatchRequestId = null
               renderAll()
             }
           }
         }
 
         function openEditModal(chat) {
+          if (state.aiGeneratingKey) cancelSingleAiNaming(null, false)
           state.quickLookRowId = null
-          state.aiGenToken += 1
-          state.aiGeneratingKey = null
           state.aiGenError = ''
           state.editingKey = chat.key
           state.drafts[chat.key] = { projects: [...chat.projects], filter: '', label: chat.label || '', activeIdx: 0 }
@@ -5920,6 +5997,7 @@
         }
 
         function closeEditModal(key) {
+          if (state.aiGeneratingKey) cancelSingleAiNaming(null, false)
           const k = key || state.editingKey
           state.aiGenToken += 1
           state.aiGeneratingKey = null
@@ -6799,10 +6877,9 @@
                 const aiOn = state.aiSettings.mode !== 'off'
                 const modeName = aiModeLabel(state.aiSettings.mode)
                 const turns = getCurrentContextTurns()
-                const turnsNote =
-                  turns === 0 ? dict.triageTurnsAll : turns === 4 ? dict.triageTurnsFirst4 : dict.triageTurnsN(turns)
+                const turnsNote = turns === 0 ? dict.triageTurnsAll : dict.triageTurnsHeadTail4
                 const barHtml = aiOn
-                  ? `<div class="triage-bar stacked"><div class="triage-bar-row"><button type="button" class="engine-chip-btn" data-action="open-ai-settings" title="${esc(dict.aiEngineTipOn(modeName))} · ${esc(turnsNote)}">${ICON_GEAR}<span>${esc(modeName)}</span></button><button type="button" class="triage-action-btn accent" data-action="batch-ai-labels" ${state.aiBatchBusy || state.batchBusy ? 'disabled' : ''}>${state.aiBatchBusy ? `<span class="ai-spin"></span><span>${esc(dict.triageAiBusy)}</span>` : `${ICON_SPARKLE}<span>${esc(dict.triageAiBtn(Math.min(unlabeledHomes.length, 16)))}</span>`}</button></div>${renderContextTurnsControlHtml({ disabled: state.aiBatchBusy || state.batchBusy })}</div>`
+                  ? `<div class="triage-bar stacked"><div class="triage-bar-row"><button type="button" class="engine-chip-btn" data-action="open-ai-settings" title="${esc(dict.aiEngineTipOn(modeName))} · ${esc(turnsNote)}">${ICON_GEAR}<span>${esc(modeName)}</span></button><button type="button" class="triage-action-btn accent ${state.aiBatchBusy ? 'is-busy' : ''}" data-action="batch-ai-labels" title="${esc(state.aiBatchBusy ? dict.aiCancelTip : dict.aiGenTip(modeName))}" ${state.batchBusy ? 'disabled' : ''}>${state.aiBatchBusy ? `<span class="ai-spin"></span><span>${esc(dict.triageAiBusy)}</span>` : `${ICON_SPARKLE}<span>${esc(dict.triageAiBtn(Math.min(unlabeledHomes.length, 16)))}</span>`}</button></div>${renderContextTurnsControlHtml({ disabled: state.aiBatchBusy || state.batchBusy })}</div>`
                   : `<div class="triage-bar"><span class="triage-meta">${esc(dict.triageAiOffHint)}</span><button type="button" class="triage-action-btn" data-action="open-ai-settings">${ICON_GEAR}<span>${esc(dict.aiConfigure)}</span></button></div>`
                 pushSection({
                   id: 'triage:unlabeled-home',
@@ -7918,6 +7995,10 @@
               return
             }
             if (action === 'batch-ai-labels') {
+              if (state.aiBatchBusy) {
+                cancelBatchAiNaming(true)
+                return
+              }
               const lowered = state.query.trim().toLowerCase()
               const targets = getAllChats().filter((c) => isUnlabeledHomeChat(c) && matchesQuery(c, lowered))
               void batchGenerateHomeLabels(targets)
