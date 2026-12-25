@@ -1874,7 +1874,8 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
           settings: effective,
           homeDir,
           clis: detectClis(),
-          fetchImpl: deps.fetchImpl
+          fetchImpl: deps.fetchImpl,
+          force: Boolean(input?.force)
         })
       } catch (error) {
         return { ok: false, error: messageOf(error), models: [] }

@@ -1847,6 +1847,20 @@
         color: var(--warn);
       }
 
+      .model-fetch-warn {
+        font-size: 11px;
+        line-height: 1.4;
+        color: var(--warn);
+        background: var(--warn-soft);
+        border: 1px solid rgba(217, 119, 6, 0.24);
+        border-radius: 6px;
+        padding: 4px 7px;
+      }
+
+      html.dark .model-fetch-warn {
+        border-color: rgba(251, 191, 36, 0.24);
+      }
+
       .model-chip {
         height: 21px;
         padding: 0 7px;
@@ -3174,6 +3188,7 @@
             fetchModels: '↻ 拉取模型',
             modelsLoaded: (n) => `已拉取 ${n} 个`,
             modelsPreset: (n) => `预设 ${n} 个`,
+            modelsCbStatic: 'CLI 无列表接口 · 内置预设',
             modelsFailed: '拉取失败',
             modelPlaceholderCb: '默认 hy4flash-free（可留空）',
             modelPlaceholderAny: '留空使用默认模型，或点选下方推荐',
@@ -3409,6 +3424,7 @@
             fetchModels: '↻ Fetch models',
             modelsLoaded: (n) => `${n} loaded`,
             modelsPreset: (n) => `${n} presets`,
+            modelsCbStatic: 'Built-in presets (no list CLI)',
             modelsFailed: 'Fetch failed',
             modelPlaceholderCb: 'Default: hy4flash-free (optional)',
             modelPlaceholderAny: 'Leave blank for default or pick below',
@@ -4924,12 +4940,17 @@
           if (!modal || !state.settingsDraft) return
           const dict = L()
           const tipEl = modal.querySelector('[data-role="model-fetch-tip"]')
+          const warnEl = modal.querySelector('[data-role="model-fetch-warn"]')
           const btnEl = modal.querySelector('[data-role="fetch-models-btn"]')
           const listEl = modal.querySelector('[data-role="model-suggestions"]')
+          const showWarnBox = Boolean(state.settingsModelsWarn && state.settingsModelsTip)
           if (tipEl) {
-            tipEl.textContent = state.settingsModelsTip || ''
-            tipEl.classList.toggle('warn', Boolean(state.settingsModelsWarn))
-            tipEl.style.display = state.settingsModelsTip ? '' : 'none'
+            tipEl.textContent = showWarnBox ? '' : (state.settingsModelsTip || '')
+            tipEl.style.display = !showWarnBox && state.settingsModelsTip ? '' : 'none'
+          }
+          if (warnEl) {
+            warnEl.textContent = showWarnBox ? state.settingsModelsTip : ''
+            warnEl.style.display = showWarnBox ? '' : 'none'
           }
           if (btnEl) {
             btnEl.disabled = state.settingsModelsBusy
@@ -5026,11 +5047,16 @@
                           <div class="drawer-label-row">
                             <span class="drawer-label">${esc(dict.modelLabel)}</span>
                             <div style="display:inline-flex;align-items:center;gap:6px">
-                              <span class="drawer-meta ${state.settingsModelsWarn ? 'warn' : ''}" data-role="model-fetch-tip" style="display:${state.settingsModelsTip ? '' : 'none'}">${esc(state.settingsModelsTip || '')}</span>
-                              <button type="button" class="drawer-link" style="color:var(--accent)" data-role="fetch-models-btn" data-action="fetch-ai-models" ${state.settingsModelsBusy ? 'disabled' : ''}>${esc(state.settingsModelsBusy ? dict.fetchingModels : dict.fetchModels)}</button>
+                              ${
+                                d.mode === 'cli_codebuddy'
+                                  ? `<span class="drawer-meta">${esc(dict.modelsCbStatic)}</span>`
+                                  : `<span class="drawer-meta" data-role="model-fetch-tip" style="display:${!state.settingsModelsWarn && state.settingsModelsTip ? '' : 'none'}">${esc(!state.settingsModelsWarn ? state.settingsModelsTip || '' : '')}</span>
+                                     <button type="button" class="drawer-link" style="color:var(--accent)" data-role="fetch-models-btn" data-action="fetch-ai-models" ${state.settingsModelsBusy ? 'disabled' : ''}>${esc(state.settingsModelsBusy ? dict.fetchingModels : dict.fetchModels)}</button>`
+                              }
                             </div>
                           </div>
                           <input class="field" data-settings-field="model" placeholder="${esc(d.mode === 'cli_codebuddy' ? dict.modelPlaceholderCb : dict.modelPlaceholderAny)}" value="${esc(d.model || '')}" autocomplete="off" />
+                          <div class="model-fetch-warn" data-role="model-fetch-warn" style="display:${state.settingsModelsWarn && state.settingsModelsTip ? '' : 'none'}">${esc(state.settingsModelsWarn ? state.settingsModelsTip || '' : '')}</div>
                           <div class="model-suggestions" data-role="model-suggestions" style="display:${modelSuggestionsHtml ? '' : 'none'}">${modelSuggestionsHtml}</div>
                         </div>`
                       : ''
@@ -5789,7 +5815,7 @@
           renderAll()
         }
 
-        async function fetchSettingsModels() {
+        async function fetchSettingsModels(force = false) {
           if (!state.settingsDraft || state.settingsDraft.mode === 'off') return
           const seq = ++state.settingsModelsSeq
           const targetMode = state.settingsDraft.mode
@@ -5803,14 +5829,15 @@
               mode: targetMode,
               model: (state.settingsDraft.model || '').trim(),
               apiBase: (state.settingsDraft.apiBase || '').trim(),
-              clearApiKey: Boolean(state.settingsDraft.clearApiKey)
+              clearApiKey: Boolean(state.settingsDraft.clearApiKey),
+              force: Boolean(force)
             }
             const rawKey = (state.settingsDraft.apiKeyInput || '').trim()
             if (rawKey) reqPayload.apiKey = rawKey
             const res = await window.orca.plugin.request(
               'history.listAiModels',
               reqPayload,
-              { timeoutMs: 12000 }
+              { timeoutMs: 25000 }
             )
             if (seq !== state.settingsModelsSeq || !state.settingsOpen || !state.settingsDraft || state.settingsDraft.mode !== targetMode) {
               return
@@ -7833,7 +7860,7 @@
             return
           }
           if (action === 'fetch-ai-models') {
-            void fetchSettingsModels()
+            void fetchSettingsModels(true)
             return
           }
           if (action === 'pick-ai-model' && state.settingsDraft) {

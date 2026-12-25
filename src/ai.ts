@@ -135,6 +135,7 @@ export type ListAiModelsInput = {
   apiBase?: string
   apiKey?: string
   clearApiKey?: boolean
+  force?: boolean
 }
 
 export type ListAiModelsResult =
@@ -978,27 +979,36 @@ async function fetchOpenAiModels(
 function runQuickCliStdout(
   binPath: string,
   args: readonly string[],
-  timeoutMs = 4000
-): Promise<{ stdout: string; timedOut: boolean }> {
+  timeoutMs = 15000
+): Promise<{ stdout: string; stderr: string; code: number | null; timedOut: boolean; spawnError?: string }> {
   return new Promise((resolve) => {
     let stdout = ''
+    let stderr = ''
     let settled = false
     let timedOut = false
+    let exitCode: number | null = null
+    let spawnError: string | undefined
     let child: ReturnType<typeof spawn>
     try {
       child = spawn(binPath, [...args], {
-        stdio: ['ignore', 'pipe', 'ignore'],
+        stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true
       })
-    } catch {
-      resolve({ stdout: '', timedOut: false })
+    } catch (err) {
+      resolve({
+        stdout: '',
+        stderr: '',
+        code: null,
+        timedOut: false,
+        spawnError: err instanceof Error ? err.message : String(err)
+      })
       return
     }
     const done = (): void => {
       if (settled) return
       settled = true
       clearTimeout(timer)
-      resolve({ stdout, timedOut })
+      resolve({ stdout, stderr, code: exitCode, timedOut, spawnError })
     }
     const timer = setTimeout(() => {
       timedOut = true
@@ -1008,6 +1018,7 @@ function runQuickCliStdout(
       done()
     }, timeoutMs)
     child.stdout?.setEncoding('utf8')
+    child.stderr?.setEncoding('utf8')
     child.stdout?.on('data', (chunk: string) => {
       stdout += chunk
       if (stdout.length > 256 * 1024) {
@@ -1017,10 +1028,22 @@ function runQuickCliStdout(
         done()
       }
     })
-    child.on('error', done)
-    child.on('close', done)
+    child.stderr?.on('data', (chunk: string) => {
+      if (stderr.length < 16 * 1024) stderr += chunk
+    })
+    child.on('error', (err) => {
+      spawnError = err.message
+      done()
+    })
+    child.on('close', (code) => {
+      exitCode = code
+      done()
+    })
   })
 }
+
+const AGY_MODELS_CACHE_TTL_MS = 5 * 60_000
+let agyModelsCache: { path: string; at: number; models: string[] } | null = null
 
 export async function listAvailableAiModels(options: {
   mode: AiEngineMode
@@ -1028,6 +1051,7 @@ export async function listAvailableAiModels(options: {
   homeDir?: string
   clis?: CliAvailability
   fetchImpl?: typeof fetch
+  force?: boolean
 }): Promise<ListAiModelsResult> {
   const { mode, settings } = options
   const homeDir = options.homeDir ?? os.homedir()
@@ -1044,7 +1068,7 @@ export async function listAvailableAiModels(options: {
         ok: true,
         source: 'preset',
         models: dedupeModels([cfg.model, activePreset?.model || '']),
-        warning: '需先填写 API Key'
+        warning: '需先填写 API Key 才能拉取远端模型列表'
       }
     }
     const remote = await fetchOpenAiModelsDetailed(cfg.apiBase, cfg.apiKey, fetchFn)
@@ -1059,7 +1083,7 @@ export async function listAvailableAiModels(options: {
       ok: true,
       source: 'preset',
       models: dedupeModels([cfg.model, activePreset?.model || '']),
-      warning: remote.error || '无法连接模型列表接口'
+      warning: `拉取失败（${remote.error || '无法连接模型列表接口'}），已显示预设模型`
     }
   }
 
@@ -1073,6 +1097,7 @@ export async function listAvailableAiModels(options: {
 
   if (mode === 'cli_codex') {
     const found: string[] = []
+    let localErr = ''
     try {
       const cfgPath = path.join(homeDir, '.codex', 'config.toml')
       if (existsSync(cfgPath)) {
@@ -1081,8 +1106,9 @@ export async function listAvailableAiModels(options: {
         if (m) found.push(m[1])
         const b = raw.match(/^\s*base_url\s*=\s*"([^"]+)"/m)
         if (b && /^https?:\/\/(127\.0\.0\.1|localhost)/i.test(b[1])) {
-          const localModels = await fetchOpenAiModels(b[1], '', fetchFn).catch(() => [])
-          found.push(...localModels)
+          const localRes = await fetchOpenAiModelsDetailed(b[1], '', fetchFn)
+          found.push(...localRes.models)
+          if (localRes.models.length === 0 && localRes.error) localErr = localRes.error
         }
       }
     } catch {
@@ -1091,12 +1117,14 @@ export async function listAvailableAiModels(options: {
     return {
       ok: true,
       source: found.length > 0 ? 'local-config' : 'preset',
-      models: dedupeModels([settings.model, ...found, 'gpt-5.4-mini', 'gpt-4.1-mini', 'o4-mini']).slice(0, 80)
+      models: dedupeModels([settings.model, ...found, 'gpt-5.4-mini', 'gpt-4.1-mini', 'o4-mini']).slice(0, 80),
+      ...(found.length === 0 && localErr ? { warning: `本机代理拉取失败（${localErr}），已显示预设模型` } : {})
     }
   }
 
   if (mode === 'cli_claude') {
     const found: string[] = []
+    let localErr = ''
     try {
       const cfgPath = path.join(homeDir, '.claude', 'settings.json')
       if (existsSync(cfgPath)) {
@@ -1105,8 +1133,9 @@ export async function listAvailableAiModels(options: {
         const envObj = isRecord(j.env) ? j.env : null
         const baseUrl = typeof envObj?.ANTHROPIC_BASE_URL === 'string' ? envObj.ANTHROPIC_BASE_URL : ''
         if (baseUrl && /^https?:\/\/(127\.0\.0\.1|localhost)/i.test(baseUrl)) {
-          const localModels = await fetchOpenAiModels(baseUrl, '', fetchFn).catch(() => [])
-          found.push(...localModels)
+          const localRes = await fetchOpenAiModelsDetailed(baseUrl, '', fetchFn)
+          found.push(...localRes.models)
+          if (localRes.models.length === 0 && localRes.error) localErr = localRes.error
         }
       }
     } catch {
@@ -1115,32 +1144,69 @@ export async function listAvailableAiModels(options: {
     return {
       ok: true,
       source: found.length > 0 ? 'local-config' : 'preset',
-      models: dedupeModels([settings.model, ...found, 'claude-haiku-4-5', 'claude-sonnet-4-6']).slice(0, 80)
+      models: dedupeModels([settings.model, ...found, 'claude-haiku-4-5', 'claude-sonnet-4-6']).slice(0, 80),
+      ...(found.length === 0 && localErr ? { warning: `本机代理拉取失败（${localErr}），已显示预设模型` } : {})
     }
   }
 
-  // cli_agy (async non-blocking with 4s cap so a hung `agy models` never freezes the worker)
+  // cli_agy (async non-blocking with 15s cap + 5-min cache; surfaces real stderr/timeout reason on failure)
+  const detected = options.clis ?? detectAiClis(homeDir)
+  if (!detected.agy.ready || !detected.agy.path) {
+    return {
+      ok: true,
+      source: 'preset',
+      models: dedupeModels([settings.model, 'flash_lite', 'flash', 'pro']),
+      warning: '未检测到本机 agy.exe，已显示预设别名'
+    }
+  }
+  const agyPath = detected.agy.path
+  if (
+    !options.force &&
+    agyModelsCache &&
+    agyModelsCache.path === agyPath &&
+    Date.now() - agyModelsCache.at <= AGY_MODELS_CACHE_TTL_MS &&
+    agyModelsCache.models.length > 0
+  ) {
+    return {
+      ok: true,
+      source: 'cli',
+      models: dedupeModels([settings.model, ...agyModelsCache.models]).slice(0, 80)
+    }
+  }
+
   const found: string[] = []
-  let timedOut = false
+  let warning = ''
   try {
-    const detected = options.clis ?? detectAiClis(homeDir)
-    if (detected.agy.ready && detected.agy.path) {
-      const res = await runQuickCliStdout(detected.agy.path, ['models'], 4000)
-      timedOut = res.timedOut
-      for (const line of String(res.stdout || '').split(/\r?\n/)) {
-        const m = line.trim().match(/^([a-zA-Z0-9._/-]{3,60})\b/)
-        if (m && !/^(Model|Name|Fetching|Available|ID|---)/i.test(m[1])) {
-          found.push(m[1])
-        }
+    const res = await runQuickCliStdout(agyPath, ['--no-server', 'models'], 20000)
+    for (const line of String(res.stdout || '').split(/\r?\n/)) {
+      const m = line.trim().match(/^([a-zA-Z0-9._/-]{3,60})\b/)
+      if (m && !/^(Model|Name|Fetching|Available|ID|---)/i.test(m[1])) {
+        found.push(m[1])
       }
     }
-  } catch {
-    // ignore
+    if (found.length > 0) {
+      agyModelsCache = { path: agyPath, at: Date.now(), models: found }
+    } else if (res.spawnError) {
+      warning = `启动 agy.exe 失败：${clipText(res.spawnError, 80) ?? res.spawnError}`
+    } else if (res.timedOut) {
+      warning = 'agy models 响应超时（20s），请检查登录状态或网络后重试'
+    } else {
+      const cleanErr = res.stderr
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l && !/^Fetching available models/i.test(l))
+        .join(' ')
+      warning = cleanErr
+        ? `agy models 失败：${clipText(cleanErr, 100) ?? cleanErr}`
+        : `agy models 未返回模型列表（退出码 ${res.code ?? 'unknown'}）`
+    }
+  } catch (err) {
+    warning = `拉取 agy 模型异常：${err instanceof Error ? err.message : String(err)}`
   }
   return {
     ok: true,
     source: found.length > 0 ? 'cli' : 'preset',
     models: dedupeModels([settings.model, ...found, 'flash_lite', 'flash', 'pro']).slice(0, 80),
-    ...(found.length === 0 && timedOut ? { warning: 'CLI 响应超时，已显示推荐项' } : {})
+    ...(found.length === 0 && warning ? { warning } : {})
   }
 }
