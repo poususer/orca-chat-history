@@ -6,12 +6,14 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { OrcaWorkerApi } from 'orca/worker'
 import {
+  AI_CONTEXT_ALL,
   AI_ENGINE_MODES,
   AiRunError,
   applyAiSettingsPatch,
   detectAiClis,
   listAvailableAiModels,
   loadAiSettings,
+  normalizeContextTurns,
   parseCodebuddyJsonResult,
   runConfiguredAi,
   saveAiSettings,
@@ -28,9 +30,12 @@ import {
 export { parseCodebuddyJsonResult } from './ai.ts'
 import {
   aiLabelSystemPromptFor,
+  ALL_CONTEXT_BATCH_ITEM_CHAR_BUDGET,
+  ALL_CONTEXT_SINGLE_CHAR_BUDGET,
   buildBatchLabelsPrompt,
   buildSingleLabelPrompt,
   buildSnapshot,
+  chunkBatchLabelCandidates,
   clipText,
   collectMapProjectNames,
   collectRepoBindings,
@@ -204,8 +209,14 @@ export async function readLocalSessionExcerpts(
   if (uniqueIds.length === 0) return {}
   const dbPath = options.dbPath ?? resolveOrcaSessionDbPath()
   if (!existsSync(dbPath)) return {}
-  const maxExcerpts = options.maxExcerptsPerChat ?? 8
+  const rawMax = options.maxExcerptsPerChat ?? 8
+  const isAllMode = Math.round(rawMax) === AI_CONTEXT_ALL
+  const maxExcerpts = isAllMode ? 0 : Math.max(1, Math.round(rawMax))
   const out: Record<string, ChatExcerpt[]> = {}
+
+  type OrdinalRow = { ordinal?: number }
+  type DetailRow = { ordinal?: number; message_role?: string; payload_json?: string }
+  type IndexedExcerpt = { ordinal: number; role: 'user' | 'assistant'; text: string }
 
   let db: { prepare: (sql: string) => { all: (...params: unknown[]) => unknown[] }; close: () => void } | null = null
   try {
@@ -216,47 +227,154 @@ export async function readLocalSessionExcerpts(
       ) => { prepare: (sql: string) => { all: (...params: unknown[]) => unknown[] }; close: () => void }
     }
     db = new sqlite.DatabaseSync(dbPath, { readOnly: true, timeout: 1500 })
-    const listOrdinals = db.prepare(
+    const listRoleOrdinals = db.prepare(
       `SELECT ordinal FROM journal_items
-       WHERE session_id = ? AND hidden = 0 AND subagent_row = 0 AND message_role IN ('user', 'assistant')
+       WHERE session_id = ? AND hidden = 0 AND subagent_row = 0 AND message_role = ?
        ORDER BY ordinal ASC`
     )
+    const listAllUserRows = db.prepare(
+      `SELECT ordinal, message_role, payload_json FROM journal_items
+       WHERE session_id = ? AND hidden = 0 AND subagent_row = 0 AND message_role = 'user'
+       ORDER BY ordinal ASC`
+    )
+    const listHeadAsstRows = db.prepare(
+      `SELECT ordinal, message_role, payload_json FROM journal_items
+       WHERE session_id = ? AND hidden = 0 AND subagent_row = 0 AND message_role = 'assistant'
+       ORDER BY ordinal ASC LIMIT 6`
+    )
+    const listTailAsstRows = db.prepare(
+      `SELECT ordinal, message_role, payload_json FROM journal_items
+       WHERE session_id = ? AND hidden = 0 AND subagent_row = 0 AND message_role = 'assistant'
+       ORDER BY ordinal DESC LIMIT 6`
+    )
+
+    const parseRows = (rows: readonly DetailRow[], roleFilter: 'user' | 'assistant', clipLimit: number): IndexedExcerpt[] => {
+      const items: IndexedExcerpt[] = []
+      const seen = new Set<string>()
+      for (const row of rows) {
+        const ord = typeof row.ordinal === 'number' && Number.isFinite(row.ordinal) ? row.ordinal : -1
+        if (ord < 0) continue
+        const text = extractJournalMessageText(row.payload_json)
+        if (isLowSignalSnippet(text)) continue
+        const clipped = clipText(text, clipLimit)
+        if (!clipped) continue
+        const dedupeKey = `${roleFilter}:${clipped}`
+        if (seen.has(dedupeKey)) continue
+        seen.add(dedupeKey)
+        items.push({ ordinal: ord, role: roleFilter, text: clipped })
+      }
+      return items
+    }
+
+    const fetchByOrdinals = (
+      sid: string,
+      ordinals: readonly number[],
+      role: 'user' | 'assistant',
+      clipLimit: number
+    ): IndexedExcerpt[] => {
+      if (ordinals.length === 0 || !db) return []
+      const placeholders = ordinals.map(() => '?').join(',')
+      const rows = db
+        .prepare(
+          `SELECT ordinal, message_role, payload_json FROM journal_items
+           WHERE session_id = ? AND hidden = 0 AND subagent_row = 0 AND message_role = ? AND ordinal IN (${placeholders})
+           ORDER BY ordinal ASC`
+        )
+        .all(sid, role, ...ordinals) as DetailRow[]
+      return parseRows(rows, role, clipLimit)
+    }
 
     for (const sid of uniqueIds) {
       try {
-        const ordinalRows = listOrdinals.all(sid) as Array<{ ordinal?: number }>
-        const ordinals = ordinalRows
+        if (isAllMode) {
+          // Plan A: full substantive user-spine + first/last substantive assistant anchors.
+          const userRows = listAllUserRows.all(sid) as DetailRow[]
+          const validUsers = parseRows(userRows, 'user', 200)
+
+          const headAsst = parseRows(listHeadAsstRows.all(sid) as DetailRow[], 'assistant', 160)
+          const tailAsst = parseRows(listTailAsstRows.all(sid) as DetailRow[], 'assistant', 160)
+          const anchors: IndexedExcerpt[] = []
+          if (headAsst.length > 0) anchors.push(headAsst[0])
+          if (tailAsst.length > 0 && (!anchors[0] || tailAsst[0].ordinal !== anchors[0].ordinal)) {
+            anchors.push(tailAsst[0])
+          }
+
+          let combined: IndexedExcerpt[] = [...validUsers, ...anchors]
+          if (validUsers.length === 0) {
+            // Fallback when a thread has no substantive user text at all.
+            const asstOrds = (listRoleOrdinals.all(sid, 'assistant') as OrdinalRow[])
+              .map((r) => r.ordinal)
+              .filter((n): n is number => typeof n === 'number' && Number.isFinite(n))
+            if (asstOrds.length > 0) {
+              const sampled = sampleConversationIndices(asstOrds.length, 24).map((i) => asstOrds[i])
+              const validAsst = fetchByOrdinals(sid, sampled, 'assistant', 160)
+              combined = sampleConversationIndices(validAsst.length, 8).map((i) => validAsst[i])
+            }
+          }
+          if (combined.length === 0) continue
+          combined.sort((a, b) => a.ordinal - b.ordinal)
+          out[sid] = combined.map(({ role, text }) => ({ role, text }))
+          continue
+        }
+
+        // Sampled mode (4 / 8 / 16): user-spine prioritized (~75% user + ~25% head/tail assistant).
+        const userOrdinals = (listRoleOrdinals.all(sid, 'user') as OrdinalRow[])
           .map((r) => r.ordinal)
           .filter((n): n is number => typeof n === 'number' && Number.isFinite(n))
-        if (ordinals.length === 0) continue
+        const asstOrdinals = (listRoleOrdinals.all(sid, 'assistant') as OrdinalRow[])
+          .map((r) => r.ordinal)
+          .filter((n): n is number => typeof n === 'number' && Number.isFinite(n))
+        if (userOrdinals.length === 0 && asstOrdinals.length === 0) continue
 
-        const sampledIdx = sampleConversationIndices(ordinals.length, Math.max(32, maxExcerpts * 3))
-        const targetOrdinals = sampledIdx.map((i) => ordinals[i])
-        const placeholders = targetOrdinals.map(() => '?').join(',')
-        const detailRows = db
-          .prepare(
-            `SELECT ordinal, message_role, payload_json FROM journal_items
-             WHERE session_id = ? AND hidden = 0 AND subagent_row = 0 AND ordinal IN (${placeholders})
-             ORDER BY ordinal ASC`
-          )
-          .all(sid, ...targetOrdinals) as Array<{
-          message_role?: string
-          payload_json?: string
-        }>
+        const baseAsstQuota = maxExcerpts <= 4 ? 1 : maxExcerpts <= 8 ? 2 : 4
+        const baseUserQuota = Math.max(1, maxExcerpts - baseAsstQuota)
 
-        const valid: ChatExcerpt[] = []
-        for (const row of detailRows) {
-          const role = row.message_role === 'user' || row.message_role === 'assistant' ? row.message_role : null
-          if (!role) continue
-          const text = extractJournalMessageText(row.payload_json)
-          if (isLowSignalSnippet(text)) continue
-          const clipped = clipText(text, 160)
-          if (!clipped) continue
-          valid.push({ role, text: clipped })
+        const sampledUserOrds = sampleConversationIndices(
+          userOrdinals.length,
+          Math.max(24, maxExcerpts * 3)
+        ).map((i) => userOrdinals[i])
+        const validUsers = fetchByOrdinals(sid, sampledUserOrds, 'user', 160)
+
+        let validAsst: IndexedExcerpt[] = []
+        if (asstOrdinals.length > 0) {
+          const asstCandidateOrds =
+            baseAsstQuota <= 2 && validUsers.length >= baseUserQuota
+              ? [
+                  ...asstOrdinals.slice(0, 4),
+                  ...asstOrdinals.slice(Math.max(4, asstOrdinals.length - 4))
+                ]
+              : sampleConversationIndices(asstOrdinals.length, Math.max(16, maxExcerpts * 2)).map(
+                  (i) => asstOrdinals[i]
+                )
+          const uniqueAsstOrds = [...new Set(asstCandidateOrds)].sort((a, b) => a - b)
+          validAsst = fetchByOrdinals(sid, uniqueAsstOrds, 'assistant', 160)
         }
-        if (valid.length === 0) continue
-        const finalIdx = sampleConversationIndices(valid.length, maxExcerpts)
-        out[sid] = finalIdx.map((i) => valid[i])
+
+        if (validUsers.length === 0 && validAsst.length === 0) continue
+
+        let userTake = Math.min(validUsers.length, baseUserQuota)
+        let asstTake = Math.min(validAsst.length, baseAsstQuota)
+        let leftover = maxExcerpts - userTake - asstTake
+        if (leftover > 0 && validUsers.length > userTake) {
+          const extra = Math.min(leftover, validUsers.length - userTake)
+          userTake += extra
+          leftover -= extra
+        }
+        if (leftover > 0 && validAsst.length > asstTake) {
+          const extra = Math.min(leftover, validAsst.length - asstTake)
+          asstTake += extra
+        }
+
+        const pickedUsers = sampleConversationIndices(validUsers.length, userTake).map((i) => validUsers[i])
+        const pickedAsst =
+          asstTake === 1
+            ? [validAsst[validAsst.length - 1]]
+            : asstTake === 2 && validAsst.length >= 2
+              ? [validAsst[0], validAsst[validAsst.length - 1]]
+              : sampleConversationIndices(validAsst.length, asstTake).map((i) => validAsst[i])
+
+        const combined = [...pickedUsers, ...pickedAsst].sort((a, b) => a.ordinal - b.ordinal)
+        out[sid] = combined.map(({ role, text }) => ({ role, text }))
       } catch (error) {
         options.log?.(`readLocalSessionExcerpts skipped ${sid.slice(0, 8)}: ${messageOf(error)}`)
       }
@@ -1669,15 +1787,17 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
         }
       }
 
+      const effectiveTurns =
+        input.contextTurns !== undefined
+          ? normalizeContextTurns(input.contextTurns, aiSettings.contextTurns)
+          : aiSettings.contextTurns
       const providedExcerpts = Array.isArray(input.excerpts)
         ? (input.excerpts as ChatExcerpt[])
         : undefined
       const loadedExcerpts =
         providedExcerpts && providedExcerpts.length > 0
           ? providedExcerpts
-          : aiSettings.contextTurns > 1
-            ? (await readExcerpts([checked.values.chatId], aiSettings.contextTurns))[checked.values.chatId]
-            : undefined
+          : (await readExcerpts([checked.values.chatId], effectiveTurns))[checked.values.chatId]
       const ctx = extractLabelContext(
         {
           bot: checked.values.bot,
@@ -1691,7 +1811,8 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
           excerpts: loadedExcerpts,
           home: Boolean(input.home)
         },
-        aiSettings.contextTurns
+        effectiveTurns,
+        effectiveTurns === AI_CONTEXT_ALL ? { charBudget: ALL_CONTEXT_SINGLE_CHAR_BUDGET } : undefined
       )
 
       if (!ctx.hasSubstantiveContent) {
@@ -1771,14 +1892,15 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
         validRawItems.push({ bot: checked.values.bot, chatId: checked.values.chatId, raw: rawItem })
       }
 
-      const idsToLoad =
-        aiSettings.contextTurns > 1
-          ? validRawItems
-              .filter((item) => !Array.isArray(item.raw.excerpts) || item.raw.excerpts.length === 0)
-              .map((item) => item.chatId)
-          : []
+      const effectiveTurns =
+        input.contextTurns !== undefined
+          ? normalizeContextTurns(input.contextTurns, aiSettings.contextTurns)
+          : aiSettings.contextTurns
+      const idsToLoad = validRawItems
+        .filter((item) => !Array.isArray(item.raw.excerpts) || item.raw.excerpts.length === 0)
+        .map((item) => item.chatId)
       const excerptsBySession =
-        idsToLoad.length > 0 ? await readExcerpts(idsToLoad, aiSettings.contextTurns) : {}
+        idsToLoad.length > 0 ? await readExcerpts(idsToLoad, effectiveTurns) : {}
 
       for (const item of validRawItems) {
         const key = jointKey(item.bot, item.chatId)
@@ -1800,7 +1922,8 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
             excerpts: itemExcerpts,
             home: Boolean(rawItem.home)
           } as GenerateLabelChatInput,
-          aiSettings.contextTurns
+          effectiveTurns,
+          effectiveTurns === AI_CONTEXT_ALL ? { charBudget: ALL_CONTEXT_BATCH_ITEM_CHAR_BUDGET } : undefined
         )
 
         if (ctx.hasSubstantiveContent) {
@@ -1838,32 +1961,40 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
           : aiSettings.uiLanguage === 'en'
             ? 'en'
             : 'zh'
-      const expectedIds = aiCandidates.map((_, index) => `c${index + 1}`)
-      const userPrompt = buildBatchLabelsPrompt(aiCandidates, lang)
+      const batches = chunkBatchLabelCandidates(aiCandidates, effectiveTurns)
 
       try {
         const startedAt = Date.now()
-        const out = await runAi({
-          settings: aiSettings,
-          systemPrompt: aiLabelSystemPromptFor(lang),
-          userPrompt,
-          signal
-        })
-        const parsed = parseBatchLabelsOutput(out.raw, expectedIds)
         const aiItems: GeneratedLabelItem[] = []
         let totalSkipped = skipped
-        for (let index = 0; index < aiCandidates.length; index++) {
-          const ctx = aiCandidates[index]
-          const key = jointKey(ctx.bot, ctx.chatId)
-          const label = parsed[`c${index + 1}`]
-          if (label) {
-            aiItems.push({ key, bot: ctx.bot, chatId: ctx.chatId, label, source: 'ai' })
-          } else {
-            const fb = fallbackLabelForChat(ctx)
-            if (fb) {
-              aiItems.push({ key, bot: ctx.bot, chatId: ctx.chatId, label: fb, source: 'fallback' })
+        let usedModel = aiSettings.model || 'ai'
+        let usedProvider: AiEngineMode = aiSettings.mode
+
+        for (const batch of batches) {
+          const expectedIds = batch.map((_, index) => `c${index + 1}`)
+          const userPrompt = buildBatchLabelsPrompt(batch, lang)
+          const out = await runAi({
+            settings: aiSettings,
+            systemPrompt: aiLabelSystemPromptFor(lang),
+            userPrompt,
+            signal
+          })
+          usedModel = out.model
+          usedProvider = out.provider
+          const parsed = parseBatchLabelsOutput(out.raw, expectedIds)
+          for (let index = 0; index < batch.length; index++) {
+            const ctx = batch[index]
+            const key = jointKey(ctx.bot, ctx.chatId)
+            const label = parsed[`c${index + 1}`]
+            if (label) {
+              aiItems.push({ key, bot: ctx.bot, chatId: ctx.chatId, label, source: 'ai' })
             } else {
-              totalSkipped += 1
+              const fb = fallbackLabelForChat(ctx)
+              if (fb) {
+                aiItems.push({ key, bot: ctx.bot, chatId: ctx.chatId, label: fb, source: 'fallback' })
+              } else {
+                totalSkipped += 1
+              }
             }
           }
         }
@@ -1871,9 +2002,9 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
           return { ok: false, error: '模型未返回可解析的批量标题 JSON', code: 'empty_output' }
         }
         log(
-          `history.batchGenerateLabels ok via ${out.provider}/${out.model} in ${Date.now() - startedAt}ms (${aiItems.length} ai, ${fallbackItems.length} fallback, ${totalSkipped} skipped)`
+          `history.batchGenerateLabels ok via ${usedProvider}/${usedModel} (${batches.length} batch${batches.length > 1 ? 'es' : ''}) in ${Date.now() - startedAt}ms (${aiItems.length} ai, ${fallbackItems.length} fallback, ${totalSkipped} skipped)`
         )
-        return { ok: true, items: [...aiItems, ...fallbackItems], skipped: totalSkipped, model: out.model }
+        return { ok: true, items: [...aiItems, ...fallbackItems], skipped: totalSkipped, model: usedModel }
       } catch (error) {
         const code = error instanceof AiRunError ? error.code : errorCodeOf(error, 'ai_failed')
         log(`history.batchGenerateLabels failed (${code}): ${messageOf(error)}`)

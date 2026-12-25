@@ -893,21 +893,50 @@ test('readLocalSessionExcerpts reads head/middle/tail turns from SQLite journal_
     ins.run('s1', 6, 0, 0, 'user', msg('/compact', { command: { name: 'compact' } }))
     ins.run('s1', 7, 0, 0, 'user', msg('重试'))
     ins.run('s1', 8, 0, 0, 'user', msg('给洛琪希角色生成 Q 版纯绿幕动作基准图'))
+    ins.run('s1', 9, 0, 0, 'assistant', msg('中段助手长日志：这里有很多无关的执行细节，在全量模式下不应淹没主线'))
+    ins.run('s1', 10, 0, 0, 'user', msg('把检索结果加上原卷页码与章节引用'))
+    ins.run('s1', 11, 0, 0, 'assistant', msg('已补全原卷页码引用并通过端到端回归测试'))
     db.close()
 
+    // Sampled mode (8): keeps all 6 substantive messages (3 user + 3 assistant <= 8)
     const map = await readLocalSessionExcerpts(['s1'], { dbPath, maxExcerptsPerChat: 8 })
-    assert.equal(map.s1?.length, 3)
+    assert.equal(map.s1?.length, 6)
     assert.match(map.s1[0].text, /无职转生全卷小说 RAG/)
-    assert.match(map.s1[1].text, /洛琪希角色问答链路/)
-    assert.match(map.s1[2].text, /纯绿幕动作基准图/)
+    assert.match(map.s1[map.s1.length - 1].text, /已补全原卷页码引用/)
 
-    let capturedPrompt = ''
+    // Sampled mode (4): prioritizes user spine (3 user + 1 tail assistant = 4)
+    const map4 = await readLocalSessionExcerpts(['s1'], { dbPath, maxExcerptsPerChat: 4 })
+    assert.equal(map4.s1?.length, 4)
+    assert.equal(map4.s1.filter((x) => x.role === 'user').length, 3)
+    assert.equal(map4.s1.filter((x) => x.role === 'assistant').length, 1)
+
+    // All-context mode (0): includes ALL substantive user prompts + only first/last assistant anchors (skips mid assistant bloat)
+    const mapAll = await readLocalSessionExcerpts(['s1'], { dbPath, maxExcerptsPerChat: 0 })
+    const allTexts = (mapAll.s1 ?? []).map((x) => x.text).join('\n')
+    assert.match(allTexts, /无职转生全卷小说 RAG/)
+    assert.match(allTexts, /纯绿幕动作基准图/)
+    assert.match(allTexts, /原卷页码与章节引用/)
+    assert.match(allTexts, /洛琪希角色问答链路/)
+    assert.match(allTexts, /已补全原卷页码引用/)
+    assert.equal(allTexts.includes('中段助手长日志'), false)
+
+    let capturedPrompts: string[] = []
     const history = createProjectHistory({
       run: async () => '{}',
       homeDir: home,
       sessionDbPath: dbPath,
       runAi: async ({ settings, userPrompt }) => {
-        capturedPrompt = userPrompt
+        capturedPrompts.push(userPrompt)
+        if (userPrompt.includes('"id": "c1"')) {
+          const ids = [...userPrompt.matchAll(/"id": "(c\d+)"/g)].map((m) => m[1])
+          const obj: Record<string, string> = {}
+          for (const id of ids) obj[id] = `标题-${id}`
+          return {
+            raw: JSON.stringify(obj),
+            model: settings.model || 'hy4flash-free',
+            provider: settings.mode
+          }
+        }
         return {
           raw: '无职转生洛琪希RAG与绿幕图',
           model: settings.model || 'hy4flash-free',
@@ -915,7 +944,7 @@ test('readLocalSessionExcerpts reads head/middle/tail turns from SQLite journal_
         }
       }
     })
-    await history.updateAiSettings({ mode: 'cli_codebuddy', model: 'hy4flash-free', useMultiTurnContext: true })
+    await history.updateAiSettings({ mode: 'cli_codebuddy', model: 'hy4flash-free', contextTurns: 8 })
     const res = await history.generateLabel({
       bot: '爱夏',
       chatId: 's1',
@@ -925,23 +954,44 @@ test('readLocalSessionExcerpts reads head/middle/tail turns from SQLite journal_
       home: true
     })
     assert.equal(res.ok, true)
-    assert.match(capturedPrompt, /无职转生全卷小说 RAG/)
-    assert.match(capturedPrompt, /纯绿幕动作基准图/)
+    assert.match(capturedPrompts[0], /无职转生全卷小说 RAG/)
+    assert.match(capturedPrompts[0], /纯绿幕动作基准图/)
 
-    // When useMultiTurnContext is turned off, excerpts from DB are not injected
-    capturedPrompt = ''
-    await history.updateAiSettings({ useMultiTurnContext: false })
-    const resOff = await history.generateLabel({
+    // Explicit per-request contextTurns: 0 triggers all-user-spine mode without modifying saved settings
+    capturedPrompts = []
+    const resAll = await history.generateLabel({
       bot: '爱夏',
       chatId: 's1',
       title: 'Home',
       lastAsked: '好的',
-      lastSaid: '只看最后一轮的普通回复内容',
-      home: true
+      lastSaid: '',
+      home: true,
+      contextTurns: 0
     })
-    assert.equal(resOff.ok, true)
-    assert.equal(capturedPrompt.includes('无职转生全卷小说 RAG'), false)
-    assert.match(capturedPrompt, /只看最后一轮的普通回复内容/)
+    assert.equal(resAll.ok, true)
+    assert.match(capturedPrompts[0], /"contextScope": "all-user-spine"/)
+    assert.equal(capturedPrompts[0].includes('中段助手长日志'), false)
+
+    // Batch generation in all-context mode auto-chunks 6 chats into multiple AI calls
+    capturedPrompts = []
+    const batchAll = await history.batchGenerateLabels({
+      contextTurns: 0,
+      chats: Array.from({ length: 6 }, (_, i) => ({
+        bot: '爱夏',
+        chatId: `batch-${i + 1}`,
+        title: 'Home',
+        home: true,
+        excerpts: Array.from({ length: 20 }, (__, j) => ({
+          role: 'user' as const,
+          text: `窗口 ${i + 1} 第 ${j + 1} 轮需求：构建并验证插件核心模块 module-${i + 1}-${j + 1}.ts 的完整流程`
+        }))
+      }))
+    })
+    assert.equal(batchAll.ok, true)
+    if (batchAll.ok) {
+      assert.equal(batchAll.items.length, 6)
+    }
+    assert.ok(capturedPrompts.length >= 2, `expected batch all-context to chunk into >=2 AI calls, got ${capturedPrompts.length}`)
   } finally {
     await rm(home, { recursive: true, force: true })
   }

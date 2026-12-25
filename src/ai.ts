@@ -20,8 +20,13 @@ export const AI_ENGINE_MODES = [
 
 export type AiEngineMode = (typeof AI_ENGINE_MODES)[number]
 
-export const AI_CONTEXT_TURN_OPTIONS = [1, 4, 8, 16] as const
+export const AI_CONTEXT_ALL = 0 as const
+export const AI_CONTEXT_TURN_OPTIONS = [4, 8, 16, AI_CONTEXT_ALL] as const
 export type AiContextTurns = (typeof AI_CONTEXT_TURN_OPTIONS)[number]
+
+export function isAllContextTurns(value: number): boolean {
+  return value === AI_CONTEXT_ALL
+}
 
 export const UI_LANGUAGE_OPTIONS = ['auto', 'en', 'zh'] as const
 export type UiLanguagePref = (typeof UI_LANGUAGE_OPTIONS)[number]
@@ -159,11 +164,14 @@ export function aiSettingsPathFor(homeDir: string): string {
 }
 
 export function normalizeContextTurns(value: unknown, fallback: AiContextTurns = 8): AiContextTurns {
+  if (typeof value === 'string' && value.trim().toLowerCase() === 'all') return AI_CONTEXT_ALL
   const num = typeof value === 'number' ? Math.round(value) : Number(value)
   if (!Number.isFinite(num)) return fallback
-  if (num <= 1) return 1
-  if (num <= 4) return 4
-  if (num <= 8) return 8
+  const rounded = Math.round(num)
+  if (rounded === 0) return AI_CONTEXT_ALL
+  if (rounded < 0) return fallback
+  if (rounded <= 4) return 4
+  if (rounded <= 8) return 8
   return 16
 }
 
@@ -231,11 +239,11 @@ export function normalizeStoredAiSettings(raw: unknown): StoredAiSettings {
     typeof raw.useMultiTurnContext === 'boolean' ? raw.useMultiTurnContext : true
   const contextTurns: AiContextTurns =
     raw.contextTurns !== undefined
-      ? normalizeContextTurns(raw.contextTurns, legacyMulti ? 8 : 1)
+      ? normalizeContextTurns(raw.contextTurns, legacyMulti ? 8 : 4)
       : legacyMulti
         ? 8
-        : 1
-  const useMultiTurnContext = contextTurns > 1
+        : 4
+  const useMultiTurnContext = true
   const uiLanguage: UiLanguagePref =
     typeof raw.uiLanguage === 'string' && (UI_LANGUAGE_OPTIONS as readonly string[]).includes(raw.uiLanguage)
       ? (raw.uiLanguage as UiLanguagePref)
@@ -272,10 +280,10 @@ export function applyAiSettingsPatch(
   }
   if (patch.contextTurns !== undefined) {
     next.contextTurns = normalizeContextTurns(patch.contextTurns, next.contextTurns)
-    next.useMultiTurnContext = next.contextTurns > 1
+    next.useMultiTurnContext = true
   } else if (typeof patch.useMultiTurnContext === 'boolean') {
-    next.useMultiTurnContext = patch.useMultiTurnContext
-    next.contextTurns = patch.useMultiTurnContext ? (next.contextTurns > 1 ? next.contextTurns : 8) : 1
+    next.useMultiTurnContext = true
+    next.contextTurns = patch.useMultiTurnContext ? (next.contextTurns === 4 ? 8 : next.contextTurns) : 4
   }
   if (patch.uiLanguage !== undefined && (UI_LANGUAGE_OPTIONS as readonly string[]).includes(patch.uiLanguage)) {
     next.uiLanguage = patch.uiLanguage

@@ -2491,6 +2491,20 @@
         border: 1px solid var(--border-hairline);
       }
 
+      .triage-bar.stacked {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 6px;
+        padding: 7px 8px;
+      }
+
+      .triage-bar-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
       .triage-meta {
         flex: 1;
         min-width: 0;
@@ -2507,12 +2521,6 @@
         gap: 5px;
         flex-shrink: 0;
       }
-
-
-
-
-
-
 
       .turns-seg {
         display: grid;
@@ -2533,9 +2541,14 @@
         transition: border-color 100ms ease, background 100ms ease, color 100ms ease;
       }
 
-      .turns-btn:hover {
+      .turns-btn:hover:not(:disabled) {
         background: var(--surface-subtle);
         color: var(--fg);
+      }
+
+      .turns-btn:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
       }
 
       .turns-btn.selected {
@@ -2545,10 +2558,69 @@
         font-weight: 560;
       }
 
-      .turns-hint {
+      .turns-btn.selected.is-warn {
+        border-color: rgba(217, 119, 6, 0.45);
+        background: var(--warn-soft);
+        color: var(--warn);
+      }
+
+      html.dark .turns-btn.selected.is-warn {
+        border-color: rgba(251, 191, 36, 0.42);
+      }
+
+      .turns-inline {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+
+      .turns-inline-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .turns-inline-label {
         font-size: 11px;
-        color: var(--fg-tertiary);
-        line-height: 1.35;
+        color: var(--fg-secondary);
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+
+      .turns-seg.compact {
+        flex: 1;
+        max-width: 224px;
+        gap: 3px;
+      }
+
+      .turns-seg.compact .turns-btn {
+        height: 22px;
+        padding: 0 5px;
+        font-size: 11px;
+        border-radius: 6px;
+      }
+
+      .turns-warn {
+        display: flex;
+        align-items: flex-start;
+        gap: 5px;
+        padding: 5px 7px;
+        border-radius: 6px;
+        background: var(--warn-soft);
+        border: 1px solid rgba(217, 119, 6, 0.26);
+        color: var(--warn);
+        font-size: 11px;
+        line-height: 1.4;
+      }
+
+      html.dark .turns-warn {
+        border-color: rgba(251, 191, 36, 0.24);
+      }
+
+      .turns-warn svg {
+        flex-shrink: 0;
+        margin-top: 1px;
       }
 
       /* ── Empty & Skeleton States ──────────────────────────────── */
@@ -3026,13 +3098,10 @@
             modelsFailed: '拉取失败',
             modelPlaceholderCb: '默认 hy4flash-free（可留空）',
             modelPlaceholderAny: '留空使用默认模型，或点选下方推荐',
-            turnsLabel: '读取上下文条数',
-            turnsMetaOne: '不读本地历史库',
-            turnsMetaMulti: (n) => `首/中/尾抽样 ${n} 条`,
-            turnsOne: '仅末轮',
+            turnsLabel: '读取上下文',
             turnsN: (n) => `${n} 条`,
-            turnsHintOne: '仅读取最后 1 轮问答，零本地库访问，适合轻量快速命名。',
-            turnsHintMulti: '只读抽样本机对话开头、中段与结尾实质消息，大幅提升长对话标题准确度。',
+            turnsAll: '全部',
+            turnsAllWarn: '将读取全部用户主线与首尾回复锚点；超长对话或批量起名会更慢、消耗更多 Token，且部分模型可能触发长度限制。',
             settingsFootOff: 'AI 起名已关闭',
             settingsFootOn: '保存后立即生效',
             cancel: '取消',
@@ -3086,7 +3155,7 @@
             triageDone: '全部整理完毕',
             triageDoneDesc: '所有活跃对话都已归类或清理干净',
             triageHomeHead: '未备注的 Home 对话',
-            triageTurnsOne: '末轮',
+            triageTurnsAll: '全部上下文',
             triageTurnsN: (n) => `${n} 条上下文`,
             triageAiBusy: '起名中…',
             triageAiBtn: (n) => `AI 起名 (${n})`,
@@ -3258,13 +3327,10 @@
             modelsFailed: 'Fetch failed',
             modelPlaceholderCb: 'Default: hy4flash-free (optional)',
             modelPlaceholderAny: 'Leave blank for default or pick below',
-            turnsLabel: 'Context Depth',
-            turnsMetaOne: 'Last turn only',
-            turnsMetaMulti: (n) => `${n} sampled turns`,
-            turnsOne: 'Last turn',
-            turnsN: (n) => `${n} turns`,
-            turnsHintOne: 'Uses only the latest exchange without reading local session DB.',
-            turnsHintMulti: 'Read-only samples head, middle, and tail turns for accurate titles.',
+            turnsLabel: 'Context',
+            turnsN: (n) => `${n}`,
+            turnsAll: 'All',
+            turnsAllWarn: 'Reads the full user prompt spine plus first/last reply anchors. Long threads or batch naming will be slower, use more tokens, and may hit model context limits.',
             settingsFootOff: 'AI naming is off',
             settingsFootOn: 'Applies immediately on save',
             cancel: 'Cancel',
@@ -3318,7 +3384,7 @@
             triageDone: 'All caught up',
             triageDoneDesc: 'Every active chat is organized or archived',
             triageHomeHead: 'Unlabeled Home Chats',
-            triageTurnsOne: 'Last turn',
+            triageTurnsAll: 'Full history',
             triageTurnsN: (n) => `${n} turns`,
             triageAiBusy: 'Naming…',
             triageAiBtn: (n) => `AI Name (${n})`,
@@ -3507,6 +3573,7 @@
           aiGeneratingKey: null,
           aiGenToken: 0,
           aiGenError: '',
+          contextTurnsSeq: 0,
           loadError: null,
           tab: 'bot',
           query: '',
@@ -4661,6 +4728,92 @@
 
         const ICON_SPARKLE = svgIcon('ic-sparkle', 11.5)
         const ICON_GEAR = svgIcon('ic-gear', 11.5)
+        const ICON_WARN = `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 2.2 14.2 13H1.8L8 2.2Z" stroke-linejoin="round"/><path d="M8 6.2v3.3" stroke-linecap="round"/><circle cx="8" cy="11.3" r="0.65" fill="currentColor" stroke="none"/></svg>`
+
+        function normalizeUiContextTurns(val) {
+          const num = Number(val)
+          if (!Number.isFinite(num)) return 8
+          const rounded = Math.round(num)
+          if (rounded === 0) return 0
+          if (rounded <= 4) return 4
+          if (rounded <= 8) return 8
+          return 16
+        }
+
+        function getCurrentContextTurns() {
+          return normalizeUiContextTurns(state.aiSettings.contextTurns)
+        }
+
+        function renderContextTurnsControlHtml(options = {}) {
+          const dict = L()
+          const current = getCurrentContextTurns()
+          const disabled = Boolean(options.disabled)
+          const choices = [
+            { value: 4, label: dict.turnsN(4), isWarn: false },
+            { value: 8, label: dict.turnsN(8), isWarn: false },
+            { value: 16, label: dict.turnsN(16), isWarn: false },
+            { value: 0, label: dict.turnsAll, isWarn: true }
+          ]
+          return `<div class="turns-inline" data-role="turns-control">
+            <div class="turns-inline-row">
+              <span class="turns-inline-label">${esc(dict.turnsLabel)}</span>
+              <div class="turns-seg compact" role="radiogroup" aria-label="${esc(dict.turnsLabel)}">
+                ${choices
+                  .map(
+                    (opt) => `<button type="button" role="radio" aria-checked="${current === opt.value}" class="turns-btn ${current === opt.value ? 'selected' : ''}${opt.isWarn ? ' is-warn' : ''}" data-action="set-context-turns" data-turns="${opt.value}" ${disabled ? 'disabled' : ''}>${esc(opt.label)}</button>`
+                  )
+                  .join('')}
+              </div>
+            </div>
+            ${current === 0 ? `<div class="turns-warn" role="alert" data-role="turns-all-warn">${ICON_WARN}<span>${esc(dict.turnsAllWarn)}</span></div>` : ''}
+          </div>`
+        }
+
+        async function setContextTurns(rawVal) {
+          const nextTurns = normalizeUiContextTurns(rawVal)
+          if (getCurrentContextTurns() === nextTurns) return
+          const prevTurns = getCurrentContextTurns()
+          const seq = ++state.contextTurnsSeq
+          state.aiSettings = {
+            ...state.aiSettings,
+            contextTurns: nextTurns,
+            useMultiTurnContext: true
+          }
+          virtualMetrics.prefixHeights.delete('triage:unlabeled-home')
+          if (state.editingKey) {
+            const modal = $modalLayer.querySelector(`.edit-modal[data-modal-key="${CSS.escape(state.editingKey)}"]`)
+            const slot = modal?.querySelector('[data-role="turns-control"]')
+            if (slot) {
+              slot.outerHTML = renderContextTurnsControlHtml({
+                disabled: state.aiGeneratingKey === state.editingKey
+              })
+            }
+          }
+          renderList()
+          if (!window.orca?.plugin) return
+          try {
+            const res = await window.orca.plugin.request(
+              'history.updateAiSettings',
+              { contextTurns: nextTurns },
+              { timeoutMs: 8000 }
+            )
+            if (seq !== state.contextTurnsSeq) return
+            if (res?.ok && res.settings) {
+              state.aiSettings = res.settings
+            } else if (res && !res.ok) {
+              state.aiSettings = { ...state.aiSettings, contextTurns: prevTurns }
+              virtualMetrics.prefixHeights.delete('triage:unlabeled-home')
+              renderList()
+              showToast(L().toastSaveFailed(res.error))
+            }
+          } catch (err) {
+            if (seq !== state.contextTurnsSeq) return
+            state.aiSettings = { ...state.aiSettings, contextTurns: prevTurns }
+            virtualMetrics.prefixHeights.delete('triage:unlabeled-home')
+            renderList()
+            showToast(L().toastSaveFailed(err?.message || String(err)))
+          }
+        }
 
         function renderSettingsModalHtml() {
           const d = state.settingsDraft || {
@@ -4669,7 +4822,6 @@
             apiBase: state.aiSettings.apiBase || AI_HTTP_PRESETS[0].apiBase,
             apiKeyInput: '',
             clearApiKey: false,
-            contextTurns: state.aiSettings.contextTurns || (state.aiSettings.useMultiTurnContext === false ? 1 : 8),
             uiLanguage: state.aiSettings.uiLanguage || 'auto'
           }
           const dict = I18N[resolveLang(d.uiLanguage)]
@@ -4678,12 +4830,6 @@
             { id: 'auto', label: dict.langAuto },
             { id: 'en', label: dict.langEn },
             { id: 'zh', label: dict.langZh }
-          ]
-          const turnChoices = [
-            { value: 1, label: dict.turnsOne },
-            { value: 4, label: dict.turnsN(4) },
-            { value: 8, label: dict.turnsN(8) },
-            { value: 16, label: dict.turnsN(16) }
           ]
           const modeOptions = [
             { id: 'off', label: dict.modeOff, badge: '', ready: false },
@@ -4802,21 +4948,6 @@
                         </div>`
                       : ''
                   }
-
-                  <div class="drawer-field">
-                    <div class="drawer-label-row">
-                      <span class="drawer-label">${esc(dict.turnsLabel)}</span>
-                      <span class="drawer-meta">${esc(d.contextTurns <= 1 ? dict.turnsMetaOne : dict.turnsMetaMulti(d.contextTurns))}</span>
-                    </div>
-                    <div class="turns-seg" role="radiogroup" aria-label="${esc(dict.turnsLabel)}">
-                      ${turnChoices
-                        .map(
-                          (opt) => `<button type="button" role="radio" aria-checked="${d.contextTurns === opt.value}" class="turns-btn ${d.contextTurns === opt.value ? 'selected' : ''}" data-action="set-context-turns" data-turns="${opt.value}">${esc(opt.label)}</button>`
-                        )
-                        .join('')}
-                    </div>
-                    <div class="turns-hint">${esc(d.contextTurns <= 1 ? dict.turnsHintOne : dict.turnsHintMulti)}</div>
-                  </div>
                 </div>
 
                 <div class="modal-foot">
@@ -5451,6 +5582,7 @@
                       <button type="button" class="ai-gen-btn" data-role="ai-gen-btn" data-action="ai-generate-label" data-key="${esc(chat.key)}" title="${esc(aiEnabled ? dict.aiGenTip(aiModeLabel(state.aiSettings.mode)) : dict.aiCfgTip)}" ${aiBusy ? 'disabled' : ''}>${aiBtnInner}</button>
                     </div>
                     <input class="field" data-field="label" data-key="${esc(chat.key)}" placeholder="${esc(dict.remarkPlaceholder)}" value="${esc(draft.label || '')}" maxlength="80" />
+                    ${aiEnabled ? renderContextTurnsControlHtml({ disabled: aiBusy }) : ''}
                     <div class="drawer-error" data-role="ai-gen-error">${esc(state.aiGenError || '')}</div>
                   </div>
                 </div>
@@ -5495,7 +5627,6 @@
             apiBase: state.aiSettings.apiBase || AI_HTTP_PRESETS[0].apiBase,
             apiKeyInput: '',
             clearApiKey: false,
-            contextTurns: state.aiSettings.contextTurns || (state.aiSettings.useMultiTurnContext === false ? 1 : 8),
             uiLanguage: state.aiSettings.uiLanguage || 'auto'
           }
           renderEditModal(true)
@@ -5505,8 +5636,6 @@
               state.settingsDraft.mode = state.aiSettings.mode || 'off'
               state.settingsDraft.model = state.aiSettings.model || ''
               state.settingsDraft.apiBase = state.aiSettings.apiBase || AI_HTTP_PRESETS[0].apiBase
-              state.settingsDraft.contextTurns =
-                state.aiSettings.contextTurns || (state.aiSettings.useMultiTurnContext === false ? 1 : 8)
               state.settingsDraft.uiLanguage = state.aiSettings.uiLanguage || 'auto'
             }
             renderEditModal(true)
@@ -5567,7 +5696,6 @@
               mode: d.mode,
               model: (d.model || '').trim(),
               apiBase: (d.apiBase || '').trim(),
-              contextTurns: Number(d.contextTurns) || 8,
               uiLanguage: d.uiLanguage || 'auto'
             }
             if (d.clearApiKey) patch.clearApiKey = true
@@ -5599,12 +5727,16 @@
           const dict = L()
           const btn = modal.querySelector('[data-role="ai-gen-btn"]')
           const errEl = modal.querySelector('[data-role="ai-gen-error"]')
+          const turnsSlot = modal.querySelector('[data-role="turns-control"]')
           const aiBusy = state.aiGeneratingKey === key
           if (btn) {
             btn.disabled = aiBusy
             btn.innerHTML = aiBusy
               ? `<span class="ai-spin"></span><span>${esc(dict.aiGenerating)}</span>`
               : `${ICON_SPARKLE}<span>${esc(dict.aiGenerate)}</span>`
+          }
+          if (turnsSlot) {
+            turnsSlot.outerHTML = renderContextTurnsControlHtml({ disabled: aiBusy })
           }
           if (errEl) errEl.textContent = state.aiGenError || ''
         }
@@ -5624,6 +5756,7 @@
           }
           state.drafts[chat.key] = draft
           const token = ++state.aiGenToken
+          const turns = getCurrentContextTurns()
           state.aiGeneratingKey = chat.key
           state.aiGenError = ''
           syncModalAiUi(chat.key)
@@ -5638,9 +5771,10 @@
                 lastAsked: chat.lastAsked,
                 lastSaid: chat.lastSaid,
                 home: chat.home,
-                lang: resolveLang()
+                lang: resolveLang(),
+                contextTurns: turns
               },
-              { timeoutMs: 65000 }
+              { timeoutMs: turns === 0 ? 90000 : 65000 }
             )
             if (token !== state.aiGenToken || state.editingKey !== chat.key) return
             if (!res.ok) {
@@ -5676,6 +5810,7 @@
           if (!targets.length || state.aiBatchBusy || state.batchBusy) return
           const dict = L()
           const capped = targets.slice(0, 16)
+          const turns = getCurrentContextTurns()
           state.aiBatchBusy = true
           state.loadError = null
           renderAll()
@@ -5684,6 +5819,7 @@
               'history.batchGenerateLabels',
               {
                 lang: resolveLang(),
+                contextTurns: turns,
                 chats: capped.map((c) => ({
                   bot: c.bot,
                   chatId: c.id,
@@ -5694,7 +5830,7 @@
                   home: c.home
                 }))
               },
-              { timeoutMs: 60000 }
+              { timeoutMs: turns === 0 ? 180000 : 65000 }
             )
             if (!res.ok) {
               showToast(dict.toastBatchAiFail(res.error))
@@ -6616,12 +6752,10 @@
               if (unlabeledHomes.length > 0) {
                 const aiOn = state.aiSettings.mode !== 'off'
                 const modeName = aiModeLabel(state.aiSettings.mode)
-                const turnsNote =
-                  (state.aiSettings.contextTurns || 8) <= 1
-                    ? dict.triageTurnsOne
-                    : dict.triageTurnsN(state.aiSettings.contextTurns || 8)
+                const turns = getCurrentContextTurns()
+                const turnsNote = turns === 0 ? dict.triageTurnsAll : dict.triageTurnsN(turns)
                 const barHtml = aiOn
-                  ? `<div class="triage-bar"><span class="triage-meta" title="${esc(modeName)} · ${esc(turnsNote)}">${esc(modeName)} · ${esc(turnsNote)}</span><button type="button" class="triage-action-btn accent" data-action="batch-ai-labels" ${state.aiBatchBusy || state.batchBusy ? 'disabled' : ''}>${state.aiBatchBusy ? `<span class="ai-spin"></span><span>${esc(dict.triageAiBusy)}</span>` : `${ICON_SPARKLE}<span>${esc(dict.triageAiBtn(Math.min(unlabeledHomes.length, 16)))}</span>`}</button></div>`
+                  ? `<div class="triage-bar stacked"><div class="triage-bar-row"><span class="triage-meta" title="${esc(modeName)} · ${esc(turnsNote)}">${esc(modeName)}</span><button type="button" class="triage-action-btn accent" data-action="batch-ai-labels" ${state.aiBatchBusy || state.batchBusy ? 'disabled' : ''}>${state.aiBatchBusy ? `<span class="ai-spin"></span><span>${esc(dict.triageAiBusy)}</span>` : `${ICON_SPARKLE}<span>${esc(dict.triageAiBtn(Math.min(unlabeledHomes.length, 16)))}</span>`}</button></div>${renderContextTurnsControlHtml({ disabled: state.aiBatchBusy || state.batchBusy })}</div>`
                   : `<div class="triage-bar"><span class="triage-meta">${esc(dict.triageAiOffHint)}</span><button type="button" class="triage-action-btn" data-action="open-ai-settings">${ICON_GEAR}<span>${esc(dict.aiConfigure)}</span></button></div>`
                 pushSection({
                   id: 'triage:unlabeled-home',
@@ -7483,13 +7617,9 @@
             }
             return
           }
-          if (action === 'set-context-turns' && state.settingsDraft) {
+          if (action === 'set-context-turns') {
             const val = Number(actBtn.dataset.turns)
-            if (Number.isFinite(val)) {
-              state.settingsDirty = true
-              state.settingsDraft.contextTurns = val
-              renderEditModal(true)
-            }
+            if (Number.isFinite(val)) void setContextTurns(val)
             return
           }
           const key = actBtn.dataset.key
@@ -7724,6 +7854,11 @@
             }
             if (action === 'open-ai-settings') {
               void openSettingsModal(null)
+              return
+            }
+            if (action === 'set-context-turns') {
+              const val = Number(actBtn.dataset.turns)
+              if (Number.isFinite(val)) void setContextTurns(val)
               return
             }
             if (action === 'batch-ai-labels') {

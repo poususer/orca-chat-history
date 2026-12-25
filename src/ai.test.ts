@@ -44,9 +44,13 @@ test('ai settings isolate API keys per provider slot and expose only masked valu
     const t16 = applyAiSettingsPatch(cur, { contextTurns: 16 })
     assert.equal(t16.contextTurns, 16)
     assert.equal(t16.useMultiTurnContext, true)
-    const t1 = applyAiSettingsPatch(t16, { contextTurns: 1 })
-    assert.equal(t1.contextTurns, 1)
-    assert.equal(t1.useMultiTurnContext, false)
+    const tAll = applyAiSettingsPatch(t16, { contextTurns: 0 })
+    assert.equal(tAll.contextTurns, 0)
+    assert.equal(tAll.useMultiTurnContext, true)
+    // Legacy contextTurns: 1 migrates cleanly to minimum 4 turns
+    const tLegacy = applyAiSettingsPatch(tAll, { contextTurns: 1 })
+    assert.equal(tLegacy.contextTurns, 4)
+    assert.equal(tLegacy.useMultiTurnContext, true)
 
     cur = applyAiSettingsPatch(cur, {
       mode: 'http',
