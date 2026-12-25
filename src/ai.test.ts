@@ -39,14 +39,18 @@ test('ai settings isolate API keys per provider slot and expose only masked valu
     let cur = await loadAiSettings(home)
     assert.equal(cur.mode, 'off')
     assert.equal(cur.useMultiTurnContext, true)
-    assert.equal(cur.contextTurns, 8)
+    assert.equal(cur.contextTurns, 4)
 
-    const t16 = applyAiSettingsPatch(cur, { contextTurns: 16 })
-    assert.equal(t16.contextTurns, 16)
-    assert.equal(t16.useMultiTurnContext, true)
-    const t1 = applyAiSettingsPatch(t16, { contextTurns: 1 })
-    assert.equal(t1.contextTurns, 1)
-    assert.equal(t1.useMultiTurnContext, false)
+    const tAll = applyAiSettingsPatch(cur, { contextTurns: 0 })
+    assert.equal(tAll.contextTurns, 0)
+    assert.equal(tAll.useMultiTurnContext, true)
+    // Legacy 1 / 8 / 16 values migrate cleanly to Head/Tail 4
+    const tLegacy16 = applyAiSettingsPatch(tAll, { contextTurns: 16 })
+    assert.equal(tLegacy16.contextTurns, 4)
+    assert.equal(tLegacy16.useMultiTurnContext, true)
+    const tLegacy1 = applyAiSettingsPatch(tAll, { contextTurns: 1 })
+    assert.equal(tLegacy1.contextTurns, 4)
+    assert.equal(tLegacy1.useMultiTurnContext, true)
 
     cur = applyAiSettingsPatch(cur, {
       mode: 'http',
@@ -255,7 +259,23 @@ test('listAvailableAiModels fetches remote HTTP models and falls back to presets
   })
   assert.equal(fallback.ok, true)
   assert.equal(fallback.source, 'preset')
-  assert.ok(fallback.models.includes('deepseek-chat'))
+  assert.deepEqual(fallback.models, ['deepseek-chat'])
+  if (fallback.ok) {
+    assert.ok(fallback.warning && fallback.warning.length > 0, 'fallback should explain fetch failure')
+  }
+
+  // HTTP mode without API key warns instead of mixing unrelated provider presets
+  const noKeyHttp = await listAvailableAiModels({
+    mode: 'http',
+    settings: applyAiSettingsPatch(defaultStoredAiSettings(), {
+      mode: 'http',
+      apiBase: 'https://api.openai.com/v1'
+    })
+  })
+  assert.equal(noKeyHttp.ok, true)
+  assert.equal(noKeyHttp.source, 'preset')
+  assert.deepEqual(noKeyHttp.models, ['gpt-4o-mini'])
+  if (noKeyHttp.ok) assert.match(noKeyHttp.warning ?? '', /API Key/)
   assert.equal(
     parseCodebuddyJsonResult(JSON.stringify([{ type: 'result', is_error: false, result: 'ok' }]), ''),
     'ok'

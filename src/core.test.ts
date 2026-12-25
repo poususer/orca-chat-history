@@ -8,6 +8,7 @@ import {
   buildSingleLabelPrompt,
   buildSnapshot,
   chatPreviewFor,
+  chunkBatchLabelCandidates,
   cleanMarkdownText,
   cleanText,
   collectRepoBindings,
@@ -18,6 +19,7 @@ import {
   extractJournalMessageText,
   extractLabelContext,
   fallbackLabelForChat,
+  fitExcerptsToBudget,
   fitSnapshotToIpcBudget,
   groupChatsByBot,
   SNAPSHOT_IPC_MAX_BYTES,
@@ -912,6 +914,46 @@ test('label context extraction strips agent mail noise, rejects low-signal chit-
   assert.match(buildSingleLabelPrompt(multiCtx), /project-history-panel/)
   assert.match(buildSingleLabelPrompt(multiCtx, 'en'), /Generate 1 concise English title/)
   assert.match(buildBatchLabelsPrompt([multiCtx], 'en'), /Generate a concise English title/)
+
+  // All-context mode: preserves all user turns when within budget, compresses gracefully on mega-threads
+  const megaExcerpts = Array.from({ length: 180 }, (_, idx) => ({
+    role: 'user' as const,
+    text: `第 ${idx + 1} 轮需求：重构 project-history-panel 的虚拟滚动与上下文提取模块并补充 regression-test-${idx + 1}.ts 验证用例`
+  }))
+  const fitted = fitExcerptsToBudget(megaExcerpts, 3200)
+  assert.equal(fitted.totalSubstantive, 180)
+  assert.equal(fitted.compressed, true)
+  assert.ok(fitted.items.length >= 10)
+  assert.match(fitted.items[0].text, /第 1 轮需求/)
+  assert.match(fitted.items[fitted.items.length - 1].text, /第 180 轮需求/)
+  const totalChars = fitted.items.reduce((sum, item) => sum + item.text.length + 6, 0)
+  assert.ok(totalChars <= 3200, `expected fitted chars <= 3200, got ${totalChars}`)
+
+  const allCtx = extractLabelContext(
+    {
+      bot: '梅丽',
+      chatId: 'c-mega',
+      title: 'Home',
+      excerpts: megaExcerpts,
+      home: true
+    },
+    0,
+    { charBudget: 3500 }
+  )
+  assert.equal(allCtx.contextMode, 'all')
+  assert.equal(allCtx.totalSubstantiveExcerpts, 180)
+  assert.match(buildSingleLabelPrompt(allCtx), /"contextScope": "all-user-spine"/)
+
+  // Batch chunking splits large all-context batches, keeps sampled mode in one batch
+  const sixLarge = Array.from({ length: 6 }, (_, i) => ({
+    ...allCtx,
+    chatId: `c-mega-${i}`
+  }))
+  const allBatches = chunkBatchLabelCandidates(sixLarge, 0)
+  assert.ok(allBatches.length >= 2, `expected chunked batches in all mode, got ${allBatches.length}`)
+  assert.equal(allBatches.flat().length, 6)
+  const sampledBatches = chunkBatchLabelCandidates(sixLarge, 8)
+  assert.equal(sampledBatches.length, 1)
 })
 
 test('dismissedSuggestions suppresses rejected auto-suggestions, round-trips and clears on assign', () => {
