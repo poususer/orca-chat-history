@@ -4942,14 +4942,13 @@
           }
         }
 
-        function renderSettingsModalHtml() {
+        function renderSettingsModalParts() {
           const d = state.settingsDraft || {
             mode: state.aiSettings.mode || 'off',
             model: state.aiSettings.model || '',
             apiBase: state.aiSettings.apiBase || AI_HTTP_PRESETS[0].apiBase,
             apiKeyInput: '',
-            clearApiKey: false,
-            uiLanguage: state.aiSettings.uiLanguage || 'auto'
+            clearApiKey: false
           }
           const dict = L()
           const clis = state.aiSettings.clis || {}
@@ -4967,21 +4966,8 @@
             ? (state.aiSettings.apiKeysMasked?.[presetId] || (presetId === detectHttpPresetId(state.aiSettings.apiBase) ? state.aiSettings.apiKeyMasked : ''))
             : ''
           const modelSuggestionsHtml = renderModelSuggestionsHtml(d)
-
-          return `
-            <div class="modal-backdrop" data-backdrop-settings="1">
-              <div class="edit-modal" data-settings-modal="1" role="dialog" aria-modal="true" aria-label="${esc(dict.settingsTitle)}">
-                <div class="modal-head">
-                  <div class="modal-head-main">
-                    <span class="modal-title">${esc(dict.settingsTitle)}</span>
-                    <span class="modal-subtitle">${esc(aiModeLabel(d.mode))}</span>
-                  </div>
-                  <button type="button" class="drawer-close" data-action="close-settings" title="${esc(dict.closeEsc)}">
-                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4l8 8M12 4l-8 8" stroke-linecap="round"/></svg>
-                  </button>
-                </div>
-
-                <div class="settings-body">
+          const subtitle = aiModeLabel(d.mode)
+          const bodyHtml = `
                   <div class="drawer-field">
                     <div class="drawer-label-row">
                       <span class="drawer-label">${esc(dict.engineLabel)}</span>
@@ -5049,15 +5035,35 @@
                         </div>`
                       : ''
                   }
-                </div>
-
-                <div class="modal-foot">
+          `
+          const footHtml = `
                   <span class="drawer-meta">${esc(d.mode === 'off' ? dict.settingsFootOff : dict.settingsFootOn)}</span>
                   <div style="display:flex;gap:5px">
                     <button type="button" class="btn ghost xs" data-action="close-settings">${esc(dict.cancel)}</button>
                     <button type="button" class="btn primary xs" data-action="save-settings" ${state.settingsSaving ? 'disabled' : ''}>${esc(state.settingsSaving ? dict.saving : dict.save)}</button>
                   </div>
+          `
+          return { dict, subtitle, bodyHtml, footHtml }
+        }
+
+        function renderSettingsModalHtml() {
+          const { dict, subtitle, bodyHtml, footHtml } = renderSettingsModalParts()
+          return `
+            <div class="modal-backdrop" data-backdrop-settings="1">
+              <div class="edit-modal" data-settings-modal="1" role="dialog" aria-modal="true" aria-label="${esc(dict.settingsTitle)}">
+                <div class="modal-head">
+                  <div class="modal-head-main">
+                    <span class="modal-title">${esc(dict.settingsTitle)}</span>
+                    <span class="modal-subtitle" data-role="settings-subtitle">${esc(subtitle)}</span>
+                  </div>
+                  <button type="button" class="drawer-close" data-action="close-settings" title="${esc(dict.closeEsc)}">
+                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4l8 8M12 4l-8 8" stroke-linecap="round"/></svg>
+                  </button>
                 </div>
+
+                <div class="settings-body">${bodyHtml}</div>
+
+                <div class="modal-foot">${footHtml}</div>
               </div>
             </div>
           `
@@ -5598,6 +5604,22 @@
         function renderEditModal(force = false) {
           if (state.settingsOpen) {
             if (!force && renderedModalKey === '__settings__') return
+            const existing = $modalLayer.querySelector('[data-settings-modal="1"]')
+            if (renderedModalKey === '__settings__' && existing) {
+              // Update settings content in-place so switching AI mode / HTTP presets never replays modal animations or jumps scroll.
+              const { subtitle, bodyHtml, footHtml } = renderSettingsModalParts()
+              const subEl = existing.querySelector('[data-role="settings-subtitle"]')
+              const bodyEl = existing.querySelector('.settings-body')
+              const footEl = existing.querySelector('.modal-foot')
+              const prevScroll = bodyEl ? bodyEl.scrollTop : 0
+              if (subEl) subEl.textContent = subtitle
+              if (bodyEl) {
+                bodyEl.innerHTML = bodyHtml
+                bodyEl.scrollTop = prevScroll
+              }
+              if (footEl) footEl.innerHTML = footHtml
+              return
+            }
             renderedModalKey = '__settings__'
             $modalLayer.innerHTML = renderSettingsModalHtml()
             return
@@ -5777,15 +5799,17 @@
           state.settingsModelsWarn = false
           syncSettingsModelsUi()
           try {
+            const reqPayload = {
+              mode: targetMode,
+              model: (state.settingsDraft.model || '').trim(),
+              apiBase: (state.settingsDraft.apiBase || '').trim(),
+              clearApiKey: Boolean(state.settingsDraft.clearApiKey)
+            }
+            const rawKey = (state.settingsDraft.apiKeyInput || '').trim()
+            if (rawKey) reqPayload.apiKey = rawKey
             const res = await window.orca.plugin.request(
               'history.listAiModels',
-              {
-                mode: targetMode,
-                model: (state.settingsDraft.model || '').trim(),
-                apiBase: (state.settingsDraft.apiBase || '').trim(),
-                apiKey: state.settingsDraft.apiKeyInput || undefined,
-                clearApiKey: Boolean(state.settingsDraft.clearApiKey)
-              },
+              reqPayload,
               { timeoutMs: 12000 }
             )
             if (seq !== state.settingsModelsSeq || !state.settingsOpen || !state.settingsDraft || state.settingsDraft.mode !== targetMode) {
