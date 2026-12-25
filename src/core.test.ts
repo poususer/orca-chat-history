@@ -1102,4 +1102,55 @@ test('customProjects persist with 0 chats, support rename/delete/membership and 
   assert.equal(restoredCount, 2)
   assert.deepEqual(m6.customProjects, ['面试复盘2026'])
   assert.deepEqual(m6.chats['梅丽']['c1'].projects, ['面试复盘2026'])
+
+  // Ignoring an Orca repo hides its group even when chats are tagged, keeps repoProjects provenance, and restores cleanly
+  const taggedRepoMap = withMeta(emptyMap(), '梅丽', 'c1', { projects: ['XMapSeek'] }, 106)
+  const ignoredRepoMap = withIgnoredProject(taggedRepoMap, 'XMapSeek', true)
+  const snapIgnoredRepo = snapshotOf([{ bot: '梅丽', chats: [rawChat('c1', { title: '地图开发' })] }], {
+    map: ignoredRepoMap
+  })
+  assert.equal(snapIgnoredRepo.groups.some((g) => g.project === 'XMapSeek'), false)
+  assert.equal(snapIgnoredRepo.projects.includes('XMapSeek'), false)
+  assert.ok(snapIgnoredRepo.repoProjects?.includes('XMapSeek'), 'repoProjects must preserve origin even when ignored')
+  assert.deepEqual(snapIgnoredRepo.ignoredProjects, ['XMapSeek'])
+  const restoredRepoMap = withIgnoredProject(ignoredRepoMap, 'XMapSeek', false)
+  const snapRestoredRepo = snapshotOf([{ bot: '梅丽', chats: [rawChat('c1', { title: '地图开发' })] }], {
+    map: restoredRepoMap
+  })
+  assert.equal(snapRestoredRepo.groups.some((g) => g.project === 'XMapSeek' && g.chats.length === 1), true)
+
+  // Ignoring a 0-chat custom project preserves customProjects across serialize/parse and restores cleanly
+  const ignoredCustomMap = withIgnoredProject(m1, '求职复盘', true)
+  const reparsedIgnoredCustom = parseProjectChatMapText(serializeMap(ignoredCustomMap))
+  assert.deepEqual(reparsedIgnoredCustom.customProjects, ['求职复盘'])
+  assert.deepEqual(reparsedIgnoredCustom.ignoredProjects, ['求职复盘'])
+  const snapIgnoredCustom = snapshotOf([{ bot: '梅丽', chats: [rawChat('c1')] }], { map: reparsedIgnoredCustom })
+  assert.equal(snapIgnoredCustom.customProjects, undefined)
+  assert.equal(snapIgnoredCustom.groups.some((g) => g.project === '求职复盘'), false)
+  const restoredCustomMap = withIgnoredProject(reparsedIgnoredCustom, '求职复盘', false)
+  const snapRestoredCustom = snapshotOf([{ bot: '梅丽', chats: [rawChat('c1')] }], { map: restoredCustomMap })
+  assert.deepEqual(snapRestoredCustom.customProjects, ['求职复盘'])
+  assert.equal(snapRestoredCustom.groups.some((g) => g.project === '求职复盘' && g.chats.length === 0), true)
+
+  // Deleting a custom project also removes its aliases so it does not linger in projects or suggestions
+  const withAliasMap: typeof m1 = { ...m1, aliases: { 求职复盘: ['offer-prep'], 保留别名: ['keep'] } }
+  const { map: deletedAliasMap } = withDeletedProject(withAliasMap, '求职复盘', 107)
+  assert.deepEqual(deletedAliasMap.aliases, { 保留别名: ['keep'] })
+  const snapAfterAliasDel = snapshotOf(
+    [{ bot: '梅丽', chats: [rawChat('c1', { lastAsked: '聊聊 offer-prep' })] }],
+    { map: deletedAliasMap }
+  )
+  assert.equal(snapAfterAliasDel.projects.includes('求职复盘'), false)
+  assert.deepEqual(snapAfterAliasDel.chats[0].suggestions, [])
+
+  // Chats already at MAX_PROJECTS_PER_CHAT (20) are NOT silently truncated or miscounted
+  const twentyTags = Array.from({ length: 20 }, (_, i) => `proj-${i + 1}`)
+  const fullMap = withMeta(emptyMap(), '梅丽', 'c-full', { projects: twentyTags }, 108)
+  const createFull = withCreatedProject(fullMap, 'proj-21', [{ bot: '梅丽', chatId: 'c-full' }], 109)
+  assert.equal(createFull.assignedCount, 0)
+  assert.deepEqual(createFull.skippedAtLimit, [{ bot: '梅丽', chatId: 'c-full' }])
+  assert.equal(createFull.map.chats['梅丽']['c-full'].projects.includes('proj-21'), false)
+  const memFull = withProjectMembership(fullMap, 'proj-21', [{ bot: '梅丽', chatId: 'c-full' }], [], 110)
+  assert.equal(memFull.added, 0)
+  assert.deepEqual(memFull.skippedAtLimit, [{ bot: '梅丽', chatId: 'c-full' }])
 })

@@ -7574,16 +7574,26 @@
           const lower = project.toLowerCase()
           const prevIgnored = [...(state.snapshot.ignoredProjects || [])]
           const prevProjects = [...(state.snapshot.projects || [])]
+          const prevGroups = [...(state.snapshot.groups || [])]
+          const prevCustom = [...(state.snapshot.customProjects || [])]
           const nextIgnored = ignored
             ? uniqueProjects([...prevIgnored, project])
             : prevIgnored.filter((p) => p.toLowerCase() !== lower)
           const nextProjects = ignored
             ? prevProjects.filter((p) => p.toLowerCase() !== lower)
             : uniqueProjects([...prevProjects, project])
+          const nextGroups = ignored
+            ? prevGroups.filter((g) => g.project.toLowerCase() !== lower)
+            : prevGroups
+          const nextCustom = ignored
+            ? prevCustom.filter((p) => p.toLowerCase() !== lower)
+            : prevCustom
 
           state.snapshot = {
             ...state.snapshot,
             projects: nextProjects,
+            groups: nextGroups,
+            customProjects: nextCustom.length > 0 ? nextCustom : undefined,
             ignoredProjects: nextIgnored
           }
           if (ignored && state.selectedProject && state.selectedProject.toLowerCase() === lower) {
@@ -7598,7 +7608,13 @@
           try {
             const res = await window.orca.plugin.request('history.setProjectIgnored', { project, ignored })
             if (!res.ok) {
-              state.snapshot = { ...state.snapshot, projects: prevProjects, ignoredProjects: prevIgnored }
+              state.snapshot = {
+                ...state.snapshot,
+                projects: prevProjects,
+                groups: prevGroups,
+                customProjects: prevCustom.length > 0 ? prevCustom : undefined,
+                ignoredProjects: prevIgnored
+              }
               renderAll()
               if (state.editingKey) {
                 const editingChat = findChatByKey(state.editingKey)
@@ -7621,7 +7637,13 @@
             void refreshSnapshot()
             return true
           } catch (err) {
-            state.snapshot = { ...state.snapshot, projects: prevProjects, ignoredProjects: prevIgnored }
+            state.snapshot = {
+              ...state.snapshot,
+              projects: prevProjects,
+              groups: prevGroups,
+              customProjects: prevCustom.length > 0 ? prevCustom : undefined,
+              ignoredProjects: prevIgnored
+            }
             renderAll()
             showToast(L().opFail(L().save, err?.message || String(err)))
             return false

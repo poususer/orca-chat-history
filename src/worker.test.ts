@@ -1172,6 +1172,34 @@ test('createProject, setProjectChats, renameProject and deleteProject persist at
     assert.equal(snap2.customProjects, undefined)
     assert.equal(snap2.groups.length, 0)
     assert.equal(snap2.unassigned.length, 2)
+
+    // 6. renameProject rejects colliding target name (case-insensitive) and allows case-only rename
+    assert.equal((await history.createProject({ project: 'Alpha', chats: [{ bot: '梅丽', chatId: 'c1' }] })).ok, true)
+    assert.equal((await history.createProject({ project: 'Beta', chats: [{ bot: '梅丽', chatId: 'c2' }] })).ok, true)
+    const conflictRename = await history.renameProject({ from: 'Alpha', to: 'beta' })
+    assert.equal(conflictRename.ok, false)
+    if (!conflictRename.ok) assert.equal(conflictRename.code, 'already_exists')
+    const conflictRepoRename = await history.renameProject({ from: 'Alpha', to: 'ORCA-CHAT-HISTORY' })
+    assert.equal(conflictRepoRename.ok, false)
+    if (!conflictRepoRename.ok) assert.equal(conflictRepoRename.code, 'already_exists')
+    const caseOnlyRename = await history.renameProject({ from: 'Alpha', to: 'ALPHA' })
+    assert.equal(caseOnlyRename.ok, true)
+
+    // 7. createProject & setProjectChats return project_limit_exceeded when a chat already has 20 project tags
+    const twenty = Array.from({ length: 20 }, (_, i) => `p-${i + 1}`)
+    assert.equal((await history.updateMeta({ bot: '梅丽', chatId: 'c1', projects: twenty })).ok, true)
+    const overCreate = await history.createProject({
+      project: 'p-21',
+      chats: [{ bot: '梅丽', chatId: 'c1' }]
+    })
+    assert.equal(overCreate.ok, false)
+    if (!overCreate.ok) assert.equal(overCreate.code, 'project_limit_exceeded')
+    const overAdd = await history.setProjectChats({
+      project: 'p-21',
+      add: [{ bot: '梅丽', chatId: 'c1' }]
+    })
+    assert.equal(overAdd.ok, false)
+    if (!overAdd.ok) assert.equal(overAdd.code, 'project_limit_exceeded')
   } finally {
     await rm(home, { recursive: true, force: true })
   }

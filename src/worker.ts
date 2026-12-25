@@ -32,6 +32,7 @@ import {
   buildSingleLabelPrompt,
   buildSnapshot,
   clipText,
+  collectMapProjectNames,
   collectRepoBindings,
   computeLiveStatus,
   defaultPanelUiState,
@@ -996,6 +997,7 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
   let snapshotInFlight: Promise<HistorySnapshot> | null = null
   let uiState: PanelUiState = defaultPanelUiState()
   let knownBotNames: string[] = []
+  let knownRepoProjects: string[] = []
   let checkedCacheForBots = false
 
   const discoverPluginKey = async (signal?: AbortSignal): Promise<string | null> => {
@@ -1081,6 +1083,9 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
         concurrency: deps.concurrency
       })
       if (result.botNames.length > 0) knownBotNames = [...result.botNames]
+      if (result.repoProjects && result.repoProjects.length > 0) {
+        knownRepoProjects = [...result.repoProjects]
+      }
       const elapsed = Date.now() - startedAt
       const cache = summarizeSnapshotForCache(result, result.generatedAt)
       const usable = cache !== null && (result.totalChats > 0 || result.failures.length === 0)
@@ -1398,7 +1403,19 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
           return { ok: false, error: `读取映射文件失败：${messageOf(error)}`, code: 'map_invalid' }
         }
         const updatedAt = now()
-        const { map: next, assignedCount } = withCreatedProject(map, project, chatRefs, updatedAt)
+        const { map: next, assignedCount, skippedAtLimit } = withCreatedProject(
+          map,
+          project,
+          chatRefs,
+          updatedAt
+        )
+        if (skippedAtLimit.length > 0) {
+          return {
+            ok: false,
+            error: `有 ${skippedAtLimit.length} 条对话已达 ${MAX_PROJECTS_PER_CHAT} 个项目标签上限，请先移除旧标签后再归入`,
+            code: 'project_limit_exceeded'
+          }
+        }
         try {
           await writeMapAtomic(mapPath, next)
         } catch (error) {
@@ -1436,6 +1453,24 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
           map = await readMapStrict()
         } catch (error) {
           return { ok: false, error: `读取映射文件失败：${messageOf(error)}`, code: 'map_invalid' }
+        }
+        const fromLower = from.toLowerCase()
+        const toLower = to.toLowerCase()
+        if (fromLower !== toLower) {
+          const existingLower = new Set(
+            [
+              ...collectMapProjectNames(map),
+              ...(map.ignoredProjects ?? []),
+              ...knownRepoProjects
+            ].map((name) => name.toLowerCase())
+          )
+          if (existingLower.has(toLower)) {
+            return {
+              ok: false,
+              error: `项目「${to}」已存在，请换一个名称`,
+              code: 'already_exists'
+            }
+          }
         }
         const updatedAt = now()
         const { map: next, renamedChats } = withRenamedProject(map, from, to, updatedAt)
@@ -1530,13 +1565,20 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
           return { ok: false, error: `读取映射文件失败：${messageOf(error)}`, code: 'map_invalid' }
         }
         const updatedAt = now()
-        const { map: next, added, removed } = withProjectMembership(
+        const { map: next, added, removed, skippedAtLimit } = withProjectMembership(
           map,
           project,
           addRefs,
           removeRefs,
           updatedAt
         )
+        if (skippedAtLimit.length > 0) {
+          return {
+            ok: false,
+            error: `有 ${skippedAtLimit.length} 条对话已达 ${MAX_PROJECTS_PER_CHAT} 个项目标签上限，请先移除旧标签后再归入`,
+            code: 'project_limit_exceeded'
+          }
+        }
         try {
           await writeMapAtomic(mapPath, next)
         } catch (error) {
