@@ -1707,70 +1707,6 @@
         color: var(--accent);
       }
 
-      .switch-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        padding: 7px 9px;
-        border-radius: var(--radius-md);
-        border: 1px solid var(--border-hairline);
-        background: var(--surface-drawer);
-        cursor: pointer;
-        text-align: left;
-        width: 100%;
-      }
-
-      .switch-text {
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-        min-width: 0;
-      }
-
-      .switch-title {
-        font-size: 12px;
-        font-weight: 550;
-        color: var(--fg);
-      }
-
-      .switch-desc {
-        font-size: 11px;
-        color: var(--fg-tertiary);
-        line-height: 1.3;
-      }
-
-      .switch-pill {
-        width: 30px;
-        height: 17px;
-        border-radius: 99px;
-        background: var(--border-strong);
-        position: relative;
-        flex-shrink: 0;
-        transition: background 140ms ease;
-      }
-
-      .switch-pill::after {
-        content: '';
-        position: absolute;
-        top: 2px;
-        left: 2px;
-        width: 13px;
-        height: 13px;
-        border-radius: 50%;
-        background: #fff;
-        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
-        transition: transform 140ms var(--ease-spring);
-      }
-
-      .switch-row.on .switch-pill {
-        background: var(--accent);
-      }
-
-      .switch-row.on .switch-pill::after {
-        transform: translateX(13px);
-      }
-
       .selected-tray {
         flex-shrink: 0;
         max-height: 54px;
@@ -2129,10 +2065,15 @@
         gap: 4px;
       }
 
-      .drawer-row {
-        display: flex;
-        align-items: center;
-        gap: 5px;
+      .ic {
+        display: block;
+        flex-shrink: 0;
+      }
+
+      .v-sp {
+        width: 100%;
+        flex-shrink: 0;
+        pointer-events: none;
       }
 
       .field {
@@ -2582,6 +2523,45 @@
     </style>
   </head>
   <body>
+    <svg id="svgSprite" aria-hidden="true" style="display: none">
+      <defs>
+        <symbol id="ic-eye" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+          <path d="M1.8 8s2.3-4.2 6.2-4.2S14.2 8 14.2 8s-2.3 4.2-6.2 4.2S1.8 8 1.8 8z" />
+          <circle cx="8" cy="8" r="1.8" />
+        </symbol>
+        <symbol id="ic-star" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+          <path d="M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6 4.2 13.6l.7-4.3-3.1-3 4.3-.6L8 1.8z" stroke-linejoin="round" />
+        </symbol>
+        <symbol id="ic-star-fill" viewBox="0 0 16 16" fill="currentColor" stroke="currentColor" stroke-width="1.5">
+          <path d="M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6 4.2 13.6l.7-4.3-3.1-3 4.3-.6L8 1.8z" stroke-linejoin="round" />
+        </symbol>
+        <symbol id="ic-edit" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+          <path d="M11.3 2.5l2.2 2.2-7.8 7.8-2.8.6.6-2.8 7.8-7.8z" stroke-linejoin="round" />
+        </symbol>
+        <symbol id="ic-chev" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6">
+          <path d="M3 4.5L6 7.5L9 4.5" stroke-linecap="round" stroke-linejoin="round" />
+        </symbol>
+        <symbol id="ic-x" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M4 4l8 8M12 4l-8 8" stroke-linecap="round" />
+        </symbol>
+        <symbol id="ic-sparkle" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55">
+          <path d="M8 1.6l1.3 3.7L13 6.6l-3.7 1.3L8 11.6 6.7 7.9 3 6.6l3.7-1.3L8 1.6z" stroke-linejoin="round" />
+          <path d="M12.6 10.6l.6 1.7 1.7.6-1.7.6-.6 1.7-.6-1.7-1.7-.6 1.7-.6.6-1.7z" stroke-linejoin="round" />
+        </symbol>
+        <symbol id="ic-gear" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+          <circle cx="8" cy="8" r="2.2" />
+          <path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1" stroke-linecap="round" />
+        </symbol>
+        <symbol id="ic-eye-off" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+          <path d="M2.2 2.2l11.6 11.6" stroke-linecap="round" />
+          <path d="M6.4 6.5a2.1 2.1 0 0 0 3.1 3.1" />
+          <path d="M4.2 4.6C2.7 5.7 1.8 8 1.8 8s2.3 4.2 6.2 4.2c1.2 0 2.3-.3 3.2-.8M7 3.9c.3-.1.7-.1 1-.1 3.9 0 6.2 4.2 6.2 4.2s-.7 1.3-2 2.4" stroke-linecap="round" />
+        </symbol>
+        <symbol id="ic-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.1">
+          <path d="M3.2 8.4l3.2 3.2 6.4-6.8" stroke-linecap="round" stroke-linejoin="round" />
+        </symbol>
+      </defs>
+    </svg>
     <div class="app">
       <header class="dock">
         <div class="cmd-bar">
@@ -3111,8 +3091,26 @@
           return 'custom'
         }
 
+        const ZH_COLLATOR = new Intl.Collator('zh-Hans-CN')
+        const VIRTUAL_THRESHOLD = 80
+        const OVERSCAN_PX = 420
+
+        function svgIcon(id, w, h = w, cls = 'ic') {
+          return `<svg class="${cls}" width="${w}" height="${h}"><use href="#${id}"/></svg>`
+        }
+
         const state = {
           snapshot: null,
+          index: {
+            chats: [],
+            byKey: new Map(),
+            active: [],
+            hidden: [],
+            activeAssigned: 0,
+            triageCount: 0,
+            usedProjects: new Set(),
+            botFreq: new Map()
+          },
           liveStatus: { updatedAt: 0, byBot: {}, byProject: {} },
           aiSettings: {
             mode: 'off',
@@ -3132,6 +3130,7 @@
             }
           },
           settingsOpen: false,
+          settingsDirty: false,
           settingsReturnEditKey: null,
           settingsDraft: null,
           settingsModels: [],
@@ -3203,13 +3202,23 @@
         const $scaleBtn = document.getElementById('scaleBtn')
 
         let visibleRowOrder = []
+        let viewSections = []
+        let isVirtualMode = false
+        let virtualRafId = 0
+        let activeTimerEls = []
+        let hasLiveTimerInView = false
+        let isDarkTheme = document.documentElement.classList.contains('dark')
+        let livePushWired = false
         let scrollSyncTimer = null
+        let searchSyncTimer = null
         let liveStatusTimer = null
         let liveDebounceTimer = null
         let timerTickInterval = null
         let uiStateHydrated = false
         let animateNextTab = false
         let renderedModalKey = null
+        const projectColorCacheLight = new Map()
+        const projectColorCacheDark = new Map()
 
         function esc(value) {
           return String(value ?? '')
@@ -3284,10 +3293,15 @@
         }
 
         function projectColor(name) {
-          let hash = 0
-          for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) >>> 0
-          const isDark = document.documentElement.classList.contains('dark')
-          return (isDark ? PALETTE_DARK : PALETTE_LIGHT)[hash % 8]
+          const cache = isDarkTheme ? projectColorCacheDark : projectColorCacheLight
+          let col = cache.get(name)
+          if (!col) {
+            let hash = 0
+            for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) >>> 0
+            col = (isDarkTheme ? PALETTE_DARK : PALETTE_LIGHT)[hash % 8]
+            cache.set(name, col)
+          }
+          return col
         }
 
         function getBotAvatarSrc(bot) {
@@ -3520,22 +3534,118 @@
           return [...chats].sort((a, b) => {
             if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1
             if (Boolean(a.home) !== Boolean(b.home)) return a.home ? -1 : 1
-            return (b.lastActivityAt || 0) - (a.lastActivityAt || 0) || a.key.localeCompare(b.key)
+            return (b.lastActivityAt || 0) - (a.lastActivityAt || 0) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
           })
         }
 
-        function getAllChats() {
+        function buildChatHaystack(chat) {
+          return [
+            chat.displayTitle,
+            chat.label || '',
+            chat.bot,
+            chat.lastAsked || '',
+            chat.lastSaid || '',
+            ...(chat.projects || []),
+            ...(chat.suggestions || []),
+            chat.id
+          ]
+            .join('\n')
+            .toLowerCase()
+        }
+
+        function rebuildSnapshotIndex() {
           const snap = state.snapshot
-          if (!snap) return []
-          if (Array.isArray(snap.chats) && snap.chats.length > 0) return snap.chats
-          const seen = new Set()
-          const out = []
-          for (const c of [...snap.groups.flatMap((g) => g.chats), ...snap.unassigned]) {
-            if (seen.has(c.key)) continue
-            seen.add(c.key)
-            out.push(c)
+          if (!snap) {
+            state.index = {
+              chats: [],
+              byKey: new Map(),
+              active: [],
+              hidden: [],
+              activeAssigned: 0,
+              triageCount: 0,
+              usedProjects: new Set(),
+              botFreq: new Map()
+            }
+            return
           }
-          return out
+          let chats
+          if (Array.isArray(snap.chats) && snap.chats.length > 0) {
+            chats = snap.chats
+          } else {
+            const seen = new Set()
+            chats = []
+            for (const c of [...(snap.groups || []).flatMap((g) => g.chats), ...(snap.unassigned || [])]) {
+              if (seen.has(c.key)) continue
+              seen.add(c.key)
+              chats.push(c)
+            }
+          }
+          const byKey = new Map()
+          const active = []
+          const hidden = []
+          let activeAssigned = 0
+          let triageCount = 0
+          const usedProjects = new Set()
+          const botFreqCounts = new Map()
+
+          for (let i = 0; i < chats.length; i++) {
+            const c = chats[i]
+            if (c._preview === undefined) c._preview = previewFor(c)
+            if (c._haystack === undefined) c._haystack = buildChatHaystack(c)
+            if (c._baseOneOff === undefined) c._baseOneOff = Boolean(c.isOneOff)
+            if (c._allSuggestions === undefined) {
+              c._allSuggestions = uniqueProjects([...(c.suggestions || []), ...(c.dismissedSuggestions || [])])
+            }
+            byKey.set(c.key, c)
+            if (c.hidden) {
+              hidden.push(c)
+            } else {
+              active.push(c)
+              if (c.projects && c.projects.length > 0) {
+                activeAssigned += 1
+                let bMap = botFreqCounts.get(c.bot)
+                if (!bMap) {
+                  bMap = new Map()
+                  botFreqCounts.set(c.bot, bMap)
+                }
+                for (let j = 0; j < c.projects.length; j++) {
+                  const p = c.projects[j]
+                  usedProjects.add(p)
+                  bMap.set(p, (bMap.get(p) || 0) + 1)
+                }
+              } else if ((c.suggestions && c.suggestions.length > 0) || c.isOneOff) {
+                triageCount += 1
+              }
+            }
+          }
+
+          const botFreq = new Map()
+          for (const [bot, bMap] of botFreqCounts) {
+            botFreq.set(
+              bot,
+              [...bMap.entries()].sort((a, b) => b[1] - a[1]).map(([p]) => p)
+            )
+          }
+
+          state.index = {
+            chats,
+            byKey,
+            active,
+            hidden,
+            activeAssigned,
+            triageCount,
+            usedProjects,
+            botFreq
+          }
+        }
+
+        function setSnapshot(nextSnap) {
+          state.snapshot = nextSnap
+          rebuildSnapshotIndex()
+        }
+
+        function getAllChats() {
+          return state.index.chats
         }
 
         function getBotPulse(bot) {
@@ -3667,6 +3777,15 @@
           return state.recentJumps[0]
         }
 
+        function scheduleSearchSync() {
+          if (!uiStateHydrated) return
+          if (searchSyncTimer) clearTimeout(searchSyncTimer)
+          searchSyncTimer = setTimeout(() => {
+            searchSyncTimer = null
+            void syncUiStateNow({ query: state.query })
+          }, 250)
+        }
+
         function patchLocalChats(updatedItems) {
           if (!state.snapshot) return
           const byKey = new Map(updatedItems.map((item) => [item.key, item]))
@@ -3695,8 +3814,9 @@
               cleanMarkdown(chat.lastAsked) ||
               cleanMarkdown(chat.lastSaid) ||
               `聊天 ${chat.id.slice(0, 8)}`
-            const isOneOff = !chat.home && !pinned && !label && projects.length === 0 && Boolean(chat.isOneOff)
-            return {
+            const baseOneOff = Boolean(chat._baseOneOff !== undefined ? chat._baseOneOff : chat.isOneOff)
+            const isOneOff = !chat.home && !pinned && !label && projects.length === 0 && baseOneOff
+            const nextChat = {
               ...chat,
               projects,
               project: projects[0] ?? null,
@@ -3704,66 +3824,66 @@
               label,
               hidden,
               pinned,
+              _baseOneOff: baseOneOff,
               _allSuggestions: baseSuggestions,
               suggestions,
               suggestion,
               dismissedSuggestions,
               isOneOff,
               displayTitle:
-                Array.from(rawTitle).length > 36 ? Array.from(rawTitle).slice(0, 35).join('') + '…' : rawTitle
+                rawTitle.length > 36 && Array.from(rawTitle).length > 36
+                  ? Array.from(rawTitle).slice(0, 35).join('') + '…'
+                  : rawTitle
             }
+            nextChat._preview = previewFor(nextChat)
+            nextChat._haystack = buildChatHaystack(nextChat)
+            return nextChat
           })
+          const sortedAll = sortChats(nextChats)
           const grouped = new Map()
           const unassigned = []
           let assignedCount = 0
-          for (const c of sortChats(nextChats)) {
+          for (let i = 0; i < sortedAll.length; i++) {
+            const c = sortedAll[i]
             if (c.projects.length > 0) {
               assignedCount += 1
-              for (const p of c.projects) {
-                const list = grouped.get(p) || []
+              for (let j = 0; j < c.projects.length; j++) {
+                const p = c.projects[j]
+                let list = grouped.get(p)
+                if (!list) {
+                  list = []
+                  grouped.set(p, list)
+                }
                 list.push(c)
-                grouped.set(p, list)
               }
             } else {
               unassigned.push(c)
             }
           }
           const groups = [...grouped.entries()]
-            .map(([project, chats]) => ({ project, chats: sortChats(chats) }))
-            .sort((a, b) => a.project.localeCompare(b.project, 'zh-Hans-CN'))
+            .map(([project, chats]) => ({ project, chats }))
+            .sort((a, b) => ZH_COLLATOR.compare(a.project, b.project))
           const allProjectNames = [...new Set([...(state.snapshot.projects || []), ...groups.map((g) => g.project)])].sort(
-            (a, b) => a.localeCompare(b, 'zh-Hans-CN')
+            (a, b) => ZH_COLLATOR.compare(a, b)
           )
-          state.snapshot = {
+          setSnapshot({
             ...state.snapshot,
-            chats: sortChats(nextChats),
+            chats: sortedAll,
             groups,
-            unassigned: sortChats(unassigned),
+            unassigned,
             projects: allProjectNames,
             ledger: {
-              fetched: nextChats.length,
+              fetched: sortedAll.length,
               assigned: assignedCount,
               unassigned: unassigned.length,
-              reconciled: assignedCount + unassigned.length === nextChats.length
+              reconciled: assignedCount + unassigned.length === sortedAll.length
             }
-          }
+          })
         }
 
         function matchesQuery(chat, lowered) {
           if (!lowered) return true
-          return [
-            chat.displayTitle,
-            chat.label || '',
-            chat.bot,
-            chat.lastAsked || '',
-            chat.lastSaid || '',
-            ...(chat.projects || []),
-            ...(chat.suggestions || []),
-            chat.id
-          ]
-            .join('\n')
-            .toLowerCase()
-            .includes(lowered)
+          return (chat._haystack || '').includes(lowered)
         }
 
         function applyStaticTranslations() {
@@ -3803,11 +3923,7 @@
           $clearSearchBtn.style.display = hasQuery ? 'inline-flex' : 'none'
           $kbdHint.style.display = hasQuery ? 'none' : ''
 
-          const all = getAllChats()
-          const active = all.filter((c) => !c.hidden)
-          const triageCount = active.filter(
-            (c) => c.projects.length === 0 && ((c.suggestions && c.suggestions.length > 0) || c.isOneOff)
-          ).length
+          const triageCount = state.index.triageCount
           if (triageCount > 0) {
             $triageBadge.textContent = String(triageCount)
             $triageBadge.style.display = ''
@@ -3926,9 +4042,11 @@
             $footerStatus.textContent = state.loading ? dict.loadingChats : dict.noData
             return
           }
-          const active = getAllChats().filter((c) => !c.hidden)
-          const assigned = active.filter((c) => c.projects.length > 0).length
-          $footerStatus.textContent = dict.footerSummary(active.length, assigned, state.refreshing)
+          $footerStatus.textContent = dict.footerSummary(
+            state.index.active.length,
+            state.index.activeAssigned,
+            state.refreshing
+          )
         }
 
         function avatarRingHtml(bot, small = false) {
@@ -3954,14 +4072,7 @@
         }
 
         function getBotFrequentProjects(bot) {
-          const freq = new Map()
-          for (const c of getAllChats()) {
-            if (c.bot !== bot || c.hidden) continue
-            for (const p of c.projects || []) {
-              freq.set(p, (freq.get(p) || 0) + 1)
-            }
-          }
-          return [...freq.entries()].sort((a, b) => b[1] - a[1]).map(([p]) => p)
+          return state.index.botFreq.get(bot) || []
         }
 
         function highlightMatch(text, query) {
@@ -3976,12 +4087,7 @@
         }
 
         function getUsedProjectsSet() {
-          const used = new Set()
-          for (const c of getAllChats()) {
-            if (c.hidden) continue
-            for (const p of c.projects || []) used.add(p)
-          }
-          return used
+          return state.index.usedProjects
         }
 
         function buildPickerState(chat, draft) {
@@ -4119,8 +4225,7 @@
             return `<div class="picker-empty">${esc(dict.pickerEmpty)}</div>`
           }
 
-          const eyeOffSvg =
-            '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.2 2.2l11.6 11.6" stroke-linecap="round"/><path d="M6.4 6.5a2.1 2.1 0 0 0 3.1 3.1"/><path d="M4.2 4.6C2.7 5.7 1.8 8 1.8 8s2.3 4.2 6.2 4.2c1.2 0 2.3-.3 3.2-.8M7 3.9c.3-.1.7-.1 1-.1 3.9 0 6.2 4.2 6.2 4.2s-.7 1.3-2 2.4" stroke-linecap="round"/></svg>'
+          const eyeOffSvg = svgIcon('ic-eye-off', 12)
 
           return sections
             .map((sec) => {
@@ -4153,11 +4258,7 @@
                         ? `<button type="button" class="picker-opt-ignore" data-action="ignore-project" data-key="${esc(chat.key)}" data-project="${esc(item.project)}" title="${esc(dict.ignoreProjTip)}">${eyeOffSvg}</button>`
                         : ''
                     }
-                    <span class="picker-opt-check">${
-                      sel
-                        ? '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M3.2 8.4l3.2 3.2 6.4-6.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'
-                        : ''
-                    }</span>
+                    <span class="picker-opt-check">${sel ? svgIcon('ic-check', 13) : ''}</span>
                   </div>`
                 })
                 .join('')
@@ -4194,16 +4295,8 @@
           return true
         }
 
-        const ICON_SPARKLE =
-          '<svg width="11.5" height="11.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55"><path d="M8 1.6l1.3 3.7L13 6.6l-3.7 1.3L8 11.6 6.7 7.9 3 6.6l3.7-1.3L8 1.6z" stroke-linejoin="round"/><path d="M12.6 10.6l.6 1.7 1.7.6-1.7.6-.6 1.7-.6-1.7-1.7-.6 1.7-.6.6-1.7z" stroke-linejoin="round"/></svg>'
-        const ICON_GEAR =
-          '<svg width="11.5" height="11.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1" stroke-linecap="round"/></svg>'
-        const CONTEXT_TURN_CHOICES = [
-          { value: 1, label: '仅末轮' },
-          { value: 4, label: '4 条' },
-          { value: 8, label: '8 条' },
-          { value: 16, label: '16 条' }
-        ]
+        const ICON_SPARKLE = svgIcon('ic-sparkle', 11.5)
+        const ICON_GEAR = svgIcon('ic-gear', 11.5)
 
         function renderSettingsModalHtml() {
           const d = state.settingsDraft || {
@@ -4490,6 +4583,7 @@
         async function openSettingsModal(returnEditKey = null) {
           state.settingsReturnEditKey = returnEditKey
           state.settingsOpen = true
+          state.settingsDirty = false
           state.settingsModels = []
           state.settingsModelsTip = ''
           state.settingsDraft = {
@@ -4504,12 +4598,14 @@
           renderEditModal(true)
           await refreshAiSettings()
           if (state.settingsOpen && state.settingsDraft) {
-            state.settingsDraft.mode = state.aiSettings.mode || 'off'
-            state.settingsDraft.model = state.aiSettings.model || ''
-            state.settingsDraft.apiBase = state.aiSettings.apiBase || AI_HTTP_PRESETS[0].apiBase
-            state.settingsDraft.contextTurns =
-              state.aiSettings.contextTurns || (state.aiSettings.useMultiTurnContext === false ? 1 : 8)
-            state.settingsDraft.uiLanguage = state.aiSettings.uiLanguage || 'auto'
+            if (!state.settingsDirty) {
+              state.settingsDraft.mode = state.aiSettings.mode || 'off'
+              state.settingsDraft.model = state.aiSettings.model || ''
+              state.settingsDraft.apiBase = state.aiSettings.apiBase || AI_HTTP_PRESETS[0].apiBase
+              state.settingsDraft.contextTurns =
+                state.aiSettings.contextTurns || (state.aiSettings.useMultiTurnContext === false ? 1 : 8)
+              state.settingsDraft.uiLanguage = state.aiSettings.uiLanguage || 'auto'
+            }
             renderEditModal(true)
             if (state.settingsDraft.mode !== 'off') void fetchSettingsModels()
           }
@@ -4518,6 +4614,7 @@
         function closeSettingsModal() {
           const returnKey = state.settingsReturnEditKey
           state.settingsOpen = false
+          state.settingsDirty = false
           state.settingsDraft = null
           state.settingsReturnEditKey = null
           if (returnKey && findChatByKey(returnKey)) {
@@ -4748,15 +4845,14 @@
           renderList()
         }
 
-        function renderChatRow(chat, opts) {
-          const { showBot, showTags, showSuggestions, compact, rowId } = opts
-          const idx = visibleRowOrder.length
-          visibleRowOrder.push({ key: chat.key, rowId, chat })
+        function renderChatRowHtml(rowDesc, dict, nowMs) {
+          const { chat, opts, rowId, rowIdx } = rowDesc
+          const { showBot, showTags, showSuggestions, compact } = opts
           const isEditing = state.editingKey === chat.key
           const isPeeking = state.quickLookRowId === rowId
           const isBusy = Boolean(state.busyKeys[chat.key])
-          const isFocused = state.focusedRowIndex === idx
-          const preview = compact ? '' : previewFor(chat)
+          const isFocused = state.focusedRowIndex === rowIdx
+          const preview = compact ? '' : (chat._preview ?? previewFor(chat))
           const pendingSugs =
             showSuggestions && !chat.hidden
               ? (chat.suggestions || []).filter((s) => !(chat.projects || []).includes(s)).slice(0, 2)
@@ -4764,134 +4860,279 @@
           const err = state.rowErrors[chat.key]
           const botPulse = chat.home ? getBotPulse(chat.bot) : null
           const showLiveTimer = Boolean(botPulse && (botPulse.state === 'working' || botPulse.state === 'permission') && botPulse.startedAt)
-          const isFresh = Date.now() - (chat.lastActivityAt || 0) < 3600000
+          if (showLiveTimer) hasLiveTimerInView = true
+          const isFresh = nowMs - (chat.lastActivityAt || 0) < 3600000
 
-          const classes = ['chat-row']
-          if (isFocused) classes.push('focused')
-          if (isEditing) classes.push('editing')
-          if (isPeeking) classes.push('peeking')
-          if (isBusy) classes.push('busy')
+          let cls = 'chat-row'
+          if (isFocused) cls += ' focused'
+          if (isEditing) cls += ' editing'
+          if (isPeeking) cls += ' peeking'
+          if (isBusy) cls += ' busy'
 
           const hasSub = Boolean(preview || showBot || (showTags && chat.projects.length > 0) || pendingSugs.length > 0)
 
           let quickLookHtml = ''
-          const dict = L()
           if (isPeeking) {
             const fullTitle = cleanMarkdown(chat.label) || cleanMarkdown(chat.title) || chat.displayTitle
             const asked = cleanMarkdown(chat.lastAsked)
             const said = cleanMarkdown(chat.lastSaid)
             const pulse = getBotPulse(chat.bot)
-            quickLookHtml = `
-              <div class="quicklook" data-ql-row="${esc(rowId)}">
-                <div class="ql-head">
-                  <div class="ql-title">${esc(fullTitle)}</div>
-                  <button class="act-btn" data-action="close-ql" title="${esc(dict.qlClose)}">
-                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4l8 8M12 4l-8 8" stroke-linecap="round"/></svg>
-                  </button>
-                </div>
-                ${pulse?.taskTitle ? `<div class="ql-task"><span>▸</span><span>${esc(pulse.taskTitle)}</span></div>` : ''}
-                ${chat.projects.length > 0 ? `<div class="chip-pool">${chat.projects.map(tagPillHtml).join('')}</div>` : ''}
-                ${asked ? `<div class="ql-block"><span class="ql-label">${esc(dict.qlAsked)}</span><div class="ql-text">${esc(asked)}</div></div>` : ''}
-                ${said ? `<div class="ql-block"><span class="ql-label">${esc(dict.qlSaid)}</span><div class="ql-text">${esc(said)}</div></div>` : ''}
-                ${!asked && !said ? `<div class="ql-block"><div class="ql-text" style="color:var(--fg-secondary)">${esc(dict.qlEmpty)}</div></div>` : ''}
-                <div class="ql-foot">
-                  <span class="ql-hint">${esc(dict.qlHint)}</span>
-                  <div style="display:flex;gap:5px">
-                    <button class="btn xs" data-action="toggle-edit" data-row-id="${esc(rowId)}" data-key="${esc(chat.key)}">${esc(dict.qlEdit)}</button>
-                    <button class="btn primary xs" data-action="open-chat" data-key="${esc(chat.key)}">${esc(dict.qlOpen)}</button>
-                  </div>
-                </div>
-              </div>
-            `
+            quickLookHtml = `<div class="quicklook" data-ql-row="${esc(rowId)}"><div class="ql-head"><div class="ql-title">${esc(fullTitle)}</div><button class="act-btn" data-action="close-ql" title="${esc(dict.qlClose)}">${svgIcon('ic-x', 12)}</button></div>${pulse?.taskTitle ? `<div class="ql-task"><span>▸</span><span>${esc(pulse.taskTitle)}</span></div>` : ''}${chat.projects.length > 0 ? `<div class="chip-pool">${chat.projects.map(tagPillHtml).join('')}</div>` : ''}${asked ? `<div class="ql-block"><span class="ql-label">${esc(dict.qlAsked)}</span><div class="ql-text">${esc(asked)}</div></div>` : ''}${said ? `<div class="ql-block"><span class="ql-label">${esc(dict.qlSaid)}</span><div class="ql-text">${esc(said)}</div></div>` : ''}${!asked && !said ? `<div class="ql-block"><div class="ql-text" style="color:var(--fg-secondary)">${esc(dict.qlEmpty)}</div></div>` : ''}<div class="ql-foot"><span class="ql-hint">${esc(dict.qlHint)}</span><div style="display:flex;gap:5px"><button class="btn xs" data-action="toggle-edit" data-row-id="${esc(rowId)}" data-key="${esc(chat.key)}">${esc(dict.qlEdit)}</button><button class="btn primary xs" data-action="open-chat" data-key="${esc(chat.key)}">${esc(dict.qlOpen)}</button></div></div></div>`
           }
 
-          return `
-            <div class="chat-wrap">
-              <div class="${classes.join(' ')}" data-row-idx="${idx}" data-row-id="${esc(rowId)}" data-chat-key="${esc(chat.key)}">
-                <div class="row-top">
-                  ${chat.pinned ? `<span class="star-mark ${state.recentlyStarredKey === chat.key ? 'pop' : ''}" title="${esc(dict.pinnedMark)}">★</span>` : ''}
-                  <span class="row-title">${esc(chat.displayTitle)}</span>
-                  ${chat.home && chat.displayTitle !== 'Home' ? '<span class="micro-badge home">Home</span>' : ''}
-                  ${chat.closed ? `<span class="micro-badge">${esc(dict.closedBadge)}</span>` : ''}
-                  ${
-                    showLiveTimer
-                      ? `<span class="live-timer ${botPulse.state}" data-started-at="${botPulse.startedAt}">▸ ${esc(formatElapsed(botPulse.startedAt))}</span>`
-                      : `<span class="row-time ${isFresh ? 'fresh' : ''}">${esc(formatShortTime(chat.lastActivityAt))}</span>`
-                  }
-                </div>
-                ${
-                  hasSub
-                    ? `<div class="row-sub">
-                        ${showBot ? `<span class="bot-pill">${avatarRingHtml(chat.bot, true)}<span>${esc(chat.bot)}</span></span>` : ''}
-                        ${showTags ? chat.projects.map(tagPillHtml).join('') : ''}
-                        ${pendingSugs
-                          .map(
-                            (s) =>
-                              `<span class="sug-chip"><button type="button" class="sug-adopt" data-action="adopt-sug" data-key="${esc(chat.key)}" data-project="${esc(s)}" title="${esc(dict.sugAdoptTip(s))}">+ ${esc(s)}</button><button type="button" class="sug-dismiss" data-action="dismiss-sug" data-key="${esc(chat.key)}" data-project="${esc(s)}" title="${esc(dict.sugDismissTip(s))}" aria-label="${esc(dict.sugDismissTip(s))}">×</button></span>`
-                          )
-                          .join('')}
-                        ${preview ? `<span class="row-preview">${esc(preview)}</span>` : ''}
-                      </div>`
-                    : ''
-                }
-                <div class="row-actions">
-                  <button class="act-btn ${isPeeking ? 'active' : ''}" data-action="toggle-ql" data-row-id="${esc(rowId)}" title="${esc(dict.actPeek)}">
-                    <svg width="13.5" height="13.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
-                      <path d="M1.8 8s2.3-4.2 6.2-4.2S14.2 8 14.2 8s-2.3 4.2-6.2 4.2S1.8 8 1.8 8z" />
-                      <circle cx="8" cy="8" r="1.8" />
-                    </svg>
-                  </button>
-                  <button class="act-btn ${chat.pinned ? 'starred' : ''}" data-action="toggle-pin" data-key="${esc(chat.key)}" title="${esc(chat.pinned ? dict.actUnpin : dict.actPin)}">
-                    <svg width="13" height="13" viewBox="0 0 16 16" fill="${chat.pinned ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.5">
-                      <path d="M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6 4.2 13.6l.7-4.3-3.1-3 4.3-.6L8 1.8z" stroke-linejoin="round" />
-                    </svg>
-                  </button>
-                  <button class="act-btn ${isEditing ? 'active' : ''}" data-action="toggle-edit" data-row-id="${esc(rowId)}" data-key="${esc(chat.key)}" title="${esc(dict.actEdit)}">
-                    <svg width="12.5" height="12.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
-                      <path d="M11.3 2.5l2.2 2.2-7.8 7.8-2.8.6.6-2.8 7.8-7.8z" stroke-linejoin="round" />
-                    </svg>
-                  </button>
-                  ${
-                    chat.hidden
-                      ? `<button class="restore-pill" data-action="toggle-hide" data-key="${esc(chat.key)}" title="${esc(dict.restoreToMain)}">${esc(dict.restoreShort)}</button>`
-                      : ''
-                  }
-                </div>
-              </div>
-              ${err ? `<div class="row-error">${esc(err)}</div>` : ''}
-              ${quickLookHtml}
-            </div>
-          `
+          return `<div class="chat-wrap"><div class="${cls}" data-row-idx="${rowIdx}" data-row-id="${esc(rowId)}" data-chat-key="${esc(chat.key)}"><div class="row-top">${chat.pinned ? `<span class="star-mark ${state.recentlyStarredKey === chat.key ? 'pop' : ''}" title="${esc(dict.pinnedMark)}">★</span>` : ''}<span class="row-title">${esc(chat.displayTitle)}</span>${chat.home && chat.displayTitle !== 'Home' ? '<span class="micro-badge home">Home</span>' : ''}${chat.closed ? `<span class="micro-badge">${esc(dict.closedBadge)}</span>` : ''}${showLiveTimer ? `<span class="live-timer ${botPulse.state}" data-started-at="${botPulse.startedAt}">▸ ${esc(formatElapsed(botPulse.startedAt))}</span>` : `<span class="row-time ${isFresh ? 'fresh' : ''}">${esc(formatShortTime(chat.lastActivityAt))}</span>`}</div>${hasSub ? `<div class="row-sub">${showBot ? `<span class="bot-pill">${avatarRingHtml(chat.bot, true)}<span>${esc(chat.bot)}</span></span>` : ''}${showTags ? chat.projects.map(tagPillHtml).join('') : ''}${pendingSugs.map((s) => `<span class="sug-chip"><button type="button" class="sug-adopt" data-action="adopt-sug" data-key="${esc(chat.key)}" data-project="${esc(s)}" title="${esc(dict.sugAdoptTip(s))}">+ ${esc(s)}</button><button type="button" class="sug-dismiss" data-action="dismiss-sug" data-key="${esc(chat.key)}" data-project="${esc(s)}" title="${esc(dict.sugDismissTip(s))}" aria-label="${esc(dict.sugDismissTip(s))}">×</button></span>`).join('')}${preview ? `<span class="row-preview">${esc(preview)}</span>` : ''}</div>` : ''}<div class="row-actions"><button class="act-btn ${isPeeking ? 'active' : ''}" data-action="toggle-ql" data-row-id="${esc(rowId)}" title="${esc(dict.actPeek)}">${svgIcon('ic-eye', 13.5)}</button><button class="act-btn ${chat.pinned ? 'starred' : ''}" data-action="toggle-pin" data-key="${esc(chat.key)}" title="${esc(chat.pinned ? dict.actUnpin : dict.actPin)}">${svgIcon(chat.pinned ? 'ic-star-fill' : 'ic-star', 13)}</button><button class="act-btn ${isEditing ? 'active' : ''}" data-action="toggle-edit" data-row-id="${esc(rowId)}" data-key="${esc(chat.key)}" title="${esc(dict.actEdit)}">${svgIcon('ic-edit', 12.5)}</button>${chat.hidden ? `<button class="restore-pill" data-action="toggle-hide" data-key="${esc(chat.key)}" title="${esc(dict.restoreToMain)}">${esc(dict.restoreShort)}</button>` : ''}</div></div>${err ? `<div class="row-error">${esc(err)}</div>` : ''}${quickLookHtml}</div>`
         }
 
-        function renderSection({
-          id,
-          titleHtml,
-          count,
-          extraRightHtml = '',
-          bodyHtml,
-          isPinnedHead = false,
-          botTint = '',
-          railColor = '',
-          defaultCollapsed = false
-        }) {
-          const collapsed =
-            state.collapsedGroups[id] !== undefined ? Boolean(state.collapsedGroups[id]) : defaultCollapsed
-          return `
-            <section class="section ${collapsed ? 'collapsed' : ''}" data-section-id="${esc(id)}" ${botTint ? `data-bot-tint="${esc(botTint)}"` : ''}>
-              <button class="section-head ${isPinnedHead ? 'pinned-head' : ''}" data-action="toggle-section" data-section-id="${esc(id)}">
-                <svg class="chevron" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6">
-                  <path d="M3 4.5L6 7.5L9 4.5" stroke-linecap="round" stroke-linejoin="round" />
-                </svg>
-                ${titleHtml}
-                ${extraRightHtml}
-                <span class="section-count">${count}</span>
-              </button>
-              <div class="section-body">
-                <div class="section-inner" ${railColor ? `style="border-left-color:${esc(railColor)}"` : ''}>${bodyHtml}</div>
-              </div>
-            </section>
-          `
+        function estimateRowHeight(rowDesc) {
+          if (state.quickLookRowId === rowDesc.rowId) return 235
+          if (rowDesc.opts.compact) return 34
+          const c = rowDesc.chat
+          const hasSub = Boolean(
+            c._preview ||
+              rowDesc.opts.showBot ||
+              (rowDesc.opts.showTags && c.projects.length > 0) ||
+              (rowDesc.opts.showSuggestions && !c.hidden && c.suggestions && c.suggestions.length > 0)
+          )
+          return hasSub ? 50 : 34
+        }
+
+        function makeRowDesc(chat, opts) {
+          return { chat, opts, rowId: opts.rowId, rowIdx: -1, estHeight: 0 }
+        }
+
+        function renderSectionShellHtml(sec, bodyHtml) {
+          return `<section class="section ${sec.collapsed ? 'collapsed' : ''}" data-section-id="${esc(sec.id)}" ${sec.botTint ? `data-bot-tint="${esc(sec.botTint)}"` : ''}><button class="section-head ${sec.isPinnedHead ? 'pinned-head' : ''}" data-action="toggle-section" data-section-id="${esc(sec.id)}">${svgIcon('ic-chev', 12, 12, 'chevron')}${sec.titleHtml}${sec.extraRightHtml || ''}<span class="section-count">${sec.count}</span></button><div class="section-body"><div class="section-inner" ${sec.railColor ? `style="border-left-color:${esc(sec.railColor)}"` : ''}>${bodyHtml}</div></div></section>`
+        }
+
+        function syncLiveTimerLoop() {
+          if (document.hidden || !hasLiveTimerInView) {
+            if (timerTickInterval) {
+              clearInterval(timerTickInterval)
+              timerTickInterval = null
+            }
+            activeTimerEls = []
+            return
+          }
+          // Grab live timer elements once right after render; interval never queries DOM!
+          const els = Array.from($listContent.getElementsByClassName('live-timer'))
+          activeTimerEls = els.filter((el) => {
+            const ts = Number(el.dataset.startedAt)
+            return Number.isFinite(ts) && ts > 0
+          })
+          if (activeTimerEls.length === 0) {
+            if (timerTickInterval) {
+              clearInterval(timerTickInterval)
+              timerTickInterval = null
+            }
+            return
+          }
+          if (!timerTickInterval) {
+            timerTickInterval = setInterval(() => {
+              if (document.hidden || activeTimerEls.length === 0) {
+                clearInterval(timerTickInterval)
+                timerTickInterval = null
+                return
+              }
+              for (let i = 0; i < activeTimerEls.length; i++) {
+                const el = activeTimerEls[i]
+                if (!el.isConnected) continue
+                el.textContent = `▸ ${formatElapsed(Number(el.dataset.startedAt))}`
+              }
+            }, 1000)
+          }
+        }
+
+        function recomputeVirtualLayout() {
+          visibleRowOrder = []
+          let cursorY = 6
+          for (let s = 0; s < viewSections.length; s++) {
+            const sec = viewSections[s]
+            sec.secTop = cursorY + 32
+            if (sec.collapsed) {
+              sec.rowTops = null
+              sec.bodyHeight = 0
+              sec.secBottom = sec.secTop
+              cursorY += 45
+              continue
+            }
+            const rows = sec.rows
+            const tops = new Float32Array(rows.length + 1)
+            let y = sec.prefixHtml ? 36 : 0
+            for (let i = 0; i < rows.length; i++) {
+              const r = rows[i]
+              r.rowIdx = visibleRowOrder.length
+              r.estHeight = estimateRowHeight(r)
+              tops[i] = y
+              visibleRowOrder.push({
+                key: r.chat.key,
+                rowId: r.rowId,
+                chat: r.chat,
+                secIdx: s,
+                rowInSecIdx: i,
+                absTop: sec.secTop + y
+              })
+              y += r.estHeight
+            }
+            if (sec.oneOffs && sec.oneOffs.length > 0 && sec.oneOffOpen) {
+              y += 28
+              for (let i = 0; i < sec.oneOffs.length; i++) {
+                const r = sec.oneOffs[i]
+                r.rowIdx = visibleRowOrder.length
+                r.estHeight = estimateRowHeight(r)
+                visibleRowOrder.push({
+                  key: r.chat.key,
+                  rowId: r.rowId,
+                  chat: r.chat,
+                  secIdx: s,
+                  rowInSecIdx: -1,
+                  absTop: sec.secTop + y
+                })
+                y += r.estHeight
+              }
+            } else if (sec.suffixHtml) {
+              y += 28
+            }
+            tops[rows.length] = y
+            sec.rowTops = tops
+            sec.bodyHeight = y
+            sec.secBottom = sec.secTop + y
+            cursorY = sec.secBottom + 13
+          }
+        }
+
+        function findRowStartIndex(tops, count, targetY) {
+          let lo = 0
+          let hi = count
+          while (lo < hi) {
+            const mid = (lo + hi) >>> 1
+            if (tops[mid + 1] < targetY) lo = mid + 1
+            else hi = mid
+          }
+          return lo
+        }
+
+        function paintSectionBody(sec, dict, nowMs, viewTop, viewBottom, force) {
+          if (!sec.innerEl) return
+          if (sec.collapsed) {
+            if (sec.renderedStart !== -3) {
+              sec.innerEl.innerHTML = ''
+              sec.renderedStart = -3
+              sec.renderedEnd = -3
+            }
+            return
+          }
+          const rows = sec.rows
+          if (rows.length === 0) {
+            if (force || sec.renderedStart !== 0) {
+              const extra = sec.extraHtml || ''
+              const suffix = renderOneOffSuffix(sec, dict, nowMs)
+              sec.innerEl.innerHTML = (sec.prefixHtml || '') + extra + suffix
+              sec.renderedStart = 0
+              sec.renderedEnd = 0
+            }
+            return
+          }
+          if (!isVirtualMode) {
+            if (force || sec.renderedStart !== 0 || sec.renderedEnd !== rows.length - 1) {
+              let html = sec.prefixHtml || ''
+              for (let i = 0; i < rows.length; i++) html += renderChatRowHtml(rows[i], dict, nowMs)
+              html += renderOneOffSuffix(sec, dict, nowMs)
+              sec.innerEl.innerHTML = html
+              sec.renderedStart = 0
+              sec.renderedEnd = rows.length - 1
+            }
+            return
+          }
+
+          if (sec.secBottom < viewTop || sec.secTop > viewBottom) {
+            if (sec.renderedStart !== -1) {
+              sec.innerEl.innerHTML = `<div class="v-sp" style="height:${sec.bodyHeight}px"></div>`
+              sec.renderedStart = -1
+              sec.renderedEnd = -1
+            }
+            return
+          }
+
+          const relTop = Math.max(0, viewTop - sec.secTop)
+          const relBottom = Math.max(0, viewBottom - sec.secTop)
+          const tops = sec.rowTops
+          const start = Math.max(0, findRowStartIndex(tops, rows.length, relTop))
+          let end = start
+          while (end + 1 < rows.length && tops[end + 1] < relBottom) end += 1
+
+          if (!force && start === sec.renderedStart && end === sec.renderedEnd) return
+
+          const prefixH = sec.prefixHtml ? 36 : 0
+          const topPad = Math.max(0, tops[start] - prefixH)
+          const bottomPad = Math.max(0, tops[rows.length] - tops[end + 1] - (sec.suffixHtml ? 28 : 0))
+          let html = start === 0 ? (sec.prefixHtml || '') : ''
+          if (topPad > 0) html += `<div class="v-sp" style="height:${topPad}px"></div>`
+          for (let i = start; i <= end; i++) html += renderChatRowHtml(rows[i], dict, nowMs)
+          if (bottomPad > 0) html += `<div class="v-sp" style="height:${bottomPad}px"></div>`
+          if (end === rows.length - 1) html += renderOneOffSuffix(sec, dict, nowMs)
+          sec.innerEl.innerHTML = html
+          sec.renderedStart = start
+          sec.renderedEnd = end
+        }
+
+        function renderOneOffSuffix(sec, dict, nowMs) {
+          if (!sec.oneOffs || sec.oneOffs.length === 0) return sec.suffixHtml || ''
+          const open = Boolean(sec.oneOffOpen)
+          let listHtml = ''
+          if (open) {
+            for (let i = 0; i < sec.oneOffs.length; i++) {
+              listHtml += renderChatRowHtml(sec.oneOffs[i], dict, nowMs)
+            }
+          }
+          return `<div class="oneoff-wrap"><button class="oneoff-toggle" data-action="toggle-oneoff" data-bot="${esc(sec.oneOffBot)}"><span>${open ? '▾' : '▸'}</span><span>${esc(dict.oneOffToggle(sec.oneOffs.length))}</span></button>${open ? `<div class="oneoff-list">${listHtml}</div>` : ''}</div>`
+        }
+
+        function paintVirtualWindow(force = false) {
+          if (viewSections.length === 0) return
+          const dict = L()
+          const nowMs = Date.now()
+          const scrollTop = $scroller.scrollTop || 0
+          const vh = $scroller.clientHeight || 820
+          const viewTop = scrollTop - OVERSCAN_PX
+          const viewBottom = scrollTop + vh + OVERSCAN_PX
+          hasLiveTimerInView = false
+          for (let i = 0; i < viewSections.length; i++) {
+            paintSectionBody(viewSections[i], dict, nowMs, viewTop, viewBottom, force)
+          }
+          syncLiveTimerLoop()
+        }
+
+        function toggleSectionInPlace(id) {
+          const sec = viewSections.find((s) => s.id === id)
+          if (!sec || !sec.secEl) {
+            state.collapsedGroups[id] = !state.collapsedGroups[id]
+            renderList()
+            return
+          }
+          const nextCollapsed = !sec.collapsed
+          state.collapsedGroups[id] = nextCollapsed
+          sec.collapsed = nextCollapsed
+          sec.secEl.classList.toggle('collapsed', nextCollapsed)
+          if (sec.botTint) {
+            const pulse = getBotPulse(sec.botTint)
+            const head = sec.secEl.querySelector('.section-head')
+            const existingDot = head?.querySelector('.live-dot')
+            if (nextCollapsed && pulse && pulse.state !== 'idle' && !existingDot && head) {
+              const cnt = head.querySelector('.section-count')
+              const dot = document.createElement('span')
+              dot.className = `live-dot ${pulse.state}`
+              head.insertBefore(dot, cnt)
+            } else if (!nextCollapsed && existingDot) {
+              existingDot.remove()
+            }
+          }
+          state.hoveredRowId = null
+          recomputeVirtualLayout()
+          isVirtualMode = visibleRowOrder.length > VIRTUAL_THRESHOLD
+          paintVirtualWindow(true)
+          if (!nextCollapsed && sec.botTint) applyBotHeaderTints()
+          setTimeout(syncGlideBarResting, 235)
+          void syncUiStateNow({ collapsedGroups: state.collapsedGroups })
         }
 
         function isRowVisible(el) {
@@ -4946,21 +5187,23 @@
           const dict = L()
           const prevScroll = state.pendingScrollTop !== null ? state.pendingScrollTop : $scroller.scrollTop
           visibleRowOrder = []
+          viewSections = []
+          hasLiveTimerInView = false
 
           if (!state.snapshot) {
             $listContent.innerHTML = state.loading
               ? '<div class="skel-list"><div class="skel"></div><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>'
               : `<div class="empty"><div class="empty-title">${esc(dict.emptyNoChats)}</div><div class="empty-desc">${esc(dict.emptyNoChatsDesc)}</div></div>`
             updateGlideBar(null)
+            syncLiveTimerLoop()
             return
           }
 
-          const all = getAllChats()
-          const active = all.filter((c) => !c.hidden)
-          const hidden = all.filter((c) => c.hidden)
+          const active = state.index.active
+          const hidden = state.index.hidden
           const lowered = state.query.trim().toLowerCase()
           const activeFilter =
-            state.selectedProject && active.some((c) => c.projects.includes(state.selectedProject))
+            state.selectedProject && state.index.usedProjects.has(state.selectedProject)
               ? state.selectedProject
               : null
 
@@ -4970,105 +5213,115 @@
             return matchesQuery(c, lowered)
           })
 
-          const parts = []
+          const pushSection = (cfg) => {
+            const collapsed =
+              state.collapsedGroups[cfg.id] !== undefined
+                ? Boolean(state.collapsedGroups[cfg.id])
+                : Boolean(cfg.defaultCollapsed)
+            viewSections.push({
+              id: cfg.id,
+              titleHtml: cfg.titleHtml,
+              count: cfg.count,
+              extraRightHtml: cfg.extraRightHtml || '',
+              isPinnedHead: Boolean(cfg.isPinnedHead),
+              botTint: cfg.botTint || '',
+              railColor: cfg.railColor || '',
+              collapsed,
+              prefixHtml: cfg.prefixHtml || '',
+              suffixHtml: cfg.suffixHtml || '',
+              extraHtml: cfg.extraHtml || '',
+              rows: cfg.rows || [],
+              oneOffs: cfg.oneOffs || null,
+              oneOffBot: cfg.oneOffBot || '',
+              oneOffOpen: Boolean(cfg.oneOffOpen),
+              secEl: null,
+              innerEl: null,
+              renderedStart: -2,
+              renderedEnd: -2,
+              rowTops: null,
+              bodyHeight: 0,
+              secTop: 0,
+              secBottom: 0
+            })
+          }
+
+          let emptyHtml = ''
 
           if (state.tab !== 'triage' && !lowered) {
             const pinned = mainFiltered.filter((c) => c.pinned)
             if (pinned.length > 0) {
-              parts.push(
-                renderSection({
-                  id: `pinned:${state.tab}`,
-                  isPinnedHead: true,
-                  titleHtml: `<span class="section-title">${esc(dict.pinnedHead)}</span>`,
-                  count: pinned.length,
-                  bodyHtml: pinned
-                    .map((c) =>
-                      renderChatRow(c, {
-                        showBot: true,
-                        showTags: true,
-                        showSuggestions: false,
-                        compact: true,
-                        rowId: `pinned::${c.key}`
-                      })
-                    )
-                    .join('')
-                })
-              )
+              pushSection({
+                id: `pinned:${state.tab}`,
+                isPinnedHead: true,
+                titleHtml: `<span class="section-title">${esc(dict.pinnedHead)}</span>`,
+                count: pinned.length,
+                rows: pinned.map((c) =>
+                  makeRowDesc(c, {
+                    showBot: true,
+                    showTags: true,
+                    showSuggestions: false,
+                    compact: true,
+                    rowId: `pinned::${c.key}`
+                  })
+                )
+              })
             }
           }
 
           if (state.tab === 'bot') {
             const grouped = new Map()
-            for (const c of mainFiltered) {
-              const list = grouped.get(c.bot) || []
-              list.push(c)
-              grouped.set(c.bot, list)
+            for (let i = 0; i < mainFiltered.length; i++) {
+              const c = mainFiltered[i]
+              let entry = grouped.get(c.bot)
+              if (!entry) {
+                entry = { bot: c.bot, chats: [], latestAt: -Infinity }
+                grouped.set(c.bot, entry)
+              }
+              entry.chats.push(c)
+              if (c.lastActivityAt > entry.latestAt) entry.latestAt = c.lastActivityAt
             }
-            const botGroups = [...grouped.entries()]
-              .map(([bot, chats]) => ({ bot, chats: sortChats(chats) }))
-              .sort((a, b) => Math.max(...b.chats.map((c) => c.lastActivityAt)) - Math.max(...a.chats.map((c) => c.lastActivityAt)))
+            const botGroups = [...grouped.values()].sort((a, b) => b.latestAt - a.latestAt)
 
             if (botGroups.length === 0) {
-              parts.push(
-                `<div class="empty"><div class="empty-title">${esc(lowered ? dict.emptyNoMatch : dict.emptyNoFilter)}</div><div class="empty-desc">${esc(dict.emptyNoMatchDesc)}</div></div>`
-              )
+              emptyHtml = `<div class="empty"><div class="empty-title">${esc(lowered ? dict.emptyNoMatch : dict.emptyNoFilter)}</div><div class="empty-desc">${esc(dict.emptyNoMatchDesc)}</div></div>`
             } else {
               const foldOneOff = !lowered && !state.onlyImportant && !activeFilter
               for (const g of botGroups) {
-                const primary = foldOneOff ? g.chats.filter((c) => !c.isOneOff) : g.chats
-                const oneOffs = foldOneOff ? g.chats.filter((c) => c.isOneOff) : []
-                let body = primary
-                  .map((c) =>
-                    renderChatRow(c, {
+                const sorted = sortChats(g.chats)
+                const primary = foldOneOff ? sorted.filter((c) => !c.isOneOff) : sorted
+                const oneOffs = foldOneOff ? sorted.filter((c) => c.isOneOff) : []
+                const pulse = getBotPulse(g.bot)
+                const pulseDot =
+                  pulse && pulse.state !== 'idle' && state.collapsedGroups[`bot:${g.bot}`]
+                    ? `<span class="live-dot ${pulse.state}"></span>`
+                    : ''
+                pushSection({
+                  id: `bot:${g.bot}`,
+                  botTint: g.bot,
+                  titleHtml: `${avatarRingHtml(g.bot)}<span class="section-title">${esc(g.bot)}</span>`,
+                  extraRightHtml: pulseDot,
+                  count: sorted.length,
+                  rows: primary.map((c) =>
+                    makeRowDesc(c, {
                       showBot: false,
                       showTags: true,
                       showSuggestions: true,
                       compact: false,
                       rowId: `bot::${c.key}`
                     })
-                  )
-                  .join('')
-                if (oneOffs.length > 0) {
-                  const open = Boolean(state.openOneOffs[g.bot])
-                  body += `
-                    <div class="oneoff-wrap">
-                      <button class="oneoff-toggle" data-action="toggle-oneoff" data-bot="${esc(g.bot)}">
-                        <span>${open ? '▾' : '▸'}</span>
-                        <span>${esc(dict.oneOffToggle(oneOffs.length))}</span>
-                      </button>
-                      ${
-                        open
-                          ? `<div class="oneoff-list">${oneOffs
-                              .map((c) =>
-                                renderChatRow(c, {
-                                  showBot: false,
-                                  showTags: true,
-                                  showSuggestions: true,
-                                  compact: false,
-                                  rowId: `oneoff::${c.key}`
-                                })
-                              )
-                              .join('')}</div>`
-                          : ''
-                      }
-                    </div>
-                  `
-                }
-                const pulse = getBotPulse(g.bot)
-                const pulseDot =
-                  pulse && pulse.state !== 'idle' && state.collapsedGroups[`bot:${g.bot}`]
-                    ? `<span class="live-dot ${pulse.state}"></span>`
-                    : ''
-                parts.push(
-                  renderSection({
-                    id: `bot:${g.bot}`,
-                    botTint: g.bot,
-                    titleHtml: `${avatarRingHtml(g.bot)}<span class="section-title">${esc(g.bot)}</span>`,
-                    extraRightHtml: pulseDot,
-                    count: g.chats.length,
-                    bodyHtml: body
-                  })
-                )
+                  ),
+                  oneOffs: oneOffs.map((c) =>
+                    makeRowDesc(c, {
+                      showBot: false,
+                      showTags: true,
+                      showSuggestions: true,
+                      compact: false,
+                      rowId: `oneoff::${c.key}`
+                    })
+                  ),
+                  oneOffBot: g.bot,
+                  oneOffOpen: Boolean(state.openOneOffs[g.bot])
+                })
               }
             }
           } else if (state.tab === 'project') {
@@ -5093,14 +5346,12 @@
                 })
 
             if (groups.length === 0 && unassigned.length === 0) {
-              parts.push(
-                `<div class="empty"><div class="empty-title">${esc(lowered ? dict.emptyNoMatch : dict.emptyNoProj)}</div><div class="empty-desc">${esc(dict.emptyNoProjDesc)}</div></div>`
-              )
+              emptyHtml = `<div class="empty"><div class="empty-title">${esc(lowered ? dict.emptyNoMatch : dict.emptyNoProj)}</div><div class="empty-desc">${esc(dict.emptyNoProjDesc)}</div></div>`
             } else {
+              const avatarsMap = getAllBotAvatarsMap()
               for (const g of groups) {
                 const col = projectColor(g.project)
                 const bots = [...new Set(g.chats.map((c) => c.bot))]
-                const avatarsMap = getAllBotAvatarsMap()
                 const projPulse = state.liveStatus?.byProject?.[g.project]
                 const stackHtml = bots.some((b) => avatarsMap[b])
                   ? `<span class="avatar-stack">${bots
@@ -5112,46 +5363,38 @@
                   projPulse && projPulse !== 'idle'
                     ? `<span class="live-dot ${projPulse}"></span>`
                     : `<span class="proj-dot" style="background:${col.dot};box-shadow:0 0 0 3px ${col.bg}"></span>`
-                parts.push(
-                  renderSection({
-                    id: `proj:${g.project}`,
-                    railColor: col.bd,
-                    titleHtml: `${dotHtml}<span class="section-title">${esc(g.project)}</span>`,
-                    extraRightHtml: stackHtml,
-                    count: g.chats.length,
-                    bodyHtml: g.chats
-                      .map((c) =>
-                        renderChatRow(c, {
-                          showBot: true,
-                          showTags: c.projects.length > 1,
-                          showSuggestions: false,
-                          compact: false,
-                          rowId: `proj:${g.project}::${c.key}`
-                        })
-                      )
-                      .join('')
-                  })
-                )
+                pushSection({
+                  id: `proj:${g.project}`,
+                  railColor: col.bd,
+                  titleHtml: `${dotHtml}<span class="section-title">${esc(g.project)}</span>`,
+                  extraRightHtml: stackHtml,
+                  count: g.chats.length,
+                  rows: g.chats.map((c) =>
+                    makeRowDesc(c, {
+                      showBot: true,
+                      showTags: c.projects.length > 1,
+                      showSuggestions: false,
+                      compact: false,
+                      rowId: `proj:${g.project}::${c.key}`
+                    })
+                  )
+                })
               }
               if (unassigned.length > 0) {
-                parts.push(
-                  renderSection({
-                    id: 'proj:__unassigned',
-                    titleHtml: `<span class="section-title">${esc(dict.unassigned)}</span>`,
-                    count: unassigned.length,
-                    bodyHtml: unassigned
-                      .map((c) =>
-                        renderChatRow(c, {
-                          showBot: true,
-                          showTags: false,
-                          showSuggestions: true,
-                          compact: false,
-                          rowId: `unassigned::${c.key}`
-                        })
-                      )
-                      .join('')
-                  })
-                )
+                pushSection({
+                  id: 'proj:__unassigned',
+                  titleHtml: `<span class="section-title">${esc(dict.unassigned)}</span>`,
+                  count: unassigned.length,
+                  rows: unassigned.map((c) =>
+                    makeRowDesc(c, {
+                      showBot: true,
+                      showTags: false,
+                      showSuggestions: true,
+                      compact: false,
+                      rowId: `unassigned::${c.key}`
+                    })
+                  )
+                })
               }
             }
           } else {
@@ -5175,9 +5418,7 @@
               hiddenFiltered.length === 0 &&
               ignoredProjects.length === 0
             ) {
-              parts.push(
-                `<div class="empty"><div class="empty-title">${esc(dict.triageDone)}</div><div class="empty-desc">${esc(dict.triageDoneDesc)}</div></div>`
-              )
+              emptyHtml = `<div class="empty"><div class="empty-title">${esc(dict.triageDone)}</div><div class="empty-desc">${esc(dict.triageDoneDesc)}</div></div>`
             } else {
               if (unlabeledHomes.length > 0) {
                 const aiOn = state.aiSettings.mode !== 'off'
@@ -5189,114 +5430,141 @@
                 const barHtml = aiOn
                   ? `<div class="triage-bar"><span class="triage-meta" title="${esc(modeName)} · ${esc(turnsNote)}">${esc(modeName)} · ${esc(turnsNote)}</span><button type="button" class="triage-action-btn accent" data-action="batch-ai-labels" ${state.aiBatchBusy || state.batchBusy ? 'disabled' : ''}>${state.aiBatchBusy ? `<span class="ai-spin"></span><span>${esc(dict.triageAiBusy)}</span>` : `${ICON_SPARKLE}<span>${esc(dict.triageAiBtn(Math.min(unlabeledHomes.length, 16)))}</span>`}</button></div>`
                   : `<div class="triage-bar"><span class="triage-meta">${esc(dict.triageAiOffHint)}</span><button type="button" class="triage-action-btn" data-action="open-ai-settings">${ICON_GEAR}<span>${esc(dict.aiConfigure)}</span></button></div>`
-                const body =
-                  barHtml +
-                  unlabeledHomes
-                    .map((c) =>
-                      renderChatRow(c, {
-                        showBot: true,
-                        showTags: true,
-                        showSuggestions: false,
-                        compact: false,
-                        rowId: `home-ai::${c.key}`
-                      })
-                    )
-                    .join('')
-                parts.push(
-                  renderSection({
-                    id: 'triage:unlabeled-home',
-                    titleHtml: `<span class="section-title">${esc(dict.triageHomeHead)}</span>`,
-                    count: unlabeledHomes.length,
-                    bodyHtml: body
-                  })
-                )
+                pushSection({
+                  id: 'triage:unlabeled-home',
+                  titleHtml: `<span class="section-title">${esc(dict.triageHomeHead)}</span>`,
+                  count: unlabeledHomes.length,
+                  prefixHtml: barHtml,
+                  rows: unlabeledHomes.map((c) =>
+                    makeRowDesc(c, {
+                      showBot: true,
+                      showTags: true,
+                      showSuggestions: false,
+                      compact: false,
+                      rowId: `home-ai::${c.key}`
+                    })
+                  )
+                })
               }
               if (suggested.length > 0) {
-                const body =
-                  `<div class="triage-bar"><span class="triage-meta">${esc(dict.triageSugHint)}</span><div class="triage-actions"><button type="button" class="triage-action-btn" data-action="batch-dismiss-sug" ${state.batchBusy ? 'disabled' : ''}>${esc(dict.triageSugDismissBtn)}</button><button type="button" class="triage-action-btn accent" data-action="batch-adopt" ${state.batchBusy ? 'disabled' : ''}>${esc(dict.triageSugBtn(suggested.length))}</button></div></div>` +
-                  suggested
-                    .map((c) =>
-                      renderChatRow(c, { showBot: true, showTags: false, showSuggestions: true, compact: false, rowId: `sug::${c.key}` })
-                    )
-                    .join('')
-                parts.push(
-                  renderSection({
-                    id: 'triage:suggested',
-                    titleHtml: `<span class="section-title">${esc(dict.triageSugHead)}</span>`,
-                    count: suggested.length,
-                    bodyHtml: body
-                  })
-                )
+                pushSection({
+                  id: 'triage:suggested',
+                  titleHtml: `<span class="section-title">${esc(dict.triageSugHead)}</span>`,
+                  count: suggested.length,
+                  prefixHtml: `<div class="triage-bar"><span class="triage-meta">${esc(dict.triageSugHint)}</span><div class="triage-actions"><button type="button" class="triage-action-btn" data-action="batch-dismiss-sug" ${state.batchBusy ? 'disabled' : ''}>${esc(dict.triageSugDismissBtn)}</button><button type="button" class="triage-action-btn accent" data-action="batch-adopt" ${state.batchBusy ? 'disabled' : ''}>${esc(dict.triageSugBtn(suggested.length))}</button></div></div>`,
+                  rows: suggested.map((c) =>
+                    makeRowDesc(c, { showBot: true, showTags: false, showSuggestions: true, compact: false, rowId: `sug::${c.key}` })
+                  )
+                })
               }
               if (oneOff.length > 0) {
-                const body =
-                  `<div class="triage-bar"><span class="triage-meta">${esc(dict.triageOneOffHint)}</span><button type="button" class="triage-action-btn" data-action="batch-hide" ${state.batchBusy ? 'disabled' : ''}>${esc(dict.triageOneOffBtn(oneOff.length))}</button></div>` +
-                  oneOff
-                    .map((c) =>
-                      renderChatRow(c, { showBot: true, showTags: false, showSuggestions: true, compact: false, rowId: `oneoff-t::${c.key}` })
-                    )
-                    .join('')
-                parts.push(
-                  renderSection({
-                    id: 'triage:oneoff',
-                    titleHtml: `<span class="section-title">${esc(dict.triageOneOffHead)}</span>`,
-                    count: oneOff.length,
-                    bodyHtml: body
-                  })
-                )
+                pushSection({
+                  id: 'triage:oneoff',
+                  titleHtml: `<span class="section-title">${esc(dict.triageOneOffHead)}</span>`,
+                  count: oneOff.length,
+                  prefixHtml: `<div class="triage-bar"><span class="triage-meta">${esc(dict.triageOneOffHint)}</span><button type="button" class="triage-action-btn" data-action="batch-hide" ${state.batchBusy ? 'disabled' : ''}>${esc(dict.triageOneOffBtn(oneOff.length))}</button></div>`,
+                  rows: oneOff.map((c) =>
+                    makeRowDesc(c, { showBot: true, showTags: false, showSuggestions: true, compact: false, rowId: `oneoff-t::${c.key}` })
+                  )
+                })
               }
               if (other.length > 0) {
-                parts.push(
-                  renderSection({
-                    id: 'triage:other',
-                    titleHtml: `<span class="section-title">${esc(dict.triageOtherHead)}</span>`,
-                    count: other.length,
-                    bodyHtml: other
-                      .map((c) =>
-                        renderChatRow(c, { showBot: true, showTags: false, showSuggestions: true, compact: false, rowId: `other::${c.key}` })
-                      )
-                      .join('')
-                  })
-                )
+                pushSection({
+                  id: 'triage:other',
+                  titleHtml: `<span class="section-title">${esc(dict.triageOtherHead)}</span>`,
+                  count: other.length,
+                  rows: other.map((c) =>
+                    makeRowDesc(c, { showBot: true, showTags: false, showSuggestions: true, compact: false, rowId: `other::${c.key}` })
+                  )
+                })
               }
               if (hiddenFiltered.length > 0) {
-                parts.push(
-                  renderSection({
-                    id: 'triage:hidden',
-                    defaultCollapsed: true,
-                    titleHtml: `<span class="section-title">${esc(dict.triageHiddenHead)}</span>`,
-                    count: hiddenFiltered.length,
-                    bodyHtml: hiddenFiltered
-                      .map((c) =>
-                        renderChatRow(c, { showBot: true, showTags: true, showSuggestions: false, compact: false, rowId: `hidden::${c.key}` })
-                      )
-                      .join('')
-                  })
-                )
+                pushSection({
+                  id: 'triage:hidden',
+                  defaultCollapsed: true,
+                  titleHtml: `<span class="section-title">${esc(dict.triageHiddenHead)}</span>`,
+                  count: hiddenFiltered.length,
+                  rows: hiddenFiltered.map((c) =>
+                    makeRowDesc(c, { showBot: true, showTags: true, showSuggestions: false, compact: false, rowId: `hidden::${c.key}` })
+                  )
+                })
               }
               if (ignoredProjects.length > 0) {
-                parts.push(
-                  renderSection({
-                    id: 'triage:ignored-projects',
-                    titleHtml: `<span class="section-title">${esc(dict.triageIgnoredHead)}</span>`,
-                    count: ignoredProjects.length,
-                    bodyHtml: ignoredProjects
-                      .map((p) => {
-                        const col = projectColor(p)
-                        return `<div class="ignored-proj-row">
-                          <span class="picker-opt-dot" style="background:${col.dot};opacity:0.65"></span>
-                          <span class="ignored-proj-name">${esc(p)}</span>
-                          <button type="button" class="restore-pill" data-action="unignore-project" data-project="${esc(p)}">${esc(dict.restoreShow)}</button>
-                        </div>`
-                      })
-                      .join('')
-                  })
-                )
+                pushSection({
+                  id: 'triage:ignored-projects',
+                  titleHtml: `<span class="section-title">${esc(dict.triageIgnoredHead)}</span>`,
+                  count: ignoredProjects.length,
+                  extraHtml: ignoredProjects
+                    .map((p) => {
+                      const col = projectColor(p)
+                      return `<div class="ignored-proj-row"><span class="picker-opt-dot" style="background:${col.dot};opacity:0.65"></span><span class="ignored-proj-name">${esc(p)}</span><button type="button" class="restore-pill" data-action="unignore-project" data-project="${esc(p)}">${esc(dict.restoreShow)}</button></div>`
+                    })
+                    .join('')
+                })
               }
             }
           }
 
-          $listContent.innerHTML = parts.join('')
+          if (emptyHtml && viewSections.length === 0) {
+            $listContent.innerHTML = emptyHtml
+            syncLiveTimerLoop()
+            updateGlideBar(null)
+            return
+          }
+
+          recomputeVirtualLayout()
+          isVirtualMode = visibleRowOrder.length > VIRTUAL_THRESHOLD
+
+          const nowMs = Date.now()
+          if (!isVirtualMode) {
+            const parts = []
+            for (let i = 0; i < viewSections.length; i++) {
+              const sec = viewSections[i]
+              let bodyHtml = ''
+              if (!sec.collapsed) {
+                bodyHtml = (sec.prefixHtml || '') + (sec.extraHtml || '')
+                for (let j = 0; j < sec.rows.length; j++) {
+                  bodyHtml += renderChatRowHtml(sec.rows[j], dict, nowMs)
+                }
+                bodyHtml += renderOneOffSuffix(sec, dict, nowMs)
+                sec.renderedStart = 0
+                sec.renderedEnd = sec.rows.length - 1
+              } else {
+                sec.renderedStart = -3
+                sec.renderedEnd = -3
+              }
+              parts.push(renderSectionShellHtml(sec, bodyHtml))
+            }
+            if (emptyHtml) parts.push(emptyHtml)
+            $listContent.innerHTML = parts.join('')
+            const domSecs = $listContent.children
+            for (let i = 0; i < viewSections.length && i < domSecs.length; i++) {
+              viewSections[i].secEl = domSecs[i]
+              viewSections[i].innerEl = domSecs[i].querySelector('.section-inner')
+            }
+            syncLiveTimerLoop()
+          } else {
+            // Virtual mode: mount lightweight section shells once, then paint ONLY viewport rows!
+            const shells = []
+            for (let i = 0; i < viewSections.length; i++) {
+              shells.push(renderSectionShellHtml(viewSections[i], ''))
+            }
+            if (emptyHtml) shells.push(emptyHtml)
+            $listContent.innerHTML = shells.join('')
+            const domSecs = $listContent.children
+            for (let i = 0; i < viewSections.length && i < domSecs.length; i++) {
+              viewSections[i].secEl = domSecs[i]
+              viewSections[i].innerEl = domSecs[i].querySelector('.section-inner')
+            }
+            if (state.pendingScrollTop !== null) {
+              $scroller.scrollTop = state.pendingScrollTop
+              state.pendingScrollTop = null
+            } else {
+              $scroller.scrollTop = prevScroll
+            }
+            paintVirtualWindow(true)
+          }
+
           applyBotHeaderTints()
 
           if (animateNextTab) {
@@ -5307,11 +5575,13 @@
           }
 
           requestAnimationFrame(() => {
-            if (state.pendingScrollTop !== null) {
-              $scroller.scrollTop = state.pendingScrollTop
-              state.pendingScrollTop = null
-            } else {
-              $scroller.scrollTop = prevScroll
+            if (!isVirtualMode) {
+              if (state.pendingScrollTop !== null) {
+                $scroller.scrollTop = state.pendingScrollTop
+                state.pendingScrollTop = null
+              } else {
+                $scroller.scrollTop = prevScroll
+              }
             }
             syncGlideBarResting()
           })
@@ -5327,7 +5597,7 @@
         }
 
         function findChatByKey(key) {
-          return getAllChats().find((c) => c.key === key) || null
+          return state.index.byKey.get(key) || null
         }
 
         async function openChatByKey(key, fallbackItem = null) {
@@ -5413,36 +5683,6 @@
           }
         }
 
-        async function clearChatTags(chat) {
-          const prevProjects = [...chat.projects]
-          state.busyKeys[chat.key] = true
-          delete state.rowErrors[chat.key]
-          renderAll()
-          try {
-            const res = await window.orca.plugin.request('history.clear', {
-              bot: chat.bot,
-              chatId: chat.id
-            })
-            if (!res.ok) {
-              state.rowErrors[chat.key] = `清空失败：${res.error}`
-              return
-            }
-            state.mutationRevision += 1
-            patchLocalChats([{ key: chat.key, projects: [] }])
-            state.editingKey = null
-            delete state.drafts[chat.key]
-            showToast(L().opDone(L().clear), () => {
-              const latest = findChatByKey(chat.key)
-              if (latest) void mutateChat(latest, { projects: prevProjects }, L().undoAction, false)
-            })
-          } catch (err) {
-            state.rowErrors[chat.key] = `清空失败：${err?.message || String(err)}`
-          } finally {
-            delete state.busyKeys[chat.key]
-            renderAll()
-          }
-        }
-
         async function runBatch(updates, label, undoUpdates = null) {
           if (!updates.length) return
           state.batchBusy = true
@@ -5468,13 +5708,36 @@
           }
         }
 
+        function liveStatusEqual(a, b) {
+          const aBots = a?.byBot || {}
+          const bBots = b?.byBot || {}
+          const aBotKeys = Object.keys(aBots)
+          if (aBotKeys.length !== Object.keys(bBots).length) return false
+          for (let i = 0; i < aBotKeys.length; i++) {
+            const k = aBotKeys[i]
+            const x = aBots[k]
+            const y = bBots[k]
+            if (!y || x.state !== y.state || x.unread !== y.unread || x.startedAt !== y.startedAt || x.taskTitle !== y.taskTitle) {
+              return false
+            }
+          }
+          const aProj = a?.byProject || {}
+          const bProj = b?.byProject || {}
+          const aProjKeys = Object.keys(aProj)
+          if (aProjKeys.length !== Object.keys(bProj).length) return false
+          for (let i = 0; i < aProjKeys.length; i++) {
+            const k = aProjKeys[i]
+            if (aProj[k] !== bProj[k]) return false
+          }
+          return true
+        }
+
         async function refreshLiveStatus() {
           if (!window.orca?.plugin || document.hidden) return
           try {
             const next = await window.orca.plugin.request('history.liveStatus', undefined, { timeoutMs: 8000 })
             if (!next) return
-            const changed = JSON.stringify(next.byBot) !== JSON.stringify(state.liveStatus.byBot) ||
-              JSON.stringify(next.byProject) !== JSON.stringify(state.liveStatus.byProject)
+            const changed = !liveStatusEqual(next, state.liveStatus)
             state.liveStatus = next
             if (changed && state.snapshot) {
               renderList()
@@ -5498,12 +5761,12 @@
           renderHeaderControls()
           renderFooter()
           try {
-            while (true) {
+            for (let attempt = 0; attempt < 3; attempt++) {
               const rev = state.mutationRevision
               const next = await window.orca.plugin.request('history.snapshot', undefined, { timeoutMs: 120000 })
-              if (rev !== state.mutationRevision) continue
+              if (rev !== state.mutationRevision && attempt < 2) continue
               state.freshCount += 1
-              state.snapshot = next
+              setSnapshot(next)
               state.loadError = null
               hydrateBotAvatars()
               break
@@ -5548,11 +5811,18 @@
           state.query = $search.value
           state.focusedRowIndex = -1
           state.quickLookRowId = null
-          renderAll()
-          void syncUiStateNow({ query: state.query })
+          const hasQuery = state.query.length > 0
+          $clearSearchBtn.style.display = hasQuery ? 'inline-flex' : 'none'
+          $kbdHint.style.display = hasQuery ? 'none' : ''
+          renderList()
+          scheduleSearchSync()
         })
 
         $clearSearchBtn.addEventListener('click', () => {
+          if (searchSyncTimer) {
+            clearTimeout(searchSyncTimer)
+            searchSyncTimer = null
+          }
           state.query = ''
           $search.value = ''
           $search.focus()
@@ -5640,7 +5910,19 @@
           fn()
         })
 
-        $scroller.addEventListener('scroll', scheduleScrollSync, { passive: true })
+        $scroller.addEventListener(
+          'scroll',
+          () => {
+            if (isVirtualMode && !virtualRafId) {
+              virtualRafId = requestAnimationFrame(() => {
+                virtualRafId = 0
+                paintVirtualWindow(false)
+              })
+            }
+            scheduleScrollSync()
+          },
+          { passive: true }
+        )
 
         // Shared-element gliding highlight follows pointer smoothly across rows
         $scroller.addEventListener('pointermove', (e) => {
@@ -5661,6 +5943,7 @@
         $modalLayer.addEventListener('input', (e) => {
           const settingsInput = e.target.closest('input[data-settings-field]')
           if (settingsInput && state.settingsDraft) {
+            state.settingsDirty = true
             const field = settingsInput.dataset.settingsField
             state.settingsDraft[field] = settingsInput.value
             if (field === 'apiKeyInput' && settingsInput.value.trim()) {
@@ -5820,6 +6103,7 @@
           if (action === 'set-ai-mode' && state.settingsDraft) {
             const nextMode = actBtn.dataset.mode
             if (nextMode && state.settingsDraft.mode !== nextMode) {
+              state.settingsDirty = true
               state.settingsDraft.mode = nextMode
               state.settingsDraft.model = ''
               state.settingsModels = []
@@ -5832,6 +6116,7 @@
           if (action === 'set-http-preset' && state.settingsDraft) {
             const preset = AI_HTTP_PRESETS.find((p) => p.id === actBtn.dataset.preset)
             if (preset) {
+              state.settingsDirty = true
               state.settingsDraft.apiBase = preset.apiBase
               state.settingsDraft.model = preset.model
               state.settingsDraft.apiKeyInput = ''
@@ -5843,6 +6128,7 @@
             return
           }
           if (action === 'clear-ai-key' && state.settingsDraft) {
+            state.settingsDirty = true
             state.settingsDraft.clearApiKey = true
             state.settingsDraft.apiKeyInput = ''
             renderEditModal(true)
@@ -5853,6 +6139,7 @@
             return
           }
           if (action === 'pick-ai-model' && state.settingsDraft) {
+            state.settingsDirty = true
             state.settingsDraft.model = actBtn.dataset.model || ''
             renderEditModal(true)
             return
@@ -5860,6 +6147,7 @@
           if (action === 'set-ui-lang' && state.settingsDraft) {
             const nextLang = actBtn.dataset.lang
             if (nextLang === 'auto' || nextLang === 'en' || nextLang === 'zh') {
+              state.settingsDirty = true
               state.settingsDraft.uiLanguage = nextLang
               renderEditModal(true)
             }
@@ -5868,6 +6156,7 @@
           if (action === 'set-context-turns' && state.settingsDraft) {
             const val = Number(actBtn.dataset.turns)
             if (Number.isFinite(val)) {
+              state.settingsDirty = true
               state.settingsDraft.contextTurns = val
               renderEditModal(true)
             }
@@ -6025,13 +6314,7 @@
             e.stopPropagation()
             const action = actBtn.dataset.action
             if (action === 'toggle-section') {
-              const id = actBtn.dataset.sectionId
-              const wasCollapsed = actBtn.closest('.section')?.classList.contains('collapsed') ?? Boolean(state.collapsedGroups[id])
-              state.collapsedGroups[id] = !wasCollapsed
-              state.hoveredRowId = null
-              renderAll()
-              setTimeout(syncGlideBarResting, 235)
-              void syncUiStateNow({ collapsedGroups: state.collapsedGroups })
+              toggleSectionInPlace(actBtn.dataset.sectionId)
               return
             }
             if (action === 'toggle-oneoff') {
@@ -6220,18 +6503,12 @@
           if (e.key === 'ArrowDown' || (!isTyping && e.key === 'j')) {
             if (visibleRowOrder.length === 0) return
             e.preventDefault()
-            let nextIdx = state.focusedRowIndex
-            for (let i = state.focusedRowIndex + 1; i < visibleRowOrder.length; i++) {
-              if (findVisibleRow(`.chat-row[data-row-idx="${i}"]`)) {
-                nextIdx = i
-                break
-              }
-            }
+            const nextIdx = Math.min(visibleRowOrder.length - 1, state.focusedRowIndex + 1)
             if (nextIdx === state.focusedRowIndex) return
             state.focusedRowIndex = nextIdx
             if (state.quickLookRowId && visibleRowOrder[state.focusedRowIndex]) {
               state.quickLookRowId = visibleRowOrder[state.focusedRowIndex].rowId
-              renderAll()
+              renderList()
             } else {
               updateKeyboardFocusVisual()
             }
@@ -6240,18 +6517,12 @@
           if (e.key === 'ArrowUp' || (!isTyping && e.key === 'k')) {
             if (visibleRowOrder.length === 0) return
             e.preventDefault()
-            let nextIdx = state.focusedRowIndex
-            for (let i = Math.min(visibleRowOrder.length - 1, state.focusedRowIndex - 1); i >= 0; i--) {
-              if (findVisibleRow(`.chat-row[data-row-idx="${i}"]`)) {
-                nextIdx = i
-                break
-              }
-            }
+            const nextIdx = Math.max(0, state.focusedRowIndex - 1)
             if (nextIdx === state.focusedRowIndex) return
             state.focusedRowIndex = nextIdx
             if (state.quickLookRowId && visibleRowOrder[state.focusedRowIndex]) {
               state.quickLookRowId = visibleRowOrder[state.focusedRowIndex].rowId
-              renderAll()
+              renderList()
             } else {
               updateKeyboardFocusVisual()
             }
@@ -6303,7 +6574,15 @@
         function updateKeyboardFocusVisual() {
           const prev = $listContent.querySelector('.chat-row.focused')
           if (prev) prev.classList.remove('focused')
-          const next = $listContent.querySelector(`.chat-row[data-row-idx="${state.focusedRowIndex}"]`)
+          let next = $listContent.querySelector(`.chat-row[data-row-idx="${state.focusedRowIndex}"]`)
+          if (!next && isVirtualMode) {
+            const target = visibleRowOrder[state.focusedRowIndex]
+            if (target) {
+              $scroller.scrollTop = Math.max(0, target.absTop - ($scroller.clientHeight || 600) * 0.35)
+              paintVirtualWindow(true)
+              next = $listContent.querySelector(`.chat-row[data-row-idx="${state.focusedRowIndex}"]`)
+            }
+          }
           if (next) {
             next.classList.add('focused')
             state.hoveredRowId = null
@@ -6312,20 +6591,31 @@
           }
         }
 
-        // Pause animations & live polling when panel tab is hidden
+        function startLiveStatusPolling() {
+          if (liveStatusTimer || document.hidden) return
+          const intervalMs = livePushWired ? 15000 : 5000
+          liveStatusTimer = setInterval(() => void refreshLiveStatus(), intervalMs)
+        }
+
+        function stopLiveStatusPolling() {
+          if (liveStatusTimer) {
+            clearInterval(liveStatusTimer)
+            liveStatusTimer = null
+          }
+        }
+
+        // Pause animations, live timers & live polling when panel tab is hidden
         document.addEventListener('visibilitychange', () => {
           document.documentElement.classList.toggle('doc-hidden', document.hidden)
-          if (!document.hidden) void refreshLiveStatus()
+          if (document.hidden) {
+            stopLiveStatusPolling()
+            syncLiveTimerLoop()
+          } else {
+            void refreshLiveStatus()
+            syncLiveTimerLoop()
+            startLiveStatusPolling()
+          }
         })
-
-        // Live 1s elapsed timer tick for working/permission bots
-        timerTickInterval = setInterval(() => {
-          if (document.hidden) return
-          $listContent.querySelectorAll('.live-timer[data-started-at]').forEach((el) => {
-            const ts = Number(el.dataset.startedAt)
-            if (Number.isFinite(ts) && ts > 0) el.textContent = `▸ ${formatElapsed(ts)}`
-          })
-        }, 1000)
 
         // ── Bootstrap & Orca Host Integration ──────────────────────
         async function boot() {
@@ -6338,6 +6628,7 @@
 
           try {
             window.orca.on('theme', () => {
+              isDarkTheme = document.documentElement.classList.contains('dark')
               renderAll()
               applyBotHeaderTints()
             })
@@ -6362,6 +6653,7 @@
 
           try {
             window.orca.on('agent.status.changed', () => scheduleLiveRefresh())
+            livePushWired = true
           } catch {}
 
           const freshBefore = state.freshCount
@@ -6392,7 +6684,7 @@
           uiStateHydrated = true
 
           if (cachedRes.status === 'fulfilled' && cachedRes.value && state.freshCount === freshBefore) {
-            state.snapshot = cachedRes.value.snapshot
+            setSnapshot(cachedRes.value.snapshot)
             state.loading = false
             hydrateBotAvatars()
           }
@@ -6400,7 +6692,7 @@
           void refreshAiSettings()
           void refreshSnapshot()
           void refreshLiveStatus()
-          liveStatusTimer = setInterval(() => void refreshLiveStatus(), 5000)
+          startLiveStatusPolling()
         }
 
         void boot()

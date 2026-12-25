@@ -41,6 +41,7 @@ import {
   fallbackLabelForChat,
   fitSnapshotToIpcBudget,
   isLowSignalSnippet,
+  isRecord,
   jointKey,
   mapWithConcurrency,
   MAX_BATCH_LABEL_CHATS,
@@ -63,6 +64,7 @@ import {
   withAssignment,
   withIgnoredProject,
   withMeta,
+  withMetaBatch,
   HistoryFormatError,
   type AssignResult,
   type BatchGenerateLabelsResult,
@@ -388,10 +390,6 @@ export function runOrcaCli(
   })
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 function messageOf(error: unknown): string {
   if (error instanceof Error && error.message) return error.message
   return String(error)
@@ -549,15 +547,20 @@ type DiscoveredBotAvatar = {
   version: string
 }
 
+const AVATAR_INDEX_TTL_MS = 10_000
+const avatarIndexCache = new Map<string, { at: number; byBot: Map<string, DiscoveredBotAvatar> }>()
+
 async function discoverBotAvatarFiles(homeDir: string): Promise<DiscoveredBotAvatar[]> {
   const botsRoot = path.join(homeDir, ...BOTS_RELATIVE)
   let entries: string[]
   try {
     entries = await readdir(botsRoot)
   } catch {
+    avatarIndexCache.delete(homeDir)
     return []
   }
   const found: DiscoveredBotAvatar[] = []
+  const byBot = new Map<string, DiscoveredBotAvatar>()
   for (const dirName of entries) {
     if (!/^[a-zA-Z0-9._-]+$/.test(dirName)) continue
     const botDir = path.join(botsRoot, dirName)
@@ -586,19 +589,48 @@ async function discoverBotAvatarFiles(homeDir: string): Promise<DiscoveredBotAva
       const srcStat = await stat(sourceFile)
       if (srcStat.size <= 0 || srcStat.size > MAX_AVATAR_BYTES) continue
       const mtimeMs = Math.trunc(srcStat.mtimeMs)
-      found.push({
+      const item: DiscoveredBotAvatar = {
         botName,
         filePath: sourceFile,
         mime: avatarMimeForExt(ext),
         size: srcStat.size,
         mtimeMs,
         version: `${srcStat.size}:${mtimeMs}`
-      })
+      }
+      found.push(item)
+      if (!byBot.has(botName)) byBot.set(botName, item)
     } catch {
       // Best-effort avatar stat; never break snapshot loading.
     }
   }
+  if (avatarIndexCache.size > 16) avatarIndexCache.clear()
+  avatarIndexCache.set(homeDir, { at: Date.now(), byBot })
   return found
+}
+
+async function resolveBotAvatarFile(homeDir: string, targetBot: string): Promise<DiscoveredBotAvatar | null> {
+  const cached = avatarIndexCache.get(homeDir)
+  if (cached && Date.now() - cached.at <= AVATAR_INDEX_TTL_MS) {
+    const entry = cached.byBot.get(targetBot)
+    if (entry) {
+      try {
+        const curStat = await stat(entry.filePath)
+        if (curStat.size > 0 && curStat.size <= MAX_AVATAR_BYTES) {
+          const mtimeMs = Math.trunc(curStat.mtimeMs)
+          return {
+            ...entry,
+            size: curStat.size,
+            mtimeMs,
+            version: `${curStat.size}:${mtimeMs}`
+          }
+        }
+      } catch {
+        // File vanished or moved; fall through to fresh scan.
+      }
+    }
+  }
+  const discovered = await discoverBotAvatarFiles(homeDir)
+  return discovered.find((item) => item.botName === targetBot) ?? null
 }
 
 /**
@@ -651,8 +683,7 @@ export async function readBotAvatarChunk(
       : DEFAULT_AVATAR_CHUNK_BYTES
   const chunkSize = Math.max(MIN_AVATAR_CHUNK_BYTES, Math.min(MAX_AVATAR_CHUNK_BYTES, requestedChunk))
 
-  const discovered = await discoverBotAvatarFiles(homeDir)
-  const matched = discovered.find((item) => item.botName === targetBot)
+  const matched = await resolveBotAvatarFile(homeDir, targetBot)
   if (!matched) {
     return { ok: true, bot: targetBot, missing: true }
   }
@@ -948,6 +979,7 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
   let snapshotInFlight: Promise<HistorySnapshot> | null = null
   let uiState: PanelUiState = defaultPanelUiState()
   let knownBotNames: string[] = []
+  let checkedCacheForBots = false
 
   const discoverPluginKey = async (signal?: AbortSignal): Promise<string | null> => {
     try {
@@ -1105,7 +1137,8 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
       } catch {
         return { updatedAt: ts, byBot: {}, byProject: {} }
       }
-      if (knownBotNames.length === 0) {
+      if (knownBotNames.length === 0 && !checkedCacheForBots) {
+        checkedCacheForBots = true
         const cached = await readCachedSnapshot(cachePath)
         if (cached && cached.snapshot.botNames.length > 0) {
           knownBotNames = [...cached.snapshot.botNames]
@@ -1249,10 +1282,7 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
           return { ok: false, error: `读取映射文件失败：${messageOf(error)}`, code: 'map_invalid' }
         }
         const updatedAt = now()
-        let next = map
-        for (const item of parsed) {
-          next = withMeta(next, item.bot, item.chatId, item.patch, updatedAt)
-        }
+        const next = withMetaBatch(map, parsed, updatedAt)
         try {
           await writeMapAtomic(mapPath, next)
         } catch (error) {
