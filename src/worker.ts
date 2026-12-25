@@ -209,7 +209,7 @@ export async function readLocalSessionExcerpts(
   if (uniqueIds.length === 0) return {}
   const dbPath = options.dbPath ?? resolveOrcaSessionDbPath()
   if (!existsSync(dbPath)) return {}
-  const rawMax = options.maxExcerptsPerChat ?? 8
+  const rawMax = options.maxExcerptsPerChat ?? 4
   const isAllMode = Math.round(rawMax) === AI_CONTEXT_ALL
   const maxExcerpts = isAllMode ? 0 : Math.max(1, Math.round(rawMax))
   const out: Record<string, ChatExcerpt[]> = {}
@@ -227,6 +227,11 @@ export async function readLocalSessionExcerpts(
       ) => { prepare: (sql: string) => { all: (...params: unknown[]) => unknown[] }; close: () => void }
     }
     db = new sqlite.DatabaseSync(dbPath, { readOnly: true, timeout: 1500 })
+    const listOpeningRows = db.prepare(
+      `SELECT ordinal, message_role, payload_json FROM journal_items
+       WHERE session_id = ? AND hidden = 0 AND subagent_row = 0 AND message_role IN ('user', 'assistant')
+       ORDER BY ordinal ASC LIMIT 64`
+    )
     const listRoleOrdinals = db.prepare(
       `SELECT ordinal FROM journal_items
        WHERE session_id = ? AND hidden = 0 AND subagent_row = 0 AND message_role = ?
@@ -317,7 +322,29 @@ export async function readLocalSessionExcerpts(
           continue
         }
 
-        // Sampled mode (4 / 8 / 16): user-spine prioritized (~75% user + ~25% head/tail assistant).
+        if (maxExcerpts <= 4) {
+          // Opening-turn mode (default First 4): capture the earliest substantive turns that set the topic.
+          const openingRows = listOpeningRows.all(sid) as DetailRow[]
+          const picked: ChatExcerpt[] = []
+          const seen = new Set<string>()
+          for (const row of openingRows) {
+            const role = row.message_role === 'user' || row.message_role === 'assistant' ? row.message_role : null
+            if (!role) continue
+            const text = extractJournalMessageText(row.payload_json)
+            if (isLowSignalSnippet(text)) continue
+            const clipped = clipText(text, 160)
+            if (!clipped) continue
+            const dedupeKey = `${role}:${clipped}`
+            if (seen.has(dedupeKey)) continue
+            seen.add(dedupeKey)
+            picked.push({ role, text: clipped })
+            if (picked.length >= maxExcerpts) break
+          }
+          if (picked.length > 0) out[sid] = picked
+          continue
+        }
+
+        // Sampled mode (8 / 16): user-spine prioritized (~75% user + ~25% head/tail assistant).
         const userOrdinals = (listRoleOrdinals.all(sid, 'user') as OrdinalRow[])
           .map((r) => r.ordinal)
           .filter((n): n is number => typeof n === 'number' && Number.isFinite(n))
@@ -1782,7 +1809,7 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
       if (aiSettings.mode === 'off') {
         return {
           ok: false,
-          error: '尚未开启 AI 标题引擎，请点击右上角 ⚙ 选择本机 CLI 或 HTTP API',
+          error: '尚未开启 AI 起名引擎，请在「备注名称」或「整理」页点击「配置 AI」选择本机 CLI 或 HTTP API',
           code: 'ai_not_configured'
         }
       }
@@ -1869,7 +1896,7 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
       if (aiSettings.mode === 'off') {
         return {
           ok: false,
-          error: '尚未开启 AI 标题引擎，请点击右上角 ⚙ 选择本机 CLI 或 HTTP API',
+          error: '尚未开启 AI 起名引擎，请在「备注名称」或「整理」页点击「配置 AI」选择本机 CLI 或 HTTP API',
           code: 'ai_not_configured'
         }
       }

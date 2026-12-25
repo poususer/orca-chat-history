@@ -52,6 +52,8 @@
         --btn-ring: 0 0 0 3px rgba(94, 106, 210, 0.22);
         --ai-grad-a: #5e6ad2;
         --ai-grad-b: #a97ce6;
+        --btn-ai-face: #ffffff;
+        --btn-ai-face-hover: #f6f7f9;
         --radius-sm: 6px;
         --radius-md: 8px;
         --radius-lg: 10px;
@@ -132,6 +134,8 @@
         --btn-ring: 0 0 0 3px rgba(124, 134, 245, 0.32);
         --ai-grad-a: #7c86f5;
         --ai-grad-b: #c08cf5;
+        --btn-ai-face: #1e2029;
+        --btn-ai-face-hover: #272a36;
       }
 
       * {
@@ -2376,7 +2380,7 @@
       .ai-gen-btn,
       .triage-action-btn.accent[data-action='batch-ai-labels'] {
         border-color: transparent;
-        background: linear-gradient(var(--btn-bg), var(--btn-bg)) padding-box,
+        background: linear-gradient(var(--btn-ai-face), var(--btn-ai-face)) padding-box,
           linear-gradient(135deg, var(--ai-grad-a), var(--ai-grad-b)) border-box;
         color: var(--fg);
         text-shadow: none;
@@ -2387,9 +2391,66 @@
       .triage-action-btn.accent[data-action='batch-ai-labels']:hover:not(:disabled) {
         border-color: transparent;
         filter: none;
-        background: linear-gradient(var(--btn-bg-hover), var(--btn-bg-hover)) padding-box,
+        background: linear-gradient(var(--btn-ai-face-hover), var(--btn-ai-face-hover)) padding-box,
           linear-gradient(135deg, var(--ai-grad-a), var(--ai-grad-b)) border-box;
         box-shadow: var(--btn-shadow), 0 0 0 3px var(--accent-soft);
+      }
+
+      .ai-label-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        flex-shrink: 0;
+      }
+
+      .ai-cfg-icon-btn {
+        width: var(--btn-h);
+        height: var(--btn-h);
+        padding: 0;
+        justify-content: center;
+        color: var(--fg-secondary);
+      }
+
+      .ai-cfg-icon-btn:hover:not(:disabled) {
+        color: var(--fg);
+      }
+
+      .engine-chip-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        min-width: 0;
+        max-width: 100%;
+        height: 22px;
+        padding: 0 7px;
+        border-radius: 6px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--fg-secondary);
+        font: 500 11.5px/1 inherit;
+        cursor: pointer;
+        transition: background 100ms ease, border-color 100ms ease, color 100ms ease;
+      }
+
+      .engine-chip-btn span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .engine-chip-btn svg {
+        flex-shrink: 0;
+        opacity: 0.78;
+      }
+
+      .engine-chip-btn:hover {
+        background: var(--surface-hover);
+        border-color: var(--btn-border);
+        color: var(--fg);
+      }
+
+      .engine-chip-btn:hover svg {
+        opacity: 1;
       }
 
       .ai-gen-btn:focus-visible,
@@ -2937,15 +2998,6 @@
               <path d="M13.5 2.8v2.7h-2.7" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
           </button>
-          <button id="settingsBtn" class="icon-btn" title="AI 标题引擎设置">
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45">
-              <circle cx="8" cy="8" r="2.2" />
-              <path
-                d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1"
-                stroke-linecap="round"
-              />
-            </svg>
-          </button>
         </div>
 
         <div class="seg-track" role="tablist" aria-label="View Switcher">
@@ -2979,6 +3031,7 @@
         </div>
         <div class="footer-right">
           <span id="footerKeys" class="footer-keys">Space Peek · ⏎ Open</span>
+          <button id="langBtn" class="scale-btn" title="切换界面语言 (中 / EN)">中</button>
           <button id="scaleBtn" class="scale-btn" title="Font scale">A</button>
         </div>
       </footer>
@@ -3021,6 +3074,8 @@
             tabTriage: '整理',
             footerKeys: 'Space 速览 · ⏎ 打开',
             scaleTip: '切换字号（紧凑 / 标准 / 舒适）',
+            langToggleTip: '切换界面语言（简体中文 / English）',
+            langBtnLabel: '中',
             scaleCompact: '字号：紧凑',
             scaleStandard: '字号：标准',
             scaleComfort: '字号：舒适',
@@ -3060,9 +3115,9 @@
             selectedCount: (n) => `已选 ${n}`,
             clear: '清空',
             removeTag: (p) => `移除 ${p}`,
-            settingsTitle: '设置与 AI 引擎',
-            aiEngineTipOn: (m) => `设置 · AI 引擎：${m}`,
-            aiEngineTipOff: '设置 · AI 标题引擎（未开启）',
+            settingsTitle: 'AI 起名引擎',
+            aiEngineTipOn: (m) => `切换或配置 AI 起名引擎（当前：${m}）`,
+            aiEngineTipOff: '配置 AI 起名引擎（未开启）',
             closeEsc: '关闭 (Esc)',
             langLabel: '界面语言',
             langAuto: '自动',
@@ -3099,6 +3154,7 @@
             modelPlaceholderCb: '默认 hy4flash-free（可留空）',
             modelPlaceholderAny: '留空使用默认模型，或点选下方推荐',
             turnsLabel: '读取上下文',
+            turnsFirst4: '首 4 条',
             turnsN: (n) => `${n} 条`,
             turnsAll: '全部',
             turnsAllWarn: '将读取全部用户主线与首尾回复锚点；超长对话或批量起名会更慢、消耗更多 Token，且部分模型可能触发长度限制。',
@@ -3155,6 +3211,7 @@
             triageDone: '全部整理完毕',
             triageDoneDesc: '所有活跃对话都已归类或清理干净',
             triageHomeHead: '未备注的 Home 对话',
+            triageTurnsFirst4: '首 4 条',
             triageTurnsAll: '全部上下文',
             triageTurnsN: (n) => `${n} 条上下文`,
             triageAiBusy: '起名中…',
@@ -3250,6 +3307,8 @@
             tabTriage: 'Triage',
             footerKeys: 'Space Peek · ⏎ Open',
             scaleTip: 'Cycle font size (Compact / Standard / Comfort)',
+            langToggleTip: 'Switch interface language (English / 简体中文)',
+            langBtnLabel: 'EN',
             scaleCompact: 'Font: Compact',
             scaleStandard: 'Font: Standard',
             scaleComfort: 'Font: Comfort',
@@ -3289,9 +3348,9 @@
             selectedCount: (n) => `${n} selected`,
             clear: 'Clear',
             removeTag: (p) => `Remove ${p}`,
-            settingsTitle: 'Settings & AI Naming',
-            aiEngineTipOn: (m) => `Settings · AI: ${m}`,
-            aiEngineTipOff: 'Settings · AI Title Engine (Off)',
+            settingsTitle: 'AI Title Engine',
+            aiEngineTipOn: (m) => `Configure AI Title Engine (current: ${m})`,
+            aiEngineTipOff: 'Configure AI Title Engine (Off)',
             closeEsc: 'Close (Esc)',
             langLabel: 'Language',
             langAuto: 'Auto',
@@ -3328,6 +3387,7 @@
             modelPlaceholderCb: 'Default: hy4flash-free (optional)',
             modelPlaceholderAny: 'Leave blank for default or pick below',
             turnsLabel: 'Context',
+            turnsFirst4: 'First 4',
             turnsN: (n) => `${n}`,
             turnsAll: 'All',
             turnsAllWarn: 'Reads the full user prompt spine plus first/last reply anchors. Long threads or batch naming will be slower, use more tokens, and may hit model context limits.',
@@ -3384,6 +3444,7 @@
             triageDone: 'All caught up',
             triageDoneDesc: 'Every active chat is organized or archived',
             triageHomeHead: 'Unlabeled Home Chats',
+            triageTurnsFirst4: 'First 4 turns',
             triageTurnsAll: 'Full history',
             triageTurnsN: (n) => `${n} turns`,
             triageAiBusy: 'Naming…',
@@ -3548,7 +3609,7 @@
             apiKeyMasked: '',
             apiKeysMasked: {},
             useMultiTurnContext: true,
-            contextTurns: 8,
+            contextTurns: 4,
             uiLanguage: 'auto',
             clis: {
               codex: { ready: false, path: null },
@@ -3611,7 +3672,7 @@
         const $clearSearchBtn = document.getElementById('clearSearchBtn')
         const $importantBtn = document.getElementById('importantBtn')
         const $refreshBtn = document.getElementById('refreshBtn')
-        const $settingsBtn = document.getElementById('settingsBtn')
+        const $langBtn = document.getElementById('langBtn')
         const $tabBotBtn = document.getElementById('tabBotBtn')
         const $tabProjectBtn = document.getElementById('tabProjectBtn')
         const $tabTriageLabel = document.getElementById('tabTriageLabel')
@@ -4330,6 +4391,10 @@
           if ($tabProjectBtn) $tabProjectBtn.textContent = dict.tabProject
           if ($tabTriageLabel) $tabTriageLabel.textContent = dict.tabTriage
           if ($footerKeys) $footerKeys.textContent = dict.footerKeys
+          if ($langBtn) {
+            $langBtn.textContent = dict.langBtnLabel
+            $langBtn.title = dict.langToggleTip
+          }
           $scaleBtn.title = dict.scaleTip
         }
 
@@ -4344,11 +4409,6 @@
           $importantBtn.classList.toggle('active', state.onlyImportant)
           $importantBtn.querySelector('path').setAttribute('fill', state.onlyImportant ? 'currentColor' : 'none')
           $refreshBtn.classList.toggle('spinning', state.refreshing)
-          const aiOn = state.aiSettings && state.aiSettings.mode !== 'off'
-          $settingsBtn.classList.toggle('has-dot', Boolean(aiOn))
-          $settingsBtn.title = aiOn
-            ? dict.aiEngineTipOn(aiModeLabel(state.aiSettings.mode))
-            : dict.aiEngineTipOff
 
           const hasQuery = state.query.length > 0
           $clearSearchBtn.style.display = hasQuery ? 'inline-flex' : 'none'
@@ -4732,7 +4792,7 @@
 
         function normalizeUiContextTurns(val) {
           const num = Number(val)
-          if (!Number.isFinite(num)) return 8
+          if (!Number.isFinite(num)) return 4
           const rounded = Math.round(num)
           if (rounded === 0) return 0
           if (rounded <= 4) return 4
@@ -4749,7 +4809,7 @@
           const current = getCurrentContextTurns()
           const disabled = Boolean(options.disabled)
           const choices = [
-            { value: 4, label: dict.turnsN(4), isWarn: false },
+            { value: 4, label: dict.turnsFirst4, isWarn: false },
             { value: 8, label: dict.turnsN(8), isWarn: false },
             { value: 16, label: dict.turnsN(16), isWarn: false },
             { value: 0, label: dict.turnsAll, isWarn: true }
@@ -4824,13 +4884,8 @@
             clearApiKey: false,
             uiLanguage: state.aiSettings.uiLanguage || 'auto'
           }
-          const dict = I18N[resolveLang(d.uiLanguage)]
+          const dict = L()
           const clis = state.aiSettings.clis || {}
-          const langChoices = [
-            { id: 'auto', label: dict.langAuto },
-            { id: 'en', label: dict.langEn },
-            { id: 'zh', label: dict.langZh }
-          ]
           const modeOptions = [
             { id: 'off', label: dict.modeOff, badge: '', ready: false },
             { id: 'cli_codex', label: dict.modeCodex, badge: clis.codex?.ready ? dict.cliReady : dict.cliMissing, ready: Boolean(clis.codex?.ready) },
@@ -4860,19 +4915,6 @@
                 </div>
 
                 <div class="settings-body">
-                  <div class="drawer-field">
-                    <div class="drawer-label-row">
-                      <span class="drawer-label">${esc(dict.langLabel)}</span>
-                    </div>
-                    <div class="turns-seg" style="grid-template-columns:repeat(3,minmax(0,1fr))" role="radiogroup" aria-label="${esc(dict.langLabel)}">
-                      ${langChoices
-                        .map(
-                          (opt) => `<button type="button" role="radio" aria-checked="${d.uiLanguage === opt.id}" class="turns-btn ${d.uiLanguage === opt.id ? 'selected' : ''}" data-action="set-ui-lang" data-lang="${esc(opt.id)}">${esc(opt.label)}</button>`
-                        )
-                        .join('')}
-                    </div>
-                  </div>
-
                   <div class="drawer-field">
                     <div class="drawer-label-row">
                       <span class="drawer-label">${esc(dict.engineLabel)}</span>
@@ -5579,7 +5621,14 @@
                   <div class="drawer-field">
                     <div class="drawer-label-row">
                       <span class="drawer-label">${esc(dict.remarkLabel)}</span>
-                      <button type="button" class="ai-gen-btn" data-role="ai-gen-btn" data-action="ai-generate-label" data-key="${esc(chat.key)}" title="${esc(aiEnabled ? dict.aiGenTip(aiModeLabel(state.aiSettings.mode)) : dict.aiCfgTip)}" ${aiBusy ? 'disabled' : ''}>${aiBtnInner}</button>
+                      <div class="ai-label-actions">
+                        ${
+                          aiEnabled
+                            ? `<button type="button" class="btn ghost xs ai-cfg-icon-btn" data-action="open-ai-settings-from-edit" data-key="${esc(chat.key)}" title="${esc(dict.aiEngineTipOn(aiModeLabel(state.aiSettings.mode)))}" aria-label="${esc(dict.settingsTitle)}">${ICON_GEAR}</button>`
+                            : ''
+                        }
+                        <button type="button" class="ai-gen-btn" data-role="ai-gen-btn" data-action="ai-generate-label" data-key="${esc(chat.key)}" title="${esc(aiEnabled ? dict.aiGenTip(aiModeLabel(state.aiSettings.mode)) : dict.aiCfgTip)}" ${aiBusy ? 'disabled' : ''}>${aiBtnInner}</button>
+                      </div>
                     </div>
                     <input class="field" data-field="label" data-key="${esc(chat.key)}" placeholder="${esc(dict.remarkPlaceholder)}" value="${esc(draft.label || '')}" maxlength="80" />
                     ${aiEnabled ? renderContextTurnsControlHtml({ disabled: aiBusy }) : ''}
@@ -5626,8 +5675,7 @@
             model: state.aiSettings.model || '',
             apiBase: state.aiSettings.apiBase || AI_HTTP_PRESETS[0].apiBase,
             apiKeyInput: '',
-            clearApiKey: false,
-            uiLanguage: state.aiSettings.uiLanguage || 'auto'
+            clearApiKey: false
           }
           renderEditModal(true)
           await refreshAiSettings()
@@ -5636,7 +5684,6 @@
               state.settingsDraft.mode = state.aiSettings.mode || 'off'
               state.settingsDraft.model = state.aiSettings.model || ''
               state.settingsDraft.apiBase = state.aiSettings.apiBase || AI_HTTP_PRESETS[0].apiBase
-              state.settingsDraft.uiLanguage = state.aiSettings.uiLanguage || 'auto'
             }
             renderEditModal(true)
             if (state.settingsDraft.mode !== 'off') void fetchSettingsModels()
@@ -5658,7 +5705,7 @@
 
         async function fetchSettingsModels() {
           if (!state.settingsDraft || state.settingsDraft.mode === 'off' || state.settingsModelsBusy) return
-          const dict = I18N[resolveLang(state.settingsDraft.uiLanguage)]
+          const dict = L()
           state.settingsModelsBusy = true
           state.settingsModelsTip = ''
           renderEditModal(true)
@@ -5695,8 +5742,7 @@
             const patch = {
               mode: d.mode,
               model: (d.model || '').trim(),
-              apiBase: (d.apiBase || '').trim(),
-              uiLanguage: d.uiLanguage || 'auto'
+              apiBase: (d.apiBase || '').trim()
             }
             if (d.clearApiKey) patch.clearApiKey = true
             else if (d.apiKeyInput && d.apiKeyInput.trim()) patch.apiKey = d.apiKeyInput.trim()
@@ -6753,9 +6799,10 @@
                 const aiOn = state.aiSettings.mode !== 'off'
                 const modeName = aiModeLabel(state.aiSettings.mode)
                 const turns = getCurrentContextTurns()
-                const turnsNote = turns === 0 ? dict.triageTurnsAll : dict.triageTurnsN(turns)
+                const turnsNote =
+                  turns === 0 ? dict.triageTurnsAll : turns === 4 ? dict.triageTurnsFirst4 : dict.triageTurnsN(turns)
                 const barHtml = aiOn
-                  ? `<div class="triage-bar stacked"><div class="triage-bar-row"><span class="triage-meta" title="${esc(modeName)} · ${esc(turnsNote)}">${esc(modeName)}</span><button type="button" class="triage-action-btn accent" data-action="batch-ai-labels" ${state.aiBatchBusy || state.batchBusy ? 'disabled' : ''}>${state.aiBatchBusy ? `<span class="ai-spin"></span><span>${esc(dict.triageAiBusy)}</span>` : `${ICON_SPARKLE}<span>${esc(dict.triageAiBtn(Math.min(unlabeledHomes.length, 16)))}</span>`}</button></div>${renderContextTurnsControlHtml({ disabled: state.aiBatchBusy || state.batchBusy })}</div>`
+                  ? `<div class="triage-bar stacked"><div class="triage-bar-row"><button type="button" class="engine-chip-btn" data-action="open-ai-settings" title="${esc(dict.aiEngineTipOn(modeName))} · ${esc(turnsNote)}">${ICON_GEAR}<span>${esc(modeName)}</span></button><button type="button" class="triage-action-btn accent" data-action="batch-ai-labels" ${state.aiBatchBusy || state.batchBusy ? 'disabled' : ''}>${state.aiBatchBusy ? `<span class="ai-spin"></span><span>${esc(dict.triageAiBusy)}</span>` : `${ICON_SPARKLE}<span>${esc(dict.triageAiBtn(Math.min(unlabeledHomes.length, 16)))}</span>`}</button></div>${renderContextTurnsControlHtml({ disabled: state.aiBatchBusy || state.batchBusy })}</div>`
                   : `<div class="triage-bar"><span class="triage-meta">${esc(dict.triageAiOffHint)}</span><button type="button" class="triage-action-btn" data-action="open-ai-settings">${ICON_GEAR}<span>${esc(dict.aiConfigure)}</span></button></div>`
                 pushSection({
                   id: 'triage:unlabeled-home',
@@ -7179,10 +7226,17 @@
 
         $refreshBtn.addEventListener('click', () => void refreshSnapshot())
 
-        $settingsBtn.addEventListener('click', () => {
-          if (state.settingsOpen) closeSettingsModal()
-          else void openSettingsModal(null)
-        })
+        if ($langBtn) {
+          $langBtn.addEventListener('click', () => {
+            const nextLang = resolveLang() === 'zh' ? 'en' : 'zh'
+            state.aiSettings = { ...state.aiSettings, uiLanguage: nextLang }
+            renderAll()
+            if (state.editingKey || state.settingsOpen || state.projectModal) renderEditModal(true)
+            if (window.orca?.plugin) {
+              void window.orca.plugin.request('history.updateAiSettings', { uiLanguage: nextLang }, { timeoutMs: 8000 }).catch(() => {})
+            }
+          })
+        }
 
         $segBtns.forEach((btn) => {
           btn.addEventListener('click', () => setTab(btn.dataset.tab))
@@ -7686,6 +7740,8 @@
             if (proj) void toggleProjectIgnored(proj, true, true)
           } else if (action === 'ai-generate-label') {
             void generateLabelForDraft(chat)
+          } else if (action === 'open-ai-settings-from-edit') {
+            void openSettingsModal(chat.key)
           } else if (action === 'toggle-hide') {
             closeEditModal(key)
             void mutateChat(

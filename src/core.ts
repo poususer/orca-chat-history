@@ -2934,7 +2934,7 @@ export type CleanedChatContext = {
 
 export function extractLabelContext(
   input: GenerateLabelChatInput,
-  maxExcerpts = 8,
+  maxExcerpts = 4,
   options: { charBudget?: number } = {}
 ): CleanedChatContext {
   const bot = cleanText(input.bot)

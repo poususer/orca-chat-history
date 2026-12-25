@@ -163,7 +163,7 @@ export function aiSettingsPathFor(homeDir: string): string {
   return path.join(homeDir, ...AI_SETTINGS_RELATIVE)
 }
 
-export function normalizeContextTurns(value: unknown, fallback: AiContextTurns = 8): AiContextTurns {
+export function normalizeContextTurns(value: unknown, fallback: AiContextTurns = 4): AiContextTurns {
   if (typeof value === 'string' && value.trim().toLowerCase() === 'all') return AI_CONTEXT_ALL
   const num = typeof value === 'number' ? Math.round(value) : Number(value)
   if (!Number.isFinite(num)) return fallback
@@ -184,7 +184,7 @@ export function defaultStoredAiSettings(): StoredAiSettings {
     apiKey: '',
     apiKeysBySlot: {},
     useMultiTurnContext: true,
-    contextTurns: 8,
+    contextTurns: 4,
     uiLanguage: 'auto'
   }
 }
@@ -239,10 +239,8 @@ export function normalizeStoredAiSettings(raw: unknown): StoredAiSettings {
     typeof raw.useMultiTurnContext === 'boolean' ? raw.useMultiTurnContext : true
   const contextTurns: AiContextTurns =
     raw.contextTurns !== undefined
-      ? normalizeContextTurns(raw.contextTurns, legacyMulti ? 8 : 4)
-      : legacyMulti
-        ? 8
-        : 4
+      ? normalizeContextTurns(raw.contextTurns, 4)
+      : 4
   const useMultiTurnContext = true
   const uiLanguage: UiLanguagePref =
     typeof raw.uiLanguage === 'string' && (UI_LANGUAGE_OPTIONS as readonly string[]).includes(raw.uiLanguage)
@@ -719,7 +717,7 @@ export async function runConfiguredAi(options: {
   const { settings, systemPrompt, userPrompt, signal } = options
   const mode = settings.mode
   if (mode === 'off') {
-    throw new AiRunError('尚未开启 AI 起名引擎，请先点击右上角 ⚙ 选择本机 CLI 或 HTTP API', 'ai_not_configured')
+    throw new AiRunError('尚未开启 AI 起名引擎，请在「备注名称」或「整理」页点击「配置 AI」选择本机 CLI 或 HTTP API', 'ai_not_configured')
   }
 
   if (mode === 'http') {

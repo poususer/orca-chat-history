@@ -904,11 +904,13 @@ test('readLocalSessionExcerpts reads head/middle/tail turns from SQLite journal_
     assert.match(map.s1[0].text, /无职转生全卷小说 RAG/)
     assert.match(map.s1[map.s1.length - 1].text, /已补全原卷页码引用/)
 
-    // Sampled mode (4): prioritizes user spine (3 user + 1 tail assistant = 4)
+    // Opening-turn mode (default First 4): captures the earliest 4 substantive turns chronologically
     const map4 = await readLocalSessionExcerpts(['s1'], { dbPath, maxExcerptsPerChat: 4 })
     assert.equal(map4.s1?.length, 4)
-    assert.equal(map4.s1.filter((x) => x.role === 'user').length, 3)
-    assert.equal(map4.s1.filter((x) => x.role === 'assistant').length, 1)
+    assert.match(map4.s1[0].text, /无职转生全卷小说 RAG/)
+    assert.match(map4.s1[1].text, /洛琪希角色问答链路/)
+    assert.match(map4.s1[2].text, /纯绿幕动作基准图/)
+    assert.match(map4.s1[3].text, /中段助手长日志/)
 
     // All-context mode (0): includes ALL substantive user prompts + only first/last assistant anchors (skips mid assistant bloat)
     const mapAll = await readLocalSessionExcerpts(['s1'], { dbPath, maxExcerptsPerChat: 0 })
