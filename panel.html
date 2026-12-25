@@ -1695,10 +1695,15 @@
         box-shadow: 0 0 0 1.4px var(--bg);
       }
 
+      .edit-modal[data-settings-modal='1'] {
+        height: min(560px, calc(100vh - 24px));
+      }
+
       .settings-body {
         flex: 1 1 auto;
         min-height: 0;
         overflow-y: auto;
+        scrollbar-gutter: stable;
         padding: 10px 12px;
         display: flex;
         flex-direction: column;
