@@ -38,6 +38,20 @@
         --shadow-float: -16px 0 14px var(--bg), 0 1px 3px rgba(15, 23, 42, 0.09);
         --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.06), 0 8px 20px -12px rgba(15, 23, 42, 0.18);
         --shadow-toast: 0 8px 24px -8px rgba(15, 23, 42, 0.35);
+        --btn-radius: 7px;
+        --btn-h: 24px;
+        --btn-bg: #ffffff;
+        --btn-bg-hover: #f6f7f9;
+        --btn-border: rgba(15, 23, 42, 0.13);
+        --btn-border-hover: rgba(15, 23, 42, 0.26);
+        --btn-shadow: 0 1px 1px rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+        --btn-primary-top: #6975dc;
+        --btn-primary-bottom: #535fc9;
+        --btn-primary-border: rgba(58, 68, 168, 0.6);
+        --btn-primary-shadow: 0 1px 2px rgba(58, 68, 168, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+        --btn-ring: 0 0 0 3px rgba(94, 106, 210, 0.22);
+        --ai-grad-a: #5e6ad2;
+        --ai-grad-b: #a97ce6;
         --radius-sm: 6px;
         --radius-md: 8px;
         --radius-lg: 10px;
@@ -106,6 +120,18 @@
         --shadow-float: -16px 0 14px var(--bg), 0 2px 8px rgba(0, 0, 0, 0.5);
         --shadow-card: 0 12px 28px -14px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.06);
         --shadow-toast: 0 12px 30px -10px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+        --btn-bg: rgba(255, 255, 255, 0.06);
+        --btn-bg-hover: rgba(255, 255, 255, 0.105);
+        --btn-border: rgba(255, 255, 255, 0.13);
+        --btn-border-hover: rgba(255, 255, 255, 0.26);
+        --btn-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+        --btn-primary-top: #818bf4;
+        --btn-primary-bottom: #6571e4;
+        --btn-primary-border: rgba(165, 172, 255, 0.45);
+        --btn-primary-shadow: 0 1px 2px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+        --btn-ring: 0 0 0 3px rgba(124, 134, 245, 0.32);
+        --ai-grad-a: #7c86f5;
+        --ai-grad-b: #c08cf5;
       }
 
       * {
@@ -206,7 +232,7 @@
         height: 25px;
         padding: 0;
         border: 0;
-        border-radius: var(--radius-sm);
+        border-radius: var(--btn-radius);
         background: transparent;
         color: var(--fg-secondary);
         cursor: pointer;
@@ -959,17 +985,7 @@
         color: var(--fg-secondary);
       }
 
-      .btn.danger {
-        border: 1px solid rgba(220, 38, 38, 0.28);
-        background: var(--danger-soft);
-        color: var(--danger);
-      }
 
-      .btn.danger:hover:not(:disabled) {
-        background: var(--danger);
-        color: #ffffff;
-        border-color: var(--danger);
-      }
 
       .section-head.pinned-head {
         color: var(--star);
@@ -1203,7 +1219,7 @@
         height: 23px;
         padding: 0;
         border: 0;
-        border-radius: 5px;
+        border-radius: 6px;
         background: transparent;
         color: var(--fg-secondary);
         cursor: pointer;
@@ -1560,7 +1576,7 @@
         width: 22px;
         height: 22px;
         border: 0;
-        border-radius: 5px;
+        border-radius: 6px;
         background: transparent;
         color: var(--fg-tertiary);
         cursor: pointer;
@@ -1627,34 +1643,9 @@
         color: var(--danger);
       }
 
-      .ai-gen-btn {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        height: 22px;
-        padding: 0 8px;
-        border-radius: 99px;
-        border: 1px solid var(--accent-border);
-        background: var(--accent-soft);
-        color: var(--accent);
-        font: 550 11px/1 inherit;
-        cursor: pointer;
-        flex-shrink: 0;
-        transition: filter 110ms ease, background 110ms ease, opacity 110ms ease;
-      }
 
-      .ai-gen-btn:hover:not(:disabled) {
-        filter: brightness(0.95);
-      }
 
-      html.dark .ai-gen-btn:hover:not(:disabled) {
-        filter: brightness(1.14);
-      }
 
-      .ai-gen-btn:disabled {
-        opacity: 0.65;
-        cursor: wait;
-      }
 
       .ai-spin {
         display: inline-block;
@@ -1814,9 +1805,9 @@
       .preset-btn {
         height: 27px;
         padding: 0 8px;
-        border-radius: 6px;
-        border: 1px solid var(--border-hairline);
-        background: var(--bg);
+        border-radius: var(--btn-radius);
+        border: 1px solid var(--btn-border);
+        background: var(--btn-bg);
         color: var(--fg-secondary);
         font: 500 11.5px/1 inherit;
         cursor: pointer;
@@ -2042,6 +2033,7 @@
       }
 
       .picker-opt {
+        position: relative;
         display: flex;
         align-items: center;
         gap: 7px;
@@ -2103,6 +2095,18 @@
         background: var(--surface-subtle);
         color: var(--fg-tertiary);
         flex-shrink: 0;
+        white-space: nowrap;
+      }
+
+      /* Trailing slot is always exactly 20px wide (✓ in-flow, 👁 overlaid on top),
+         so badges never shift horizontally between selected / unselected / hover. */
+      .picker-opt > .picker-opt-check {
+        width: 20px;
+        height: 20px;
+      }
+
+      .picker-opt.create {
+        padding-right: 27px;
       }
 
       .picker-opt-check {
@@ -2116,6 +2120,10 @@
       }
 
       .picker-opt-ignore {
+        position: absolute;
+        top: 50%;
+        right: 7px;
+        margin-top: -10px;
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -2190,24 +2198,7 @@
         color: var(--fg-secondary);
       }
 
-      .restore-pill {
-        height: 22px;
-        padding: 0 8px;
-        border-radius: 5px;
-        border: 1px solid var(--border-hairline);
-        background: var(--bg);
-        color: var(--fg-secondary);
-        font: 500 11.5px/1 inherit;
-        cursor: pointer;
-        flex-shrink: 0;
-        transition: border-color 110ms ease, color 110ms ease, background 110ms ease;
-      }
 
-      .restore-pill:hover {
-        border-color: var(--accent-border);
-        color: var(--accent);
-        background: var(--accent-soft);
-      }
 
       .picker-empty {
         padding: 12px 8px;
@@ -2262,60 +2253,199 @@
         border-color: var(--accent);
       }
 
-      .btn {
+      /* ── Unified Button System ────────────────────────────────
+         One grammar for every text button: 24px tall, 7px radius, hairline
+         border + 1px lift. Variants: secondary (default) · primary (solid
+         accent CTA) · ai (gradient hairline) · ghost · danger.            */
+      .btn,
+      .triage-action-btn,
+      .ai-gen-btn,
+      .restore-pill {
+        position: relative;
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        gap: 4px;
-        height: 28px;
+        gap: 5px;
+        height: var(--btn-h);
         padding: 0 10px;
-        border-radius: var(--radius-sm);
-        border: 1px solid var(--border-hairline);
-        background: var(--bg);
+        border-radius: var(--btn-radius);
+        border: 1px solid var(--btn-border);
+        background: var(--btn-bg);
         color: var(--fg);
-        font: 500 12.5px/1 inherit;
+        box-shadow: var(--btn-shadow);
+        font: 550 12px/1 inherit;
+        letter-spacing: 0.01em;
+        white-space: nowrap;
         cursor: pointer;
         flex-shrink: 0;
-        transition: background 110ms ease, border-color 110ms ease, opacity 110ms ease;
+        transition: background 120ms ease, border-color 120ms ease, color 120ms ease,
+          box-shadow 120ms ease, transform 120ms var(--ease-spring), opacity 120ms ease;
       }
 
-      .btn:hover:not(:disabled) {
-        background: var(--surface-hover);
-        border-color: var(--border-strong);
+      .btn svg,
+      .triage-action-btn svg,
+      .ai-gen-btn svg,
+      .restore-pill svg {
+        flex-shrink: 0;
       }
 
-      .btn:disabled {
-        opacity: 0.45;
+      .btn:hover:not(:disabled),
+      .triage-action-btn:hover:not(:disabled),
+      .ai-gen-btn:hover:not(:disabled),
+      .restore-pill:hover:not(:disabled) {
+        background: var(--btn-bg-hover);
+        border-color: var(--btn-border-hover);
+      }
+
+      .btn:active:not(:disabled),
+      .triage-action-btn:active:not(:disabled),
+      .ai-gen-btn:active:not(:disabled),
+      .restore-pill:active:not(:disabled) {
+        transform: translateY(0.5px) scale(0.985);
+        box-shadow: none;
+      }
+
+      .btn:focus-visible,
+      .triage-action-btn:focus-visible,
+      .ai-gen-btn:focus-visible,
+      .restore-pill:focus-visible {
+        outline: none;
+        box-shadow: var(--btn-ring);
+      }
+
+      .btn:disabled,
+      .triage-action-btn:disabled,
+      .ai-gen-btn:disabled,
+      .restore-pill:disabled {
+        opacity: 0.5;
         cursor: default;
+        box-shadow: none;
       }
 
-      .btn.primary {
-        border-color: var(--accent);
-        background: var(--accent);
+      .triage-action-btn:disabled,
+      .ai-gen-btn:disabled {
+        cursor: wait;
+      }
+
+      .btn.xs {
+        height: var(--btn-h);
+        padding: 0 10px;
+      }
+
+      .restore-pill {
+        height: 22px;
+        padding: 0 8px;
+        font-size: 11.5px;
+        font-weight: 500;
+        color: var(--fg-secondary);
+        box-shadow: none;
+      }
+
+      .restore-pill:hover:not(:disabled) {
+        color: var(--fg);
+      }
+
+      /* primary: solid accent CTA (新建项目 / 全部采纳 / 保存 / 创建) */
+      .btn.primary,
+      .triage-action-btn.accent {
+        border-color: var(--btn-primary-border);
+        background: linear-gradient(180deg, var(--btn-primary-top), var(--btn-primary-bottom));
         color: #ffffff;
+        box-shadow: var(--btn-primary-shadow);
+        text-shadow: 0 1px 0 rgba(20, 24, 90, 0.22);
       }
 
-      .btn.primary:hover:not(:disabled) {
-        filter: brightness(1.08);
-        background: var(--accent);
+      .btn.primary:hover:not(:disabled),
+      .triage-action-btn.accent:hover:not(:disabled) {
+        background: linear-gradient(180deg, var(--btn-primary-top), var(--btn-primary-bottom));
+        border-color: var(--btn-primary-border);
+        filter: brightness(1.07);
       }
 
+      .btn.primary:focus-visible,
+      .triage-action-btn.accent:focus-visible {
+        box-shadow: var(--btn-primary-shadow), var(--btn-ring);
+      }
+
+      .btn.primary:disabled,
+      .triage-action-btn.accent:disabled {
+        box-shadow: none;
+      }
+
+      /* ai: neutral face with a violet gradient hairline (AI 起名 / AI 批量起名) */
+      .ai-gen-btn,
+      .triage-action-btn.accent[data-action='batch-ai-labels'] {
+        border-color: transparent;
+        background: linear-gradient(var(--btn-bg), var(--btn-bg)) padding-box,
+          linear-gradient(135deg, var(--ai-grad-a), var(--ai-grad-b)) border-box;
+        color: var(--fg);
+        text-shadow: none;
+        box-shadow: var(--btn-shadow);
+      }
+
+      .ai-gen-btn:hover:not(:disabled),
+      .triage-action-btn.accent[data-action='batch-ai-labels']:hover:not(:disabled) {
+        border-color: transparent;
+        filter: none;
+        background: linear-gradient(var(--btn-bg-hover), var(--btn-bg-hover)) padding-box,
+          linear-gradient(135deg, var(--ai-grad-a), var(--ai-grad-b)) border-box;
+        box-shadow: var(--btn-shadow), 0 0 0 3px var(--accent-soft);
+      }
+
+      .ai-gen-btn:focus-visible,
+      .triage-action-btn.accent[data-action='batch-ai-labels']:focus-visible {
+        box-shadow: var(--btn-ring);
+      }
+
+      .ai-gen-btn svg,
+      .triage-action-btn.accent[data-action='batch-ai-labels'] svg,
+      .ai-gen-btn .ai-spin,
+      .triage-action-btn.accent[data-action='batch-ai-labels'] .ai-spin {
+        color: var(--accent);
+      }
+
+      /* ghost: text-only (取消 / 隐藏) */
       .btn.ghost {
         border-color: transparent;
         background: transparent;
         color: var(--fg-secondary);
+        box-shadow: none;
       }
 
       .btn.ghost:hover:not(:disabled) {
+        border-color: transparent;
         background: var(--surface-hover);
         color: var(--fg);
       }
 
-      .btn.xs {
-        height: 24px;
-        padding: 0 8px;
-        font-size: 12px;
+      /* danger: soft red face, solid on hover */
+      .btn.danger {
+        border-color: rgba(220, 38, 38, 0.3);
+        background: var(--danger-soft);
+        color: var(--danger);
+        box-shadow: none;
       }
+
+      html.dark .btn.danger {
+        border-color: rgba(248, 113, 113, 0.34);
+      }
+
+      .btn.danger:hover:not(:disabled) {
+        background: var(--danger);
+        border-color: var(--danger);
+        color: #ffffff;
+      }
+
+      html.dark .btn.danger:hover:not(:disabled) {
+        color: #2a0b0b;
+      }
+
+
+
+
+
+
+
 
       /* ── Nested One-Off Fold ──────────────────────────────────── */
       .oneoff-wrap {
@@ -2378,47 +2508,11 @@
         flex-shrink: 0;
       }
 
-      .triage-action-btn {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 4px;
-        height: 24px;
-        padding: 0 9px;
-        border-radius: 6px;
-        border: 1px solid var(--border-strong);
-        background: var(--bg);
-        color: var(--fg);
-        font: 550 11.5px/1 inherit;
-        white-space: nowrap;
-        flex-shrink: 0;
-        cursor: pointer;
-        transition: background 110ms ease, border-color 110ms ease, color 110ms ease, filter 110ms ease;
-      }
 
-      .triage-action-btn:hover:not(:disabled) {
-        background: var(--surface-subtle);
-        border-color: var(--accent-border);
-      }
 
-      .triage-action-btn.accent {
-        border-color: var(--accent-border);
-        background: var(--accent-soft);
-        color: var(--accent);
-      }
 
-      .triage-action-btn.accent:hover:not(:disabled) {
-        filter: brightness(0.95);
-      }
 
-      html.dark .triage-action-btn.accent:hover:not(:disabled) {
-        filter: brightness(1.14);
-      }
 
-      .triage-action-btn:disabled {
-        opacity: 0.6;
-        cursor: wait;
-      }
 
       .turns-seg {
         display: grid;
@@ -2429,9 +2523,9 @@
       .turns-btn {
         height: 27px;
         padding: 0 6px;
-        border-radius: 6px;
-        border: 1px solid var(--border-hairline);
-        background: var(--bg);
+        border-radius: var(--btn-radius);
+        border: 1px solid var(--btn-border);
+        background: var(--btn-bg);
         color: var(--fg-secondary);
         font: 500 11.5px/1 inherit;
         cursor: pointer;
@@ -2668,8 +2762,8 @@
         justify-content: center;
         height: 21px;
         padding: 0 6px;
-        border-radius: 5px;
-        border: 1px solid var(--border-hairline);
+        border-radius: 6px;
+        border: 1px solid var(--btn-border);
         background: transparent;
         color: var(--fg-secondary);
         font: 600 11px/1 inherit;
@@ -4752,13 +4846,12 @@
           const q = (modal.filter || '').trim().toLowerCase()
           const filtered = q ? active.filter((c) => matchesQuery(c, q)) : [...active]
           filtered.sort((a, b) => {
-            const aSel = modal.selectedKeys.has(a.key) ? 1 : 0
-            const bSel = modal.selectedKeys.has(b.key) ? 1 : 0
-            if (aSel !== bSel) return bSel - aSel
-            const aUn = a.projects.length === 0 ? 1 : 0
-            const bUn = b.projects.length === 0 ? 1 : 0
-            if (aUn !== bUn) return bUn - aUn
-            return (b.lastActivityAt || 0) - (a.lastActivityAt || 0)
+            if (modal.mode === 'chats') {
+              const aInit = modal.initialKeys.has(a.key) ? 1 : 0
+              const bInit = modal.initialKeys.has(b.key) ? 1 : 0
+              if (aInit !== bInit) return bInit - aInit
+            }
+            return (b.lastActivityAt || 0) - (a.lastActivityAt || 0) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
           })
           return filtered.slice(0, 120)
         }
