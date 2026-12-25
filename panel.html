@@ -1116,25 +1116,55 @@
         filter: brightness(1.15);
       }
 
-      .sug-pill {
+      .sug-chip {
+        display: inline-flex;
+        align-items: center;
+        height: 21px;
+        border-radius: 99px;
+        border: 1px dashed var(--accent-border);
+        background: transparent;
+        overflow: hidden;
+        flex-shrink: 0;
+      }
+
+      .sug-adopt {
         display: inline-flex;
         align-items: center;
         gap: 2px;
-        height: 20px;
-        padding: 0 7px;
-        border-radius: 99px;
-        font-size: var(--fs-tag);
-        font-weight: 500;
-        border: 1px dashed var(--accent-border);
+        height: 100%;
+        padding: 0 6px 0 7px;
+        border: 0;
         background: transparent;
         color: var(--accent);
+        font: 500 var(--fs-tag) / 1 inherit;
         cursor: pointer;
-        flex-shrink: 0;
+        white-space: nowrap;
         transition: background 110ms ease;
       }
 
-      .sug-pill:hover {
+      .sug-adopt:hover {
         background: var(--accent-soft);
+      }
+
+      .sug-dismiss {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 19px;
+        height: 100%;
+        padding: 0 2px 0 0;
+        border: 0;
+        border-left: 1px dashed var(--accent-border);
+        background: transparent;
+        color: var(--fg-tertiary);
+        font: 500 12px / 1 inherit;
+        cursor: pointer;
+        transition: background 110ms ease, color 110ms ease;
+      }
+
+      .sug-dismiss:hover {
+        background: var(--danger-soft);
+        color: var(--danger);
       }
 
       .row-error {
@@ -2232,6 +2262,13 @@
         color: var(--fg-secondary);
       }
 
+      .triage-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        flex-shrink: 0;
+      }
+
       .triage-action-btn {
         display: inline-flex;
         align-items: center;
@@ -2809,6 +2846,9 @@
             triageSugHead: '有自动建议',
             triageSugHint: '检测到项目关键词',
             triageSugBtn: (n) => `全部采纳 (${n})`,
+            triageSugDismissBtn: '全部不采纳',
+            sugAdoptTip: (p) => `采纳建议：归入 ${p}`,
+            sugDismissTip: (p) => `不采纳「${p}」建议`,
             triageOneOffHead: '自动化 / 一次性短窗',
             triageOneOffHint: '自动化 / 跨 Bot 短窗',
             triageOneOffBtn: (n) => `隐藏短窗 (${n})`,
@@ -2829,7 +2869,9 @@
             unpinLabel: '取消置顶',
             hideLabel: '隐藏',
             adoptProjLabel: (p) => `归入 ${p}`,
+            dismissSugLabel: (p) => `不采纳「${p}」建议`,
             batchAdoptLabel: '采纳建议',
+            batchDismissSugLabel: '不采纳建议',
             batchHideLabel: '隐藏短窗',
             noRuntime: '未检测到 Orca 运行时环境'
           },
@@ -2989,6 +3031,9 @@
             triageSugHead: 'Suggested Matches',
             triageSugHint: 'Matched project keywords',
             triageSugBtn: (n) => `Adopt All (${n})`,
+            triageSugDismissBtn: 'Dismiss All',
+            sugAdoptTip: (p) => `Accept suggestion: tag ${p}`,
+            sugDismissTip: (p) => `Dismiss "${p}" suggestion`,
             triageOneOffHead: 'Automated / One-off',
             triageOneOffHint: 'Automated / cross-bot threads',
             triageOneOffBtn: (n) => `Hide All (${n})`,
@@ -3009,7 +3054,9 @@
             unpinLabel: 'Unpinned',
             hideLabel: 'Hidden',
             adoptProjLabel: (p) => `Tagged ${p}`,
+            dismissSugLabel: (p) => `Dismissed "${p}"`,
             batchAdoptLabel: 'Adopted suggestions',
+            batchDismissSugLabel: 'Dismissed suggestions',
             batchHideLabel: 'Hidden one-offs',
             noRuntime: 'Orca runtime environment not detected'
           }
@@ -3119,6 +3166,9 @@
           rowErrors: {},
           pendingScrollTop: null,
           botColors: {},
+          botAvatarCache: {},
+          botAvatarVersionsLoaded: {},
+          botAvatarInFlight: {},
           toast: null,
           toastTimer: null,
           relayCursor: -1,
@@ -3240,9 +3290,153 @@
           return (isDark ? PALETTE_DARK : PALETTE_LIGHT)[hash % 8]
         }
 
+        function getBotAvatarSrc(bot) {
+          return state.botAvatarCache[bot] || state.snapshot?.botAvatars?.[bot] || ''
+        }
+
+        function getAllBotAvatarsMap() {
+          return {
+            ...(state.snapshot?.botAvatars || {}),
+            ...state.botAvatarCache
+          }
+        }
+
+        function base64ToUint8Array(b64) {
+          const bin = atob(b64)
+          const bytes = new Uint8Array(bin.length)
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+          return bytes
+        }
+
+        function downscaleAvatarBlob(blob) {
+          return new Promise((resolve) => {
+            const url = URL.createObjectURL(blob)
+            const img = new Image()
+            img.onload = () => {
+              try {
+                const size = 64
+                const canvas = document.createElement('canvas')
+                canvas.width = size
+                canvas.height = size
+                const ctx = canvas.getContext('2d')
+                if (!ctx) {
+                  URL.revokeObjectURL(url)
+                  resolve('')
+                  return
+                }
+                const sw = img.naturalWidth || img.width || size
+                const sh = img.naturalHeight || img.height || size
+                const crop = Math.min(sw, sh)
+                const sx = Math.max(0, Math.floor((sw - crop) / 2))
+                const sy = Math.max(0, Math.floor((sh - crop) / 2))
+                ctx.drawImage(img, sx, sy, crop, crop, 0, 0, size, size)
+                const out = canvas.toDataURL('image/png')
+                URL.revokeObjectURL(url)
+                resolve(out)
+              } catch {
+                URL.revokeObjectURL(url)
+                resolve('')
+              }
+            }
+            img.onerror = () => {
+              URL.revokeObjectURL(url)
+              resolve('')
+            }
+            img.src = url
+          })
+        }
+
+        let avatarRenderTimer = null
+        function scheduleAvatarRender() {
+          if (avatarRenderTimer) return
+          avatarRenderTimer = setTimeout(() => {
+            avatarRenderTimer = null
+            renderAll()
+          }, 40)
+        }
+
+        async function fetchAndCacheBotAvatar(bot, expectedVersion) {
+          if (!window.orca?.plugin || state.botAvatarInFlight[bot]) return
+          state.botAvatarInFlight[bot] = true
+          try {
+            const chunks = []
+            let offset = 0
+            let mime = 'image/png'
+            let version = expectedVersion || ''
+            for (let guard = 0; guard < 32; guard++) {
+              const res = await window.orca.plugin.request(
+                'history.botAvatar',
+                { bot, offset },
+                { timeoutMs: 15000 }
+              )
+              if (!res || !res.ok || res.missing) return
+              mime = res.mime || mime
+              version = res.version || version
+              if (res.chunkBase64) chunks.push(base64ToUint8Array(res.chunkBase64))
+              if (!res.hasMore) break
+              if (typeof res.nextOffset !== 'number' || res.nextOffset <= offset) break
+              offset = res.nextOffset
+            }
+            if (chunks.length === 0) return
+            const blob = new Blob(chunks, { type: mime })
+            const thumb = await downscaleAvatarBlob(blob)
+            if (!thumb) return
+            state.botAvatarCache[bot] = thumb
+            state.botAvatarVersionsLoaded[bot] = version
+            delete state.botColors[bot]
+            try {
+              localStorage.setItem(`orca_ch_avatar_v1:${bot}`, JSON.stringify({ v: version, src: thumb }))
+            } catch {}
+            scheduleAvatarRender()
+          } catch {
+            // Best-effort avatar loading; never block the panel.
+          } finally {
+            delete state.botAvatarInFlight[bot]
+          }
+        }
+
+        function hydrateBotAvatars() {
+          const snap = state.snapshot
+          if (!snap) return
+          const inline = snap.botAvatars || {}
+          for (const [bot, src] of Object.entries(inline)) {
+            if (src && !state.botAvatarCache[bot]) {
+              state.botAvatarCache[bot] = src
+            }
+          }
+          const versions = snap.botAvatarVersions || {}
+          let seededFromStorage = false
+          for (const [bot, version] of Object.entries(versions)) {
+            if (!version) continue
+            if (state.botAvatarVersionsLoaded[bot] === version && state.botAvatarCache[bot]) continue
+            if (inline[bot]) {
+              state.botAvatarCache[bot] = inline[bot]
+              state.botAvatarVersionsLoaded[bot] = version
+              continue
+            }
+            let hit = false
+            try {
+              const raw = localStorage.getItem(`orca_ch_avatar_v1:${bot}`)
+              if (raw) {
+                const parsed = JSON.parse(raw)
+                if (parsed && parsed.v === version && typeof parsed.src === 'string' && parsed.src.startsWith('data:image/')) {
+                  state.botAvatarCache[bot] = parsed.src
+                  state.botAvatarVersionsLoaded[bot] = version
+                  seededFromStorage = true
+                  hit = true
+                }
+              }
+            } catch {}
+            if (!hit) {
+              void fetchAndCacheBotAvatar(bot, version)
+            }
+          }
+          if (seededFromStorage) scheduleAvatarRender()
+        }
+
         // Extract subtle dominant color from each Bot's avatar for section header tint
         function extractBotColors() {
-          const avatars = state.snapshot?.botAvatars
+          const avatars = getAllBotAvatarsMap()
           if (!avatars) return
           for (const [bot, src] of Object.entries(avatars)) {
             if (state.botColors[bot] !== undefined) continue
@@ -3483,6 +3677,18 @@
             const label = upd.label !== undefined ? upd.label : chat.label
             const hidden = upd.hidden !== undefined ? upd.hidden : chat.hidden
             const pinned = upd.pinned !== undefined ? upd.pinned : chat.pinned
+            const projectLowerSet = new Set(projects.map((p) => p.toLowerCase()))
+            const rawDismissed = Array.isArray(upd.dismissedSuggestions)
+              ? uniqueProjects(upd.dismissedSuggestions)
+              : uniqueProjects(chat.dismissedSuggestions || [])
+            const dismissedSuggestions = rawDismissed.filter((p) => !projectLowerSet.has(p.toLowerCase()))
+            const baseSuggestions = uniqueProjects([
+              ...(chat._allSuggestions || chat.suggestions || []),
+              ...(chat.dismissedSuggestions || [])
+            ])
+            const dismissedLower = new Set(dismissedSuggestions.map((p) => p.toLowerCase()))
+            const suggestions = baseSuggestions.filter((p) => !dismissedLower.has(p.toLowerCase()))
+            const suggestion = suggestions.length === 1 ? suggestions[0] : null
             const rawTitle =
               label ||
               chat.title ||
@@ -3498,6 +3704,10 @@
               label,
               hidden,
               pinned,
+              _allSuggestions: baseSuggestions,
+              suggestions,
+              suggestion,
+              dismissedSuggestions,
               isOneOff,
               displayTitle:
                 Array.from(rawTitle).length > 36 ? Array.from(rawTitle).slice(0, 35).join('') + '…' : rawTitle
@@ -3609,7 +3819,7 @@
           const jumps = state.recentJumps.slice(0, 6)
           const prev = getPreviousJumpTarget()
           if (jumps.length > 0 && (prev || jumps.length > 1) && state.snapshot) {
-            const avatars = state.snapshot.botAvatars || {}
+            const avatars = getAllBotAvatarsMap()
             const primary = prev || jumps[0]
             const primarySrc = avatars[primary.bot]
             const primaryLabel = jumpLabelFor(primary)
@@ -3722,7 +3932,7 @@
         }
 
         function avatarRingHtml(bot, small = false) {
-          const src = state.snapshot?.botAvatars?.[bot]
+          const src = getBotAvatarSrc(bot)
           if (!src) return ''
           const dict = L()
           const pulse = getBotPulse(bot)
@@ -4195,7 +4405,7 @@
             label: chat.label || '',
             activeIdx: 0
           }
-          const avatarSrc = state.snapshot?.botAvatars?.[chat.bot] || ''
+          const avatarSrc = getBotAvatarSrc(chat.bot)
           const aiBusy = state.aiGeneratingKey === chat.key
           const aiEnabled = state.aiSettings.mode !== 'off'
           const aiBtnInner = aiBusy
@@ -4614,7 +4824,12 @@
                     ? `<div class="row-sub">
                         ${showBot ? `<span class="bot-pill">${avatarRingHtml(chat.bot, true)}<span>${esc(chat.bot)}</span></span>` : ''}
                         ${showTags ? chat.projects.map(tagPillHtml).join('') : ''}
-                        ${pendingSugs.map((s) => `<button class="sug-pill" data-action="adopt-sug" data-key="${esc(chat.key)}" data-project="${esc(s)}">+ ${esc(s)}</button>`).join('')}
+                        ${pendingSugs
+                          .map(
+                            (s) =>
+                              `<span class="sug-chip"><button type="button" class="sug-adopt" data-action="adopt-sug" data-key="${esc(chat.key)}" data-project="${esc(s)}" title="${esc(dict.sugAdoptTip(s))}">+ ${esc(s)}</button><button type="button" class="sug-dismiss" data-action="dismiss-sug" data-key="${esc(chat.key)}" data-project="${esc(s)}" title="${esc(dict.sugDismissTip(s))}" aria-label="${esc(dict.sugDismissTip(s))}">×</button></span>`
+                          )
+                          .join('')}
                         ${preview ? `<span class="row-preview">${esc(preview)}</span>` : ''}
                       </div>`
                     : ''
@@ -4885,7 +5100,7 @@
               for (const g of groups) {
                 const col = projectColor(g.project)
                 const bots = [...new Set(g.chats.map((c) => c.bot))]
-                const avatarsMap = state.snapshot?.botAvatars || {}
+                const avatarsMap = getAllBotAvatarsMap()
                 const projPulse = state.liveStatus?.byProject?.[g.project]
                 const stackHtml = bots.some((b) => avatarsMap[b])
                   ? `<span class="avatar-stack">${bots
@@ -4998,7 +5213,7 @@
               }
               if (suggested.length > 0) {
                 const body =
-                  `<div class="triage-bar"><span class="triage-meta">${esc(dict.triageSugHint)}</span><button type="button" class="triage-action-btn accent" data-action="batch-adopt" ${state.batchBusy ? 'disabled' : ''}>${esc(dict.triageSugBtn(suggested.length))}</button></div>` +
+                  `<div class="triage-bar"><span class="triage-meta">${esc(dict.triageSugHint)}</span><div class="triage-actions"><button type="button" class="triage-action-btn" data-action="batch-dismiss-sug" ${state.batchBusy ? 'disabled' : ''}>${esc(dict.triageSugDismissBtn)}</button><button type="button" class="triage-action-btn accent" data-action="batch-adopt" ${state.batchBusy ? 'disabled' : ''}>${esc(dict.triageSugBtn(suggested.length))}</button></div></div>` +
                   suggested
                     .map((c) =>
                       renderChatRow(c, { showBot: true, showTags: false, showSuggestions: true, compact: false, rowId: `sug::${c.key}` })
@@ -5159,7 +5374,8 @@
             projects: [...chat.projects],
             label: chat.label ?? null,
             hidden: Boolean(chat.hidden),
-            pinned: Boolean(chat.pinned)
+            pinned: Boolean(chat.pinned),
+            dismissedSuggestions: [...(chat.dismissedSuggestions || [])]
           }
           state.busyKeys[chat.key] = true
           delete state.rowErrors[chat.key]
@@ -5289,6 +5505,7 @@
               state.freshCount += 1
               state.snapshot = next
               state.loadError = null
+              hydrateBotAvatars()
               break
             }
           } catch (err) {
@@ -5754,13 +5971,6 @@
             state.selectedProject = null
           }
           renderAll()
-          if (state.settingsOpen) {
-            if (e.key === 'Escape') {
-              e.preventDefault()
-              closeSettingsModal()
-            }
-            return
-          }
           if (state.editingKey) {
             const editingChat = findChatByKey(state.editingKey)
             if (editingChat) refreshDrawerInPlace(editingChat)
@@ -5771,14 +5981,7 @@
             if (!res.ok) {
               state.snapshot = { ...state.snapshot, projects: prevProjects, ignoredProjects: prevIgnored }
               renderAll()
-              if (state.settingsOpen) {
-            if (e.key === 'Escape') {
-              e.preventDefault()
-              closeSettingsModal()
-            }
-            return
-          }
-          if (state.editingKey) {
+              if (state.editingKey) {
                 const editingChat = findChatByKey(state.editingKey)
                 if (editingChat) refreshDrawerInPlace(editingChat)
               }
@@ -5795,7 +5998,7 @@
             } else {
               showToast(ignored ? L().ignoreToast(project) : L().restoreProjToast(project))
             }
-            void loadSnapshot(false)
+            void refreshSnapshot()
             return true
           } catch (err) {
             state.snapshot = { ...state.snapshot, projects: prevProjects, ignoredProjects: prevIgnored }
@@ -5882,11 +6085,34 @@
               return
             }
             if (action === 'batch-adopt') {
-              const list = (state.snapshot?.unassigned || []).filter((c) => !c.hidden && (c.suggestions || []).length > 0)
+              const lowered = state.query.trim().toLowerCase()
+              const list = (state.snapshot?.unassigned || []).filter(
+                (c) => !c.hidden && (c.suggestions || []).length > 0 && matchesQuery(c, lowered)
+              )
               void runBatch(
                 list.map((c) => ({ bot: c.bot, chatId: c.id, projects: uniqueProjects([...c.projects, ...c.suggestions]) })),
                 L().batchAdoptLabel,
                 list.map((c) => ({ bot: c.bot, chatId: c.id, projects: [] }))
+              )
+              return
+            }
+            if (action === 'batch-dismiss-sug') {
+              const lowered = state.query.trim().toLowerCase()
+              const list = (state.snapshot?.unassigned || []).filter(
+                (c) => !c.hidden && (c.suggestions || []).length > 0 && matchesQuery(c, lowered)
+              )
+              void runBatch(
+                list.map((c) => ({
+                  bot: c.bot,
+                  chatId: c.id,
+                  dismissedSuggestions: uniqueProjects([...(c.dismissedSuggestions || []), ...(c.suggestions || [])])
+                })),
+                L().batchDismissSugLabel,
+                list.map((c) => ({
+                  bot: c.bot,
+                  chatId: c.id,
+                  dismissedSuggestions: [...(c.dismissedSuggestions || [])]
+                }))
               )
               return
             }
@@ -5914,6 +6140,10 @@
             } else if (action === 'adopt-sug') {
               const proj = actBtn.dataset.project
               void mutateChat(chat, { projects: uniqueProjects([...chat.projects, proj]) }, L().adoptProjLabel(proj), true)
+            } else if (action === 'dismiss-sug') {
+              const proj = actBtn.dataset.project
+              const nextDismissed = uniqueProjects([...(chat.dismissedSuggestions || []), proj])
+              void mutateChat(chat, { dismissedSuggestions: nextDismissed }, L().dismissSugLabel(proj), true)
             } else if (action === 'toggle-edit') {
               if (state.editingKey === key) {
                 closeEditModal(key)
@@ -6163,6 +6393,7 @@
           if (cachedRes.status === 'fulfilled' && cachedRes.value && state.freshCount === freshBefore) {
             state.snapshot = cachedRes.value.snapshot
             state.loading = false
+            hydrateBotAvatars()
           }
           renderAll()
           void refreshAiSettings()
