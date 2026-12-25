@@ -13,10 +13,13 @@ import {
   computeLiveStatus,
   displayTitleFor,
   emptyMap,
+  estimateIpcPayloadBytes,
   extractJournalMessageText,
   extractLabelContext,
   fallbackLabelForChat,
+  fitSnapshotToIpcBudget,
   groupChatsByBot,
+  SNAPSHOT_IPC_MAX_BYTES,
   isImportantChat,
   isOneOffChat,
   jointKey,
@@ -904,4 +907,113 @@ test('label context extraction strips agent mail noise, rejects low-signal chit-
   assert.match(buildSingleLabelPrompt(multiCtx), /project-history-panel/)
   assert.match(buildSingleLabelPrompt(multiCtx, 'en'), /Generate 1 concise English title/)
   assert.match(buildBatchLabelsPrompt([multiCtx], 'en'), /Generate a concise English title/)
+})
+
+test('dismissedSuggestions suppresses rejected auto-suggestions, round-trips and clears on assign', () => {
+  const map = withMeta(emptyMap(), '梅丽', 'c-multi', { dismissedSuggestions: ['XMapSeek'] }, 100)
+  const serialized = serializeMap(map)
+  assert.match(serialized, /"dismissedSuggestions": \[\s*"XMapSeek"\s*\]/)
+  assert.deepEqual(parseProjectChatMapText(serialized), map)
+
+  const snap = snapshotOf(
+    [
+      {
+        bot: '梅丽',
+        chats: [
+          rawChat('c-multi', { lastAsked: 'gem-trade 与 XMapSeek 联调' }),
+          rawChat('c-all-dismissed', { lastAsked: 'roxy-rag 检索' })
+        ]
+      }
+    ],
+    {
+      map: withMeta(map, '梅丽', 'c-all-dismissed', { dismissedSuggestions: ['roxy-rag'] }, 101)
+    }
+  )
+
+  const byId = new Map(snap.chats.map((c) => [c.id, c]))
+  assert.deepEqual(byId.get('c-multi')?.suggestions, ['gem-trade'])
+  assert.equal(byId.get('c-multi')?.suggestion, 'gem-trade')
+  assert.deepEqual(byId.get('c-multi')?.dismissedSuggestions, ['XMapSeek'])
+  assert.deepEqual(byId.get('c-all-dismissed')?.suggestions, [])
+  assert.equal(byId.get('c-all-dismissed')?.suggestion, null)
+  assert.equal(snap.unassignedWithSuggestion, 1)
+
+  // Local patch dismisses the remaining suggestion cleanly
+  const afterDismiss = applyChatMeta(snap, jointKey('梅丽', 'c-multi'), {
+    dismissedSuggestions: ['XMapSeek', 'gem-trade']
+  })
+  assert.deepEqual(afterDismiss.unassigned.find((c) => c.id === 'c-multi')?.suggestions, [])
+  assert.equal(afterDismiss.unassignedWithSuggestion, 0)
+
+  // Assigning a previously dismissed project removes it from dismissedSuggestions
+  const assignedMap = withMeta(map, '梅丽', 'c-multi', { projects: ['XMapSeek'] }, 102)
+  assert.equal(assignedMap.chats['梅丽']['c-multi'].dismissedSuggestions, undefined)
+
+  // Cache summary preserves dismissedSuggestions and botAvatarVersions
+  const withVersions = snapshotOf([{ bot: '梅丽', chats: [rawChat('c1', { lastAsked: 'roxy-rag' })] }], {
+    map: withMeta(emptyMap(), '梅丽', 'c1', { dismissedSuggestions: ['roxy-rag'] }, 103),
+    botAvatarVersions: { 梅丽: '506300:1798000000000' }
+  })
+  const cached = summarizeSnapshotForCache(withVersions, 200)
+  assert.ok(cached)
+  const restored = parseSnapshotCache(JSON.parse(JSON.stringify(cached)))
+  assert.ok(restored)
+  assert.deepEqual(restored.snapshot.chats[0].dismissedSuggestions, ['roxy-rag'])
+  assert.deepEqual(restored.snapshot.botAvatarVersions, { 梅丽: '506300:1798000000000' })
+})
+
+test('fitSnapshotToIpcBudget strips inline avatars, preserves 800-chat previews and caps 3000-chat snapshots under 1 MiB', () => {
+  const bigAvatar = `data:image/png;base64,${'A'.repeat(200_000)}`
+  const snapWithHugeAvatar = snapshotOf(
+    [{ bot: '梅丽', chats: [rawChat('c1', { title: '大头像测试', lastAsked: '保留完整正文' })] }],
+    {
+      botAvatars: { 梅丽: bigAvatar },
+      botAvatarVersions: { 梅丽: '150000:1798000000000' }
+    }
+  )
+  const fitted1 = fitSnapshotToIpcBudget(snapWithHugeAvatar, 120_000)
+  assert.equal(fitted1.botAvatars, undefined)
+  assert.deepEqual(fitted1.botAvatarVersions, { 梅丽: '150000:1798000000000' })
+  assert.equal(fitted1.chats[0].lastAsked, '保留完整正文')
+  assert.ok(estimateIpcPayloadBytes(fitted1) <= 120_000)
+
+  // 800 normal chats with 60-char CJK previews fit within 1 MiB (shared references counted once) and keep previews intact
+  const chats800 = Array.from({ length: 800 }, (_, i) =>
+    rawChat(`c800-${i}`, {
+      title: `项目讨论对话标题 ${i}`,
+      lastAsked: '中文问题预览内容'.repeat(7),
+      lastSaid: '中文回答预览内容'.repeat(7),
+      lastActivityAt: 1797523500000 - i * 1000
+    })
+  )
+  const snap800 = snapshotOf([{ bot: '梅丽', chats: chats800 }])
+  const est800 = estimateIpcPayloadBytes(snap800)
+  assert.ok(est800 <= SNAPSHOT_IPC_MAX_BYTES, `expected 800-chat snapshot <= budget, got ${est800}`)
+  const fitted800 = fitSnapshotToIpcBudget(snap800)
+  assert.equal(fitted800.chats.length, 800)
+  assert.equal(
+    fitted800.chats.filter((c) => Boolean(c.lastAsked)).length,
+    800,
+    '800-chat snapshot within budget must preserve all previews'
+  )
+
+  // 3000 chats exceed 1 MiB even body-free -> Stage 6 enforces hard cap <= SNAPSHOT_IPC_MAX_BYTES with warning & reconciled ledger
+  const chats3000 = Array.from({ length: 3000 }, (_, i) =>
+    rawChat(`c3000-${i}`, {
+      title: `超大规模对话标题记录 ${i}`,
+      lastAsked: '超长问题内容'.repeat(20),
+      lastSaid: '超长回复内容'.repeat(20),
+      home: i === 0,
+      closed: i > 10,
+      lastActivityAt: 1797523500000 - i * 1000
+    })
+  )
+  const snap3000 = snapshotOf([{ bot: '梅丽', chats: chats3000 }])
+  assert.ok(estimateIpcPayloadBytes(snap3000) > SNAPSHOT_IPC_MAX_BYTES)
+  const fitted3000 = fitSnapshotToIpcBudget(snap3000)
+  const est3000 = estimateIpcPayloadBytes(fitted3000)
+  assert.ok(est3000 <= SNAPSHOT_IPC_MAX_BYTES, `expected 3000-chat snapshot <= ${SNAPSHOT_IPC_MAX_BYTES}, got ${est3000}`)
+  assert.equal(fitted3000.ledger.reconciled, true)
+  assert.ok(fitted3000.chats.some((c) => c.id === 'c3000-0'), 'Home chat must be prioritized when truncating')
+  assert.ok(fitted3000.warnings.some((w) => w.includes('3000')), 'truncation must surface a user-visible warning')
 })

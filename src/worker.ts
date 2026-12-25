@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, open as openFile, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -39,6 +39,7 @@ import {
   extractJournalMessageText,
   extractLabelContext,
   fallbackLabelForChat,
+  fitSnapshotToIpcBudget,
   isLowSignalSnippet,
   jointKey,
   mapWithConcurrency,
@@ -67,6 +68,7 @@ import {
   type BatchGenerateLabelsResult,
   type BatchUpdateItem,
   type BatchUpdateResult,
+  type BotAvatarResult,
   type ChatExcerpt,
   type ChatMetaPatch,
   type ClearResult,
@@ -79,6 +81,7 @@ import {
   type HistoryAssignInput,
   type HistoryBatchGenerateLabelsInput,
   type HistoryBatchUpdateInput,
+  type HistoryBotAvatarInput,
   type HistoryClearInput,
   type HistoryGenerateLabelInput,
   type HistoryOpenInput,
@@ -104,7 +107,12 @@ import {
 const MAP_RELATIVE = ['.orca', 'project-chat-map.json']
 const CACHE_RELATIVE = ['.orca', 'project-chat-cache.json']
 const BOTS_RELATIVE = ['.orca', 'bots']
-const MAX_AVATAR_BYTES = 512 * 1024
+const MAX_AVATAR_BYTES = 8 * 1024 * 1024
+const INLINE_AVATAR_MAX_BYTES = 16 * 1024
+const INLINE_AVATARS_TOTAL_CAP = 96 * 1024
+const DEFAULT_AVATAR_CHUNK_BYTES = 420 * 1024
+const MAX_AVATAR_CHUNK_BYTES = 420 * 1024
+const MIN_AVATAR_CHUNK_BYTES = 16 * 1024
 const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const DEFAULT_PLUGIN_KEY = 'local.chat-history'
 const PANEL_ID = 'chat-history'
@@ -439,8 +447,9 @@ function validateMetaUpdate(
   const hasLabel = input.label !== undefined
   const hasHidden = input.hidden !== undefined
   const hasPinned = input.pinned !== undefined
-  if (!hasProjects && !hasProject && !hasLabel && !hasHidden && !hasPinned) {
-    return { ok: false, error: '至少需要修改 projects、project、label、hidden 或 pinned 之一' }
+  const hasDismissed = input.dismissedSuggestions !== undefined
+  if (!hasProjects && !hasProject && !hasLabel && !hasHidden && !hasPinned && !hasDismissed) {
+    return { ok: false, error: '至少需要修改 projects、project、label、hidden、pinned 或 dismissedSuggestions 之一' }
   }
   const patch: ChatMetaPatch = {}
   if (hasProjects) {
@@ -491,6 +500,26 @@ function validateMetaUpdate(
     }
     patch.pinned = input.pinned
   }
+  if (hasDismissed) {
+    if (!Array.isArray(input.dismissedSuggestions)) {
+      return { ok: false, error: 'dismissedSuggestions 必须是字符串数组' }
+    }
+    if (input.dismissedSuggestions.length > MAX_PROJECTS_PER_CHAT) {
+      return { ok: false, error: `单条对话最多忽略 ${MAX_PROJECTS_PER_CHAT} 个建议项目` }
+    }
+    const cleanedDismissed: string[] = []
+    for (const item of input.dismissedSuggestions) {
+      if (typeof item !== 'string') {
+        return { ok: false, error: 'dismissedSuggestions 中的项目名必须是字符串' }
+      }
+      const valid = normalizeProjectName(item)
+      if (!valid) {
+        return { ok: false, error: `项目名不能为空、不能超过 ${PROJECT_NAME_MAX} 个字符或包含换行` }
+      }
+      cleanedDismissed.push(valid)
+    }
+    patch.dismissedSuggestions = normalizeProjects(cleanedDismissed)
+  }
   return { ok: true, bot, chatId, patch }
 }
 
@@ -511,23 +540,24 @@ function avatarMimeForExt(ext: string): string {
   return 'image/png'
 }
 
-/**
- * Read Bot avatars from ~/.orca/bots/* as inline base64 data URIs without writing into the plugin folder.
- * Safe for read-only marketplace installations.
- */
-export async function syncBotAvatars(
-  homeDir: string,
-  _pluginDir?: string
-): Promise<Record<string, string>> {
+type DiscoveredBotAvatar = {
+  botName: string
+  filePath: string
+  mime: string
+  size: number
+  mtimeMs: number
+  version: string
+}
+
+async function discoverBotAvatarFiles(homeDir: string): Promise<DiscoveredBotAvatar[]> {
   const botsRoot = path.join(homeDir, ...BOTS_RELATIVE)
   let entries: string[]
   try {
     entries = await readdir(botsRoot)
   } catch {
-    return {}
+    return []
   }
-  const avatars: Record<string, string> = {}
-
+  const found: DiscoveredBotAvatar[] = []
   for (const dirName of entries) {
     if (!/^[a-zA-Z0-9._-]+$/.test(dirName)) continue
     const botDir = path.join(botsRoot, dirName)
@@ -555,8 +585,123 @@ export async function syncBotAvatars(
     try {
       const srcStat = await stat(sourceFile)
       if (srcStat.size <= 0 || srcStat.size > MAX_AVATAR_BYTES) continue
-      const buf = await readFile(sourceFile)
-      avatars[botName] = `data:${avatarMimeForExt(ext)};base64,${buf.toString('base64')}`
+      const mtimeMs = Math.trunc(srcStat.mtimeMs)
+      found.push({
+        botName,
+        filePath: sourceFile,
+        mime: avatarMimeForExt(ext),
+        size: srcStat.size,
+        mtimeMs,
+        version: `${srcStat.size}:${mtimeMs}`
+      })
+    } catch {
+      // Best-effort avatar stat; never break snapshot loading.
+    }
+  }
+  return found
+}
+
+/**
+ * Scan Bot avatars for snapshot loading:
+ * - Always records lightweight `versions` (`size:mtimeMs`) for every Bot so the panel can fetch/cache avatars of any size.
+ * - Only inlines tiny avatars (<= 16 KiB, total <= 96 KiB) directly in `inline` so `history.snapshot` stays far below Orca's 1 MiB IPC limit.
+ */
+export async function scanBotAvatars(
+  homeDir: string
+): Promise<{ inline: Record<string, string>; versions: Record<string, string> }> {
+  const discovered = await discoverBotAvatarFiles(homeDir)
+  const inline: Record<string, string> = {}
+  const versions: Record<string, string> = {}
+  let inlineBytes = 0
+
+  for (const item of discovered) {
+    versions[item.botName] = item.version
+    if (item.size <= INLINE_AVATAR_MAX_BYTES && inlineBytes + item.size <= INLINE_AVATARS_TOTAL_CAP) {
+      try {
+        const buf = await readFile(item.filePath)
+        inline[item.botName] = `data:${item.mime};base64,${buf.toString('base64')}`
+        inlineBytes += buf.length
+      } catch {
+        // Best-effort inline read.
+      }
+    }
+  }
+  return { inline, versions }
+}
+
+/**
+ * Fetch one Bot's avatar image in safe IPC-sized base64 chunks (<= 420 KiB raw / ~560 KiB base64 per call).
+ * Supports avatars up to 8 MiB without ever writing into the read-only plugin install directory.
+ */
+export async function readBotAvatarChunk(
+  homeDir: string,
+  input: HistoryBotAvatarInput
+): Promise<BotAvatarResult> {
+  if (!isRecord(input) || typeof input.bot !== 'string' || input.bot.trim() === '') {
+    return { ok: false, error: '缺少或无效的 bot', code: 'invalid_input' }
+  }
+  const targetBot = input.bot.trim()
+  const rawOffset = input.offset === undefined ? 0 : input.offset
+  if (typeof rawOffset !== 'number' || !Number.isInteger(rawOffset) || rawOffset < 0) {
+    return { ok: false, error: 'offset 必须是非负整数', code: 'invalid_input' }
+  }
+  const requestedChunk =
+    typeof input.chunkSize === 'number' && Number.isFinite(input.chunkSize)
+      ? Math.floor(input.chunkSize)
+      : DEFAULT_AVATAR_CHUNK_BYTES
+  const chunkSize = Math.max(MIN_AVATAR_CHUNK_BYTES, Math.min(MAX_AVATAR_CHUNK_BYTES, requestedChunk))
+
+  const discovered = await discoverBotAvatarFiles(homeDir)
+  const matched = discovered.find((item) => item.botName === targetBot)
+  if (!matched) {
+    return { ok: true, bot: targetBot, missing: true }
+  }
+  if (rawOffset >= matched.size) {
+    return { ok: false, error: 'offset 超出头像文件大小', code: 'invalid_input' }
+  }
+  try {
+    const lengthToRead = Math.min(chunkSize, matched.size - rawOffset)
+    const buf = Buffer.allocUnsafe(lengthToRead)
+    const handle = await openFile(matched.filePath, 'r')
+    let bytesRead = 0
+    try {
+      const res = await handle.read(buf, 0, lengthToRead, rawOffset)
+      bytesRead = res.bytesRead
+    } finally {
+      await handle.close()
+    }
+    const slice = buf.subarray(0, bytesRead)
+    const nextOffset = rawOffset + bytesRead
+    return {
+      ok: true,
+      bot: targetBot,
+      mime: matched.mime,
+      chunkBase64: slice.toString('base64'),
+      offset: rawOffset,
+      nextOffset,
+      totalBytes: matched.size,
+      hasMore: nextOffset < matched.size && bytesRead > 0,
+      version: matched.version
+    }
+  } catch (error) {
+    return { ok: false, error: `读取头像失败：${messageOf(error)}`, code: 'read_failed' }
+  }
+}
+
+/**
+ * Read Bot avatars from ~/.orca/bots/* as inline base64 data URIs without writing into the plugin folder.
+ * Safe for read-only marketplace installations.
+ */
+export async function syncBotAvatars(
+  homeDir: string,
+  _pluginDir?: string
+): Promise<Record<string, string>> {
+  const discovered = await discoverBotAvatarFiles(homeDir)
+  const avatars: Record<string, string> = {}
+  for (const item of discovered) {
+    try {
+      const buf = await readFile(item.filePath)
+      avatars[item.botName] = `data:${item.mime};base64,${buf.toString('base64')}`
     } catch {
       // Best-effort avatar read; never break snapshot loading.
     }
@@ -633,9 +778,9 @@ export async function loadSnapshot(options: LoadSnapshotOptions): Promise<Histor
     })
   )
 
-  const avatarsPromise = syncBotAvatars(homeDir, options.pluginDir ?? PLUGIN_ROOT)
+  const avatarsPromise = scanBotAvatars(homeDir)
 
-  const [chatResults, docs, mapResult, repos, botAvatars] = await Promise.all([
+  const [chatResults, docs, mapResult, repos, avatarScan] = await Promise.all([
     chatsPromise,
     docsPromise,
     mapPromise,
@@ -656,17 +801,20 @@ export async function loadSnapshot(options: LoadSnapshotOptions): Promise<Histor
   )
   warnings.push(...collected.warnings)
 
-  return buildSnapshot({
-    now: now(),
-    bots: botList.bots,
-    fetched,
-    repos,
-    map: mapResult.map,
-    repoBindings: collected.bindings,
-    botAvatars,
-    failures,
-    warnings
-  })
+  return fitSnapshotToIpcBudget(
+    buildSnapshot({
+      now: now(),
+      bots: botList.bots,
+      fetched,
+      repos,
+      map: mapResult.map,
+      repoBindings: collected.bindings,
+      botAvatars: avatarScan.inline,
+      botAvatarVersions: avatarScan.versions,
+      failures,
+      warnings
+    })
+  )
 }
 
 async function writeTextAtomic(targetPath: string, text: string): Promise<void> {
@@ -709,6 +857,7 @@ async function readCachedSnapshot(cachePath: string): Promise<SnapshotCacheFile 
 export type ProjectHistory = {
   cached(): Promise<SnapshotCacheFile | null>
   snapshot(): Promise<HistorySnapshot>
+  botAvatar(input: HistoryBotAvatarInput): Promise<BotAvatarResult>
   liveStatus(): Promise<LiveStatusSnapshot>
   assign(input: HistoryAssignInput): Promise<AssignResult>
   clear(input: HistoryClearInput): Promise<ClearResult>
@@ -941,6 +1090,10 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
 
     snapshot,
 
+    async botAvatar(input) {
+      return readBotAvatarChunk(homeDir, input)
+    },
+
     async liveStatus() {
       const ts = now()
       if (!deps.liveHost) {
@@ -1060,6 +1213,7 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
         }
         const saved = next.chats[bot]?.[chatId]
         const savedProjects = saved ? [...saved.projects] : []
+        const savedDismissed = saved?.dismissedSuggestions ? [...saved.dismissedSuggestions] : []
         return {
           ok: true,
           key: jointKey(bot, chatId),
@@ -1068,6 +1222,7 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
           label: saved?.label ?? null,
           hidden: saved?.hidden === true,
           pinned: saved?.pinned === true,
+          dismissedSuggestions: savedDismissed,
           updatedAt
         }
       })
@@ -1106,13 +1261,15 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
         const updated: BatchUpdateItem[] = parsed.map((item) => {
           const saved = next.chats[item.bot]?.[item.chatId]
           const savedProjects = saved ? [...saved.projects] : []
+          const savedDismissed = saved?.dismissedSuggestions ? [...saved.dismissedSuggestions] : []
           return {
             key: jointKey(item.bot, item.chatId),
             project: savedProjects[0] ?? null,
             projects: savedProjects,
             label: saved?.label ?? null,
             hidden: saved?.hidden === true,
-            pinned: saved?.pinned === true
+            pinned: saved?.pinned === true,
+            dismissedSuggestions: savedDismissed
           }
         })
         return { ok: true, updated, updatedAt }
@@ -1568,6 +1725,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
   orca.panels.handle('history.cached', () => history.cached())
   orca.panels.handle('history.snapshot', () => history.snapshot())
+  orca.panels.handle('history.botAvatar', (input) => history.botAvatar(input))
   orca.panels.handle('history.liveStatus', () => history.liveStatus())
   orca.panels.handle('history.assign', (input) => history.assign(input))
   orca.panels.handle('history.clear', (input) => history.clear(input))

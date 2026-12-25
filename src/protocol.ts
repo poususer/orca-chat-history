@@ -10,11 +10,13 @@ import type {
   AssignResult,
   BatchGenerateLabelsResult,
   BatchUpdateResult,
+  BotAvatarResult,
   ClearResult,
   GenerateLabelResult,
   HistoryAssignInput,
   HistoryBatchGenerateLabelsInput,
   HistoryBatchUpdateInput,
+  HistoryBotAvatarInput,
   HistoryClearInput,
   HistoryGenerateLabelInput,
   HistoryOpenInput,
@@ -38,6 +40,8 @@ declare module 'orca' {
     'history.cached': { output: SnapshotCacheFile | null }
     /** Read every Bot's chats (including closed ones), merge the map and repo bindings. */
     'history.snapshot': { output: HistorySnapshot }
+    /** Fetch one Bot's avatar image in safe IPC-sized base64 chunks. */
+    'history.botAvatar': { input: HistoryBotAvatarInput; output: BotAvatarResult }
     /** Read live Bot/Project working, permission and unread pulse status. */
     'history.liveStatus': { output: LiveStatusSnapshot }
     /** Persist one chat's project assignment to ~/.orca/project-chat-map.json. */

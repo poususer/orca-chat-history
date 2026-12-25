@@ -269,7 +269,7 @@ function applyRecMeta(rec: Recorder, input: HistoryUpdateMetaInput): BatchUpdate
     pinned: input.pinned !== undefined ? input.pinned : previous.pinned
   }
   rec.metaState[key] = next
-  return { key, ...next }
+  return { key, ...next, dismissedSuggestions: [] }
 }
 
 function hostFor(rec: Recorder) {

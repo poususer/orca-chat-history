@@ -25,6 +25,8 @@ export type ProjectChatMapEntry = {
   label?: string
   hidden?: boolean
   pinned?: boolean
+  /** Auto-suggested project names explicitly dismissed for this chat so they do not re-appear. */
+  dismissedSuggestions?: string[]
   updatedAt: number
 }
 
@@ -55,6 +57,8 @@ export type HistoryChat = RawChat & {
   suggestion: string | null
   /** All matched project suggestions (including multi-project matches). */
   suggestions: string[]
+  /** Suggested project names explicitly dismissed for this chat. */
+  dismissedSuggestions?: string[]
   conflict: string | null
 }
 
@@ -74,8 +78,10 @@ export type HistorySnapshot = {
   generatedAt: number
   totalBots: number
   botNames: string[]
-  /** Optional relative plugin asset paths for Bot avatars (e.g. `assets/avatars/bot-4.png`). */
+  /** Optional relative plugin asset paths or tiny inline data URIs for Bot avatars. */
   botAvatars?: Record<string, string>
+  /** Lightweight cache keys (`size:mtimeMs`) for bots that have a local avatar file fetchable via `history.botAvatar`. */
+  botAvatarVersions?: Record<string, string>
   totalChats: number
   closedCount: number
   /** Canonical deduplicated list of all fetched chats. */
@@ -122,6 +128,7 @@ export type ChatMetaPatch = {
   label?: string | null
   hidden?: boolean
   pinned?: boolean
+  dismissedSuggestions?: readonly string[]
 }
 export type HistoryUpdateMetaInput = {
   bot: string
@@ -131,6 +138,7 @@ export type HistoryUpdateMetaInput = {
   label?: string | null
   hidden?: boolean
   pinned?: boolean
+  dismissedSuggestions?: readonly string[]
 }
 
 export type HistoryBatchUpdateInput = {
@@ -163,6 +171,7 @@ export type MetaResult =
       label: string | null
       hidden: boolean
       pinned: boolean
+      dismissedSuggestions: string[]
       updatedAt: number
     }
   | { ok: false; error: string; code: string }
@@ -174,6 +183,7 @@ export type BatchUpdateItem = {
   label: string | null
   hidden: boolean
   pinned: boolean
+  dismissedSuggestions: string[]
 }
 
 export type BatchUpdateResult =
@@ -181,6 +191,27 @@ export type BatchUpdateResult =
   | { ok: false; error: string; code: string }
 
 export type OpenResult = { ok: true } | { ok: false; error: string; code: string }
+
+export type HistoryBotAvatarInput = {
+  bot: string
+  offset?: number
+  chunkSize?: number
+}
+
+export type BotAvatarResult =
+  | {
+      ok: true
+      bot: string
+      mime: string
+      chunkBase64: string
+      offset: number
+      nextOffset: number
+      totalBytes: number
+      hasMore: boolean
+      version: string
+    }
+  | { ok: true; bot: string; missing: true }
+  | { ok: false; error: string; code: string }
 
 export type ChatExcerpt = {
   role: 'user' | 'assistant'
@@ -628,6 +659,19 @@ export function parseProjectChatMap(raw: unknown): ProjectChatMap {
         }
         pinned = entry.pinned
       }
+      let dismissedSuggestions: string[] | undefined
+      if (entry.dismissedSuggestions !== undefined && entry.dismissedSuggestions !== null) {
+        if (!Array.isArray(entry.dismissedSuggestions)) {
+          throw new HistoryFormatError(`映射条目 ${bot}/${id} 的 dismissedSuggestions 必须是字符串数组`)
+        }
+        for (const item of entry.dismissedSuggestions) {
+          if (typeof item !== 'string') {
+            throw new HistoryFormatError(`映射条目 ${bot}/${id} 的 dismissedSuggestions 元素必须是字符串`)
+          }
+        }
+        const cleanDismissed = normalizeProjects(entry.dismissedSuggestions as string[])
+        if (cleanDismissed.length > 0) dismissedSuggestions = cleanDismissed
+      }
       const updatedAt = entry.updatedAt === undefined ? 0 : entry.updatedAt
       if (typeof updatedAt !== 'number' || !Number.isFinite(updatedAt)) {
         throw new HistoryFormatError(`映射条目 ${bot}/${id} 的 updatedAt 必须是数字`)
@@ -636,6 +680,7 @@ export function parseProjectChatMap(raw: unknown): ProjectChatMap {
       if (label) clean.label = label
       if (hidden) clean.hidden = true
       if (pinned) clean.pinned = true
+      if (dismissedSuggestions) clean.dismissedSuggestions = dismissedSuggestions
       cleanEntries[id] = clean
     }
     chats[bot] = cleanEntries
@@ -692,10 +737,19 @@ export function withMeta(
       : previous?.label
   const hidden = patch.hidden !== undefined ? patch.hidden : previous?.hidden === true
   const pinned = patch.pinned !== undefined ? patch.pinned : previous?.pinned === true
+  const projectLowerSet = new Set(projects.map((p) => p.toLowerCase()))
+  const rawDismissed =
+    patch.dismissedSuggestions !== undefined
+      ? normalizeProjects(patch.dismissedSuggestions)
+      : previous?.dismissedSuggestions
+        ? normalizeProjects(previous.dismissedSuggestions)
+        : []
+  const dismissedSuggestions = rawDismissed.filter((p) => !projectLowerSet.has(p.toLowerCase()))
   const entry: ProjectChatMapEntry = { project, projects, updatedAt }
   if (label) entry.label = label
   if (hidden) entry.hidden = true
   if (pinned) entry.pinned = true
+  if (dismissedSuggestions.length > 0) entry.dismissedSuggestions = dismissedSuggestions
   const next: ProjectChatMap = {
     version: 1,
     ...(map.aliases ? { aliases: map.aliases } : {}),
@@ -740,12 +794,16 @@ export function serializeMap(map: ProjectChatMap): string {
       const projects = normalizeProjects(entry.projects)
       const project = projects[0] ?? null
       const label = entry.label ? normalizeLabel(entry.label) : ''
+      const dismissedSuggestions = entry.dismissedSuggestions
+        ? normalizeProjects(entry.dismissedSuggestions)
+        : []
       const out: ProjectChatMapEntry = {
         project,
         projects,
         ...(label ? { label } : {}),
         ...(entry.hidden ? { hidden: true } : {}),
         ...(entry.pinned ? { pinned: true } : {}),
+        ...(dismissedSuggestions.length > 0 ? { dismissedSuggestions } : {}),
         updatedAt: entry.updatedAt
       }
       sorted[chatId] = out
@@ -1069,6 +1127,7 @@ export type BuildSnapshotInput = {
   map: ProjectChatMap
   repoBindings: RepoDocBindings
   botAvatars?: Readonly<Record<string, string>>
+  botAvatarVersions?: Readonly<Record<string, string>>
   failures?: readonly SnapshotFailure[]
   warnings?: readonly string[]
 }
@@ -1077,6 +1136,7 @@ type SnapshotMeta = {
   generatedAt: number
   botNames: string[]
   botAvatars?: Record<string, string>
+  botAvatarVersions?: Record<string, string>
   baseProjects: string[]
   ignoredProjects?: string[]
   failures: SnapshotFailure[]
@@ -1167,6 +1227,9 @@ function composeSnapshot(meta: SnapshotMeta, chats: HistoryChat[]): HistorySnaps
     ...(meta.botAvatars && Object.keys(meta.botAvatars).length > 0
       ? { botAvatars: { ...meta.botAvatars } }
       : {}),
+    ...(meta.botAvatarVersions && Object.keys(meta.botAvatarVersions).length > 0
+      ? { botAvatarVersions: { ...meta.botAvatarVersions } }
+      : {}),
     totalChats: sortedAll.length,
     closedCount: sortedAll.filter((chat) => chat.closed).length,
     chats: sortedAll,
@@ -1221,8 +1284,12 @@ export function buildSnapshot(input: BuildSnapshotInput): HistorySnapshot {
       const label = explicit?.label ?? null
       const hidden = explicit?.hidden === true
       const pinned = explicit?.pinned === true
+      const dismissedSuggestions = explicit?.dismissedSuggestions
+        ? normalizeProjects(explicit.dismissedSuggestions)
+        : []
+      const dismissedLower = new Set(dismissedSuggestions.map((name) => name.toLowerCase()))
       const suggestions = suggestProjects(raw, input.repos, suggestOptions).filter(
-        (name) => !ignoredLower.has(name.toLowerCase())
+        (name) => !ignoredLower.has(name.toLowerCase()) && !dismissedLower.has(name.toLowerCase())
       )
       const suggestion = suggestions.length === 1 ? suggestions[0] : null
       chats.push({
@@ -1245,6 +1312,7 @@ export function buildSnapshot(input: BuildSnapshotInput): HistorySnapshot {
         source,
         suggestion,
         suggestions,
+        ...(dismissedSuggestions.length > 0 ? { dismissedSuggestions } : {}),
         conflict
       })
     }
@@ -1258,6 +1326,7 @@ export function buildSnapshot(input: BuildSnapshotInput): HistorySnapshot {
       generatedAt: input.now,
       botNames,
       botAvatars: input.botAvatars ? { ...input.botAvatars } : undefined,
+      botAvatarVersions: input.botAvatarVersions ? { ...input.botAvatarVersions } : undefined,
       baseProjects: visibleBaseProjects,
       ignoredProjects: ignoredList,
       failures: [...(input.failures ?? [])],
@@ -1281,6 +1350,7 @@ export function summarizeSnapshotForCache(
     const suggestions = normalizeProjects(
       chat.suggestions.length > 0 ? chat.suggestions : chat.suggestion ? [chat.suggestion] : []
     )
+    const dismissedSuggestions = normalizeProjects(chat.dismissedSuggestions ?? [])
     return {
       id: chat.id,
       title,
@@ -1303,6 +1373,7 @@ export function summarizeSnapshotForCache(
       source: projects.length > 0 ? chat.source : null,
       suggestion: suggestions.length === 1 ? suggestions[0] : null,
       suggestions,
+      ...(dismissedSuggestions.length > 0 ? { dismissedSuggestions } : {}),
       conflict: chat.conflict
     }
   }
@@ -1315,6 +1386,7 @@ export function summarizeSnapshotForCache(
       generatedAt: snapshot.generatedAt,
       botNames: snapshot.botNames.slice(0, 100),
       botAvatars: sanitizeCachedBotAvatars(snapshot.botAvatars),
+      botAvatarVersions: sanitizeBotAvatarVersions(snapshot.botAvatarVersions),
       baseProjects: snapshot.projects.slice(0, 500),
       ignoredProjects: snapshot.ignoredProjects ? snapshot.ignoredProjects.slice(0, 500) : undefined,
       failures: snapshot.failures.slice(0, 50).map((failure) => ({
@@ -1360,6 +1432,9 @@ function parseCachedChat(value: unknown, botNames: readonly string[]): HistoryCh
     const clean = normalizeProjectName(value.suggestion)
     if (clean) suggestions = [clean]
   }
+  const dismissedSuggestions = Array.isArray(value.dismissedSuggestions)
+    ? normalizeProjects(value.dismissedSuggestions.filter((item): item is string => typeof item === 'string'))
+    : []
   const isOneOff =
     typeof value.isOneOff === 'boolean'
       ? value.isOneOff
@@ -1386,6 +1461,7 @@ function parseCachedChat(value: unknown, botNames: readonly string[]): HistoryCh
     source: projects.length > 0 ? source : null,
     suggestion: suggestions.length === 1 ? suggestions[0] : null,
     suggestions,
+    ...(dismissedSuggestions.length > 0 ? { dismissedSuggestions } : {}),
     conflict: typeof value.conflict === 'string' ? clipText(value.conflict, 200) : null
   }
 }
@@ -1497,6 +1573,7 @@ export function parseSnapshotCache(raw: unknown): SnapshotCacheFile | null {
         generatedAt,
         botNames,
         botAvatars: sanitizeBotAvatars(source.botAvatars),
+        botAvatarVersions: sanitizeBotAvatarVersions(source.botAvatarVersions),
         baseProjects,
         ignoredProjects: ignoredProjects.length > 0 ? ignoredProjects : undefined,
         failures,
@@ -1518,6 +1595,20 @@ function sanitizeBotAvatars(raw: unknown): Record<string, string> | undefined {
       out[cleanBot] = cleanSrc
     } else if (/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(cleanSrc) && cleanSrc.length <= 750_000) {
       out[cleanBot] = cleanSrc
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
+function sanitizeBotAvatarVersions(raw: unknown): Record<string, string> | undefined {
+  if (!isRecord(raw)) return undefined
+  const out: Record<string, string> = {}
+  for (const [bot, version] of Object.entries(raw)) {
+    const cleanBot = bot.trim()
+    if (!cleanBot || typeof version !== 'string') continue
+    const cleanVer = version.trim()
+    if (cleanVer && cleanVer.length <= 64 && /^[a-zA-Z0-9:._-]+$/.test(cleanVer)) {
+      out[cleanBot] = cleanVer
     }
   }
   return Object.keys(out).length > 0 ? out : undefined
@@ -1571,7 +1662,16 @@ function applyPatchToChat(
     patch.label !== undefined ? normalizeLabel(patch.label ?? '') || null : chat.label
   const hidden = patch.hidden !== undefined ? patch.hidden : chat.hidden
   const pinned = patch.pinned !== undefined ? patch.pinned : chat.pinned
-  return {
+  const projectLowerSet = new Set(projects.map((p) => p.toLowerCase()))
+  const rawDismissed =
+    patch.dismissedSuggestions !== undefined
+      ? normalizeProjects(patch.dismissedSuggestions)
+      : normalizeProjects(chat.dismissedSuggestions ?? [])
+  const dismissedSuggestions = rawDismissed.filter((p) => !projectLowerSet.has(p.toLowerCase()))
+  const dismissedLower = new Set(dismissedSuggestions.map((p) => p.toLowerCase()))
+  const suggestions = chat.suggestions.filter((s) => !dismissedLower.has(s.toLowerCase()))
+  const suggestion = suggestions.length === 1 ? suggestions[0] : null
+  const next: HistoryChat = {
     ...chat,
     project,
     projects,
@@ -1580,6 +1680,8 @@ function applyPatchToChat(
     label,
     hidden,
     pinned,
+    suggestion,
+    suggestions,
     isOneOff: isOneOffChat(
       { home: chat.home, title: chat.title, lastAsked: chat.lastAsked, pinned, label, projects },
       botNames
@@ -1592,6 +1694,9 @@ function applyPatchToChat(
       label
     })
   }
+  if (dismissedSuggestions.length > 0) next.dismissedSuggestions = dismissedSuggestions
+  else delete next.dismissedSuggestions
+  return next
 }
 
 export function applyAssignment(
@@ -1636,12 +1741,159 @@ export function applyBatchMeta(
       generatedAt: snapshot.generatedAt,
       botNames: snapshot.botNames,
       botAvatars: snapshot.botAvatars ? { ...snapshot.botAvatars } : undefined,
+      botAvatarVersions: snapshot.botAvatarVersions ? { ...snapshot.botAvatarVersions } : undefined,
       baseProjects: snapshot.projects,
+      ignoredProjects: snapshot.ignoredProjects ? [...snapshot.ignoredProjects] : undefined,
       failures: snapshot.failures,
       warnings: snapshot.warnings
     },
     all
   )
+}
+
+export const SNAPSHOT_IPC_MAX_BYTES = 900 * 1024
+
+function utf8ByteLength(text: string): number {
+  let bytes = 0
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i)
+    if (code < 0x80) bytes += 1
+    else if (code < 0x800) bytes += 2
+    else if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
+      bytes += 4
+      i += 1
+    } else bytes += 3
+  }
+  return bytes
+}
+
+/**
+ * Estimate IPC payload bytes matching structured-clone / Orca's estimator:
+ * shared object references across `chats`, `groups`, and `unassigned` are counted once.
+ */
+export function estimateIpcPayloadBytes(value: unknown): number {
+  const seen = new Set<object>()
+  const walk = (node: unknown): number => {
+    if (node === null || node === undefined) return 4
+    const t = typeof node
+    if (t === 'string') return utf8ByteLength(node as string) + 2
+    if (t === 'number') return 8
+    if (t === 'boolean') return 4
+    if (t !== 'object') return 8
+    const obj = node as object
+    if (seen.has(obj)) return 8
+    seen.add(obj)
+    if (Array.isArray(obj)) {
+      let total = 16
+      for (let i = 0; i < obj.length; i++) total += 2 + walk(obj[i])
+      return total
+    }
+    let total = 16
+    for (const [k, v] of Object.entries(obj)) {
+      if (v === undefined) continue
+      total += utf8ByteLength(k) + 4 + walk(v)
+    }
+    return total
+  }
+  return walk(value)
+}
+
+/**
+ * Guarantee a HistorySnapshot IPC payload stays safely below Orca's 1 MiB response limit
+ * without prematurely stripping previews when shared chat references already fit within budget.
+ */
+export function fitSnapshotToIpcBudget(
+  snapshot: HistorySnapshot,
+  maxBytes = SNAPSHOT_IPC_MAX_BYTES
+): HistorySnapshot {
+  if (estimateIpcPayloadBytes(snapshot) <= maxBytes) return snapshot
+
+  // Stage 1: drop inline base64 avatars (botAvatarVersions still lets the panel fetch them per-bot).
+  const withoutAvatars: HistorySnapshot = { ...snapshot }
+  delete withoutAvatars.botAvatars
+  if (estimateIpcPayloadBytes(withoutAvatars) <= maxBytes) return withoutAvatars
+
+  const rebuild = (chats: HistoryChat[], extraWarnings: readonly string[] = []): HistorySnapshot =>
+    composeSnapshot(
+      {
+        generatedAt: withoutAvatars.generatedAt,
+        botNames: withoutAvatars.botNames,
+        botAvatarVersions: withoutAvatars.botAvatarVersions
+          ? { ...withoutAvatars.botAvatarVersions }
+          : undefined,
+        baseProjects: withoutAvatars.projects,
+        ignoredProjects: withoutAvatars.ignoredProjects
+          ? [...withoutAvatars.ignoredProjects]
+          : undefined,
+        failures: withoutAvatars.failures,
+        warnings: [...withoutAvatars.warnings, ...extraWarnings]
+      },
+      chats
+    )
+
+  // Stage 2: shorten lastAsked / lastSaid snippets.
+  const clippedSnippets = rebuild(
+    deduplicateChats(withoutAvatars).map((chat) => ({
+      ...chat,
+      lastAsked: clipText(chat.lastAsked, 100),
+      lastSaid: clipText(chat.lastSaid, 100)
+    }))
+  )
+  if (estimateIpcPayloadBytes(clippedSnippets) <= maxBytes) return clippedSnippets
+
+  // Stage 3: drop lastSaid / lastAsked bodies on closed/hidden chats.
+  const dropClosedBodies = rebuild(
+    deduplicateChats(clippedSnippets).map((chat) =>
+      chat.closed || chat.hidden ? { ...chat, lastAsked: null, lastSaid: null } : chat
+    )
+  )
+  if (estimateIpcPayloadBytes(dropClosedBodies) <= maxBytes) return dropClosedBodies
+
+  // Stage 4: drop all preview bodies and trim long titles.
+  const bodyFreeChats = deduplicateChats(dropClosedBodies).map((chat) => ({
+    ...chat,
+    title: clipText(chat.title, 48),
+    lastAsked: null,
+    lastSaid: null,
+    reason: null
+  }))
+  const bodyFree = rebuild(bodyFreeChats)
+  if (estimateIpcPayloadBytes(bodyFree) <= maxBytes) return bodyFree
+
+  // Stage 5: drop redundant raw title strings (displayTitle already holds the rendered title).
+  const compactChats = bodyFreeChats.map((chat) => ({
+    ...chat,
+    title: null,
+    displayTitle: clipChars(chat.displayTitle, 28)
+  }))
+  const compact = rebuild(compactChats)
+  if (estimateIpcPayloadBytes(compact) <= maxBytes) return compact
+
+  // Stage 6: extreme chat count (>~2500 chats) — keep highest-priority/most-recent chats until <= maxBytes.
+  const prioritized = [...compactChats].sort((a, b) => {
+    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1
+    if (a.home !== b.home) return a.home ? -1 : 1
+    if (a.hidden !== b.hidden) return a.hidden ? 1 : -1
+    if (a.closed !== b.closed) return a.closed ? 1 : -1
+    return b.lastActivityAt - a.lastActivityAt || a.key.localeCompare(b.key)
+  })
+  const totalCount = prioritized.length
+  const makeTruncated = (keep: number): HistorySnapshot =>
+    rebuild(prioritized.slice(0, keep), [
+      `历史对话数量较多（共 ${totalCount} 条），为适配侧边栏单次传输上限，已优先保留最近 ${keep} 条`
+    ])
+
+  let lo = 0
+  let hi = prioritized.length
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2)
+    if (estimateIpcPayloadBytes(makeTruncated(mid)) <= maxBytes) {
+      lo = mid
+    } else {
+      hi = mid - 1
+    }
+  }
+  return makeTruncated(lo)
 }
 
 export async function mapWithConcurrency<T, R>(

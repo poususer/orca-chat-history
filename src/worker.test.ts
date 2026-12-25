@@ -7,9 +7,11 @@ import {
   createProjectHistory,
   mapPathFor,
   parseCodebuddyJsonResult,
+  readBotAvatarChunk,
   readLocalSessionExcerpts,
   resolveOrcaCommand,
   runOrcaCli,
+  scanBotAvatars,
   syncBotAvatars,
   writeMapAtomic,
   type RunOrca
@@ -457,6 +459,7 @@ test('updateMeta atomically saves multi-project tags, label, hidden and pinned a
       label: '梅丽主窗 · Harness + Video Reader',
       hidden: false,
       pinned: true,
+      dismissedSuggestions: [],
       updatedAt: 11
     })
 
@@ -473,6 +476,7 @@ test('updateMeta atomically saves multi-project tags, label, hidden and pinned a
       label: '梅丽主窗 · Harness + Video Reader',
       hidden: false,
       pinned: true,
+      dismissedSuggestions: [],
       updatedAt: 12
     })
     let map = JSON.parse(await readFile(mapPath, 'utf8'))
@@ -938,6 +942,146 @@ test('readLocalSessionExcerpts reads head/middle/tail turns from SQLite journal_
     assert.equal(resOff.ok, true)
     assert.equal(capturedPrompt.includes('无职转生全卷小说 RAG'), false)
     assert.match(capturedPrompt, /只看最后一轮的普通回复内容/)
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('large bot avatars stay out of history.snapshot (< 1 MiB) and transfer losslessly via chunked history.botAvatar', async () => {
+  const home = await tempHome()
+  try {
+    // Create 3 bots with 600 KiB PNG avatars each (1.8 MiB raw -> 2.4 MiB base64 if inlined!)
+    const bigAvatarBytes = Buffer.alloc(600 * 1024)
+    bigAvatarBytes[0] = 0x89
+    bigAvatarBytes[1] = 0x50
+    bigAvatarBytes[2] = 0x4e
+    bigAvatarBytes[3] = 0x47
+    for (let i = 4; i < bigAvatarBytes.length; i++) bigAvatarBytes[i] = i % 251
+
+    for (const [dir, name] of [
+      ['bot-1', '梅丽'],
+      ['bot-2', '基米氖'],
+      ['bot-3', '贝蒂']
+    ]) {
+      const botDir = path.join(home, '.orca', 'bots', dir)
+      await mkdir(botDir, { recursive: true })
+      await writeFile(path.join(botDir, 'bot.json'), JSON.stringify({ name }), 'utf8')
+      await writeFile(path.join(botDir, 'avatar.png'), bigAvatarBytes)
+    }
+
+    const scan = await scanBotAvatars(home)
+    assert.deepEqual(scan.inline, {}, 'avatars > 16 KiB must not be inlined in snapshot')
+    assert.equal(Object.keys(scan.versions).length, 3)
+
+    const run: RunOrca = async (args) => {
+      if (args[0] === 'bot' && args[1] === 'list') {
+        return JSON.stringify({
+          ok: true,
+          result: { bots: [{ name: '梅丽' }, { name: '基米氖' }, { name: '贝蒂' }], unreachable: [] }
+        })
+      }
+      if (args[0] === 'repo' && args[1] === 'list') {
+        return JSON.stringify({ ok: true, result: { repos: [] } })
+      }
+      if (args[0] === 'bot' && args[1] === 'chats') {
+        return JSON.stringify({ ok: true, result: { bot: args[3], chats: [chatJson(`c-${args[3]}`)] } })
+      }
+      throw new Error(`unexpected args: ${args.join(' ')}`)
+    }
+
+    const history = createProjectHistory({ run, homeDir: home })
+    const snap = await history.snapshot()
+    const payloadBytes = Buffer.byteLength(JSON.stringify(snap), 'utf8')
+    assert.ok(payloadBytes < 50 * 1024, `snapshot payload should stay tiny (got ${payloadBytes} bytes)`)
+    assert.equal(snap.botAvatars, undefined)
+    assert.equal(Object.keys(snap.botAvatarVersions ?? {}).length, 3)
+
+    // Reassemble 600 KiB avatar via chunked history.botAvatar (each chunk <= 420 KiB raw -> well under 1 MiB)
+    const parts: Buffer[] = []
+    let offset = 0
+    let chunks = 0
+    while (true) {
+      const res = await history.botAvatar({ bot: '梅丽', offset })
+      assert.equal(res.ok, true)
+      if (!res.ok || 'missing' in res) throw new Error('expected avatar chunk')
+      assert.ok(Buffer.byteLength(JSON.stringify(res), 'utf8') < 700 * 1024)
+      parts.push(Buffer.from(res.chunkBase64, 'base64'))
+      chunks += 1
+      if (!res.hasMore) break
+      offset = res.nextOffset
+    }
+    assert.equal(chunks, 2)
+    assert.deepEqual(Buffer.concat(parts), bigAvatarBytes)
+
+    // Missing bot avatar returns structured missing:true; invalid offset returns invalid_input
+    assert.deepEqual(await readBotAvatarChunk(home, { bot: '不存在' }), {
+      ok: true,
+      bot: '不存在',
+      missing: true
+    })
+    const badOffset = await readBotAvatarChunk(home, { bot: '梅丽', offset: 999_999_999 })
+    assert.equal(badOffset.ok, false)
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('updateMeta and batchUpdate persist dismissedSuggestions and filter them out on next snapshot', async () => {
+  const home = await tempHome()
+  try {
+    let clock = 500
+    const run: RunOrca = async (args) => {
+      if (args[0] === 'bot' && args[1] === 'list') {
+        return JSON.stringify({ ok: true, result: { bots: [{ name: '梅丽' }], unreachable: [] } })
+      }
+      if (args[0] === 'repo' && args[1] === 'list') {
+        return JSON.stringify({
+          ok: true,
+          result: {
+            repos: [
+              { path: 'C:/agent_project/XMapSeek', displayName: 'XMapSeek' },
+              { path: 'C:/agent_project/roxy-rag', displayName: 'roxy-rag' }
+            ]
+          }
+        })
+      }
+      if (args[0] === 'bot' && args[1] === 'chats') {
+        return JSON.stringify({
+          ok: true,
+          result: {
+            bot: '梅丽',
+            chats: [
+              chatJson('c1', { lastAsked: 'XMapSeek 与 roxy-rag 对比' }),
+              chatJson('c2', { lastAsked: 'roxy-rag 检索优化' })
+            ]
+          }
+        })
+      }
+      throw new Error(`unexpected args: ${args.join(' ')}`)
+    }
+
+    const history = createProjectHistory({ run, homeDir: home, now: () => ++clock })
+    const before = await history.snapshot()
+    assert.deepEqual(before.chats.find((c) => c.id === 'c1')?.suggestions, ['roxy-rag', 'XMapSeek'])
+
+    const dismissed = await history.updateMeta({
+      bot: '梅丽',
+      chatId: 'c1',
+      dismissedSuggestions: ['XMapSeek']
+    })
+    assert.equal(dismissed.ok, true)
+    if (dismissed.ok) assert.deepEqual(dismissed.dismissedSuggestions, ['XMapSeek'])
+
+    const batch = await history.batchUpdate({
+      updates: [{ bot: '梅丽', chatId: 'c2', dismissedSuggestions: ['roxy-rag'] }]
+    })
+    assert.equal(batch.ok, true)
+    if (batch.ok) assert.deepEqual(batch.updated[0].dismissedSuggestions, ['roxy-rag'])
+
+    const after = await history.snapshot()
+    assert.deepEqual(after.chats.find((c) => c.id === 'c1')?.suggestions, ['roxy-rag'])
+    assert.deepEqual(after.chats.find((c) => c.id === 'c2')?.suggestions, [])
+    assert.equal(after.unassignedWithSuggestion, 1)
   } finally {
     await rm(home, { recursive: true, force: true })
   }
