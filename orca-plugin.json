@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "chat-history",
   "name": "Chat History",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "license": "MIT",
   "description": "Never lose past Orca chats or scattered project history across bots. Browse every active and closed chat in one keyboard-first sidebar, reunite cross-bot project threads with multi-project tags, jump to waiting bots with n, and optionally name chats with your own tool-less AI.",
   "repository": "https://github.com/poususer/orca-chat-history",
