@@ -3648,6 +3648,7 @@
         function setSnapshot(nextSnap) {
           state.snapshot = nextSnap
           rebuildSnapshotIndex()
+          invalidateVirtualRowCache()
         }
 
         function getAllChats() {
@@ -4905,13 +4906,17 @@
         }
         let programmaticScrollUntil = 0
 
-        function resetVirtualMetrics() {
+        function invalidateVirtualRowCache() {
           virtualMetrics.rowHeights.clear()
+          virtualMetrics.prefixHeights.clear()
+          virtualMetrics.suffixHeights.clear()
+        }
+
+        function resetVirtualMetrics() {
+          invalidateVirtualRowCache()
           virtualMetrics.typeHeights.clear()
           virtualMetrics.headHeights = { bot: 0, other: 0 }
           virtualMetrics.sectionHeadHeights.clear()
-          virtualMetrics.prefixHeights.clear()
-          virtualMetrics.suffixHeights.clear()
           virtualMetrics.defaultPrefixHeight = 0
           virtualMetrics.defaultOneOffClosedHeight = 0
         }
@@ -4929,7 +4934,8 @@
           if (state.quickLookRowId === rowDesc.rowId) return 'quickLook'
           const c = rowDesc.chat
           const hasBot = Boolean(rowDesc.opts.showBot)
-          const hasTag = Boolean(rowDesc.opts.showTags && c.projects.length > 0)
+          const tagCount = rowDesc.opts.showTags ? c.projects.length : 0
+          const hasTag = tagCount > 0
           if (rowDesc.opts.compact) return `compact:${hasBot ? 1 : 0}${hasTag ? 1 : 0}`
           const hasSug =
             rowDesc.opts.showSuggestions &&
@@ -4937,25 +4943,41 @@
             (c.suggestions || []).some((s) => !(c.projects || []).includes(s))
           const hasPreview = Boolean(c._preview)
           if (!hasSug && !hasBot && !hasTag && !hasPreview) return 'simple'
-          return `sub:${hasBot ? 1 : 0}${hasTag ? 1 : 0}${hasSug ? 1 : 0}${hasPreview ? 1 : 0}`
+          const tagBucket = tagCount >= 3 ? 2 : hasTag ? 1 : 0
+          return `sub:${hasBot ? 1 : 0}${tagBucket}${hasSug ? 1 : 0}${hasPreview ? 1 : 0}`
         }
 
         function rowMeasureKey(rowDesc) {
+          const c = rowDesc.chat
+          const type = rowTypeOf(rowDesc)
           const ql = state.quickLookRowId === rowDesc.rowId ? 1 : 0
-          const err = state.rowErrors[rowDesc.chat.key] ? 1 : 0
-          return `${rowDesc.rowId}|${ql}|${err}`
+          const err = state.rowErrors[c.key] ? String(state.rowErrors[c.key]).length : 0
+          const tagsSig = rowDesc.opts.showTags && c.projects.length > 0 ? c.projects.join('\u001e') : ''
+          const sugsSig =
+            rowDesc.opts.showSuggestions && !c.hidden && c.suggestions && c.suggestions.length > 0
+              ? c.suggestions.filter((s) => !(c.projects || []).includes(s)).slice(0, 2).join('\u001e')
+              : ''
+          const qlSig = ql
+            ? `:${(c.label || c.title || '').length}:${(c.lastAsked || '').length}:${(c.lastSaid || '').length}:${(getBotPulse(c.bot)?.taskTitle || '').length}`
+            : ''
+          return `${rowDesc.rowId}|${type}|${tagsSig}|${sugsSig}|${err}|${c.hidden ? 1 : 0}${qlSig}`
         }
 
         function defaultTypeHeight(type) {
           const scale = state.fontScale
           if (type === 'quickLook') return scale === 'comfort' ? 250 : scale === 'compact' ? 225 : 238
-          if (type === 'simple') return scale === 'comfort' ? 37 : scale === 'compact' ? 31 : 34
+          if (type === 'simple') return scale === 'comfort' ? 34 : scale === 'compact' ? 28 : 31
           if (type.startsWith('compact:')) return scale === 'comfort' ? 54 : scale === 'compact' ? 47 : 51.5
-          if (type.includes('101') || type.includes('011') || type.includes('001')) {
-            return scale === 'comfort' ? 59 : scale === 'compact' ? 50 : 55.8
+          if (type.startsWith('sub:')) {
+            const hasBot = type[4] === '1'
+            const tagBucket = type[5]
+            const hasSug = type[6] === '1'
+            if (tagBucket === '2') return scale === 'comfort' ? 78 : scale === 'compact' ? 68 : 74
+            if (hasSug) return scale === 'comfort' ? 59 : scale === 'compact' ? 50 : 55.8
+            if (hasBot && tagBucket === '0') return scale === 'comfort' ? 55 : scale === 'compact' ? 47 : 52.2
+            return scale === 'comfort' ? 58 : scale === 'compact' ? 49 : 54.5
           }
-          if (type.startsWith('sub:100')) return scale === 'comfort' ? 55 : scale === 'compact' ? 47 : 52.2
-          return scale === 'comfort' ? 58 : scale === 'compact' ? 49 : 54.8
+          return scale === 'comfort' ? 58 : scale === 'compact' ? 49 : 54.5
         }
 
         function estimateRowHeight(rowDesc) {
@@ -4982,13 +5004,13 @@
             const sk = `${sec.id}:${sec.oneOffOpen ? 1 : 0}:${sec.oneOffs.length}`
             const exact = virtualMetrics.suffixHeights.get(sk)
             if (exact > 0) return exact
-            const closedH = virtualMetrics.defaultOneOffClosedHeight || 27
+            const closedH = virtualMetrics.defaultOneOffClosedHeight || 25
             if (!sec.oneOffOpen) return closedH
             let total = closedH + 2
             for (let i = 0; i < sec.oneOffs.length; i++) total += estimateRowHeight(sec.oneOffs[i])
             return total
           }
-          return sec.suffixHtml ? 27 : 0
+          return sec.suffixHtml ? 25 : 0
         }
 
         function outerHeightWithMargins(el) {
@@ -5085,7 +5107,7 @@
             tops[rows.length] = rowY
             sec.suffixHeight = estimateSuffixHeight(sec)
             if (sec.oneOffs && sec.oneOffs.length > 0 && sec.oneOffOpen) {
-              let offY = rowY + (virtualMetrics.defaultOneOffClosedHeight || 27)
+              let offY = rowY + (virtualMetrics.defaultOneOffClosedHeight || 25)
               for (let i = 0; i < sec.oneOffs.length; i++) {
                 const r = sec.oneOffs[i]
                 r.rowIdx = visibleRowOrder.length
