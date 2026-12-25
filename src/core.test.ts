@@ -9,6 +9,7 @@ import {
   buildSnapshot,
   chatPreviewFor,
   cleanMarkdownText,
+  cleanText,
   collectRepoBindings,
   computeLiveStatus,
   displayTitleFor,
@@ -1016,4 +1017,19 @@ test('fitSnapshotToIpcBudget strips inline avatars, preserves 800-chat previews 
   assert.equal(fitted3000.ledger.reconciled, true)
   assert.ok(fitted3000.chats.some((c) => c.id === 'c3000-0'), 'Home chat must be prioritized when truncating')
   assert.ok(fitted3000.warnings.some((w) => w.includes('3000')), 'truncation must surface a user-visible warning')
+})
+
+test('cleanText and cleanMarkdownText fold Unicode whitespace (NBSP, EM space, form-feed, ideographic space) identically to /\\s+/g', () => {
+  const cases = [
+    'hello\u00a0world',
+    'alpha\u2003beta\u3000gamma',
+    'line1\fline2\vline3',
+    'plain\u00a0\u00a0two',
+    '  leading\u00a0and\u2003trailing  '
+  ]
+  for (const input of cases) {
+    const expected = input.trim().replace(/\s+/g, ' ')
+    assert.equal(cleanText(input), expected)
+    assert.equal(cleanMarkdownText(input), expected)
+  }
 })

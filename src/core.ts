@@ -870,7 +870,7 @@ function baseName(value: string): string {
   return parts[parts.length - 1] || value
 }
 
-const MULTISPACE_RE = /[\t\r\n]| {2}/
+const MULTISPACE_RE = /[^\S ]| {2}/
 
 export function cleanText(value: string | null | undefined): string {
   if (typeof value !== 'string') return ''
@@ -915,7 +915,7 @@ export function normalizeLabel(value: string | null | undefined): string {
   return sliceCodePoints(clean, LABEL_MAX).text
 }
 
-const MARKDOWN_HINT_RE = /[`[\]*_~<>#\r\n\t]| {2}|^[ \t]*[-*+\d>]/
+const MARKDOWN_HINT_RE = /[`[\]*_~<>#]|[^\S ]| {2}|^[ \t]*[-*+\d>]/
 
 export function cleanMarkdownText(value: string | null | undefined): string {
   if (typeof value !== 'string') return ''

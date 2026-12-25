@@ -550,6 +550,7 @@
         min-height: 0;
         overflow-y: auto;
         overflow-x: hidden;
+        overflow-anchor: none;
         padding: 6px 6px 26px;
       }
 
@@ -867,10 +868,14 @@
         overflow: hidden;
         display: flex;
         flex-direction: column;
-        gap: 1px;
+        gap: 0;
         margin: 2px 0 0 11px;
         padding-left: 8px;
         border-left: 1px solid var(--border-hairline);
+      }
+
+      .section.collapsed .section-inner {
+        margin-top: 0;
       }
 
       .avatar-stack {
@@ -904,6 +909,7 @@
       .chat-wrap {
         display: flex;
         flex-direction: column;
+        padding-bottom: 1px;
       }
 
       .chat-row {
@@ -2175,7 +2181,7 @@
       .oneoff-list {
         display: flex;
         flex-direction: column;
-        gap: 1px;
+        gap: 0;
         margin: 2px 0 0 8px;
         padding-left: 6px;
         border-left: 1px dashed var(--border-hairline);
@@ -4845,7 +4851,7 @@
           renderList()
         }
 
-        function renderChatRowHtml(rowDesc, dict, nowMs) {
+        function renderChatRowHtml(rowDesc, dict, nowMs, secRowIdx = -1) {
           const { chat, opts, rowId, rowIdx } = rowDesc
           const { showBot, showTags, showSuggestions, compact } = opts
           const isEditing = state.editingKey === chat.key
@@ -4880,20 +4886,116 @@
             quickLookHtml = `<div class="quicklook" data-ql-row="${esc(rowId)}"><div class="ql-head"><div class="ql-title">${esc(fullTitle)}</div><button class="act-btn" data-action="close-ql" title="${esc(dict.qlClose)}">${svgIcon('ic-x', 12)}</button></div>${pulse?.taskTitle ? `<div class="ql-task"><span>▸</span><span>${esc(pulse.taskTitle)}</span></div>` : ''}${chat.projects.length > 0 ? `<div class="chip-pool">${chat.projects.map(tagPillHtml).join('')}</div>` : ''}${asked ? `<div class="ql-block"><span class="ql-label">${esc(dict.qlAsked)}</span><div class="ql-text">${esc(asked)}</div></div>` : ''}${said ? `<div class="ql-block"><span class="ql-label">${esc(dict.qlSaid)}</span><div class="ql-text">${esc(said)}</div></div>` : ''}${!asked && !said ? `<div class="ql-block"><div class="ql-text" style="color:var(--fg-secondary)">${esc(dict.qlEmpty)}</div></div>` : ''}<div class="ql-foot"><span class="ql-hint">${esc(dict.qlHint)}</span><div style="display:flex;gap:5px"><button class="btn xs" data-action="toggle-edit" data-row-id="${esc(rowId)}" data-key="${esc(chat.key)}">${esc(dict.qlEdit)}</button><button class="btn primary xs" data-action="open-chat" data-key="${esc(chat.key)}">${esc(dict.qlOpen)}</button></div></div></div>`
           }
 
-          return `<div class="chat-wrap"><div class="${cls}" data-row-idx="${rowIdx}" data-row-id="${esc(rowId)}" data-chat-key="${esc(chat.key)}"><div class="row-top">${chat.pinned ? `<span class="star-mark ${state.recentlyStarredKey === chat.key ? 'pop' : ''}" title="${esc(dict.pinnedMark)}">★</span>` : ''}<span class="row-title">${esc(chat.displayTitle)}</span>${chat.home && chat.displayTitle !== 'Home' ? '<span class="micro-badge home">Home</span>' : ''}${chat.closed ? `<span class="micro-badge">${esc(dict.closedBadge)}</span>` : ''}${showLiveTimer ? `<span class="live-timer ${botPulse.state}" data-started-at="${botPulse.startedAt}">▸ ${esc(formatElapsed(botPulse.startedAt))}</span>` : `<span class="row-time ${isFresh ? 'fresh' : ''}">${esc(formatShortTime(chat.lastActivityAt))}</span>`}</div>${hasSub ? `<div class="row-sub">${showBot ? `<span class="bot-pill">${avatarRingHtml(chat.bot, true)}<span>${esc(chat.bot)}</span></span>` : ''}${showTags ? chat.projects.map(tagPillHtml).join('') : ''}${pendingSugs.map((s) => `<span class="sug-chip"><button type="button" class="sug-adopt" data-action="adopt-sug" data-key="${esc(chat.key)}" data-project="${esc(s)}" title="${esc(dict.sugAdoptTip(s))}">+ ${esc(s)}</button><button type="button" class="sug-dismiss" data-action="dismiss-sug" data-key="${esc(chat.key)}" data-project="${esc(s)}" title="${esc(dict.sugDismissTip(s))}" aria-label="${esc(dict.sugDismissTip(s))}">×</button></span>`).join('')}${preview ? `<span class="row-preview">${esc(preview)}</span>` : ''}</div>` : ''}<div class="row-actions"><button class="act-btn ${isPeeking ? 'active' : ''}" data-action="toggle-ql" data-row-id="${esc(rowId)}" title="${esc(dict.actPeek)}">${svgIcon('ic-eye', 13.5)}</button><button class="act-btn ${chat.pinned ? 'starred' : ''}" data-action="toggle-pin" data-key="${esc(chat.key)}" title="${esc(chat.pinned ? dict.actUnpin : dict.actPin)}">${svgIcon(chat.pinned ? 'ic-star-fill' : 'ic-star', 13)}</button><button class="act-btn ${isEditing ? 'active' : ''}" data-action="toggle-edit" data-row-id="${esc(rowId)}" data-key="${esc(chat.key)}" title="${esc(dict.actEdit)}">${svgIcon('ic-edit', 12.5)}</button>${chat.hidden ? `<button class="restore-pill" data-action="toggle-hide" data-key="${esc(chat.key)}" title="${esc(dict.restoreToMain)}">${esc(dict.restoreShort)}</button>` : ''}</div></div>${err ? `<div class="row-error">${esc(err)}</div>` : ''}${quickLookHtml}</div>`
+          return `<div class="chat-wrap" ${secRowIdx >= 0 ? `data-sec-row-idx="${secRowIdx}"` : ''}><div class="${cls}" data-row-idx="${rowIdx}" data-row-id="${esc(rowId)}" data-chat-key="${esc(chat.key)}"><div class="row-top">${chat.pinned ? `<span class="star-mark ${state.recentlyStarredKey === chat.key ? 'pop' : ''}" title="${esc(dict.pinnedMark)}">★</span>` : ''}<span class="row-title">${esc(chat.displayTitle)}</span>${chat.home && chat.displayTitle !== 'Home' ? '<span class="micro-badge home">Home</span>' : ''}${chat.closed ? `<span class="micro-badge">${esc(dict.closedBadge)}</span>` : ''}${showLiveTimer ? `<span class="live-timer ${botPulse.state}" data-started-at="${botPulse.startedAt}">▸ ${esc(formatElapsed(botPulse.startedAt))}</span>` : `<span class="row-time ${isFresh ? 'fresh' : ''}">${esc(formatShortTime(chat.lastActivityAt))}</span>`}</div>${hasSub ? `<div class="row-sub">${showBot ? `<span class="bot-pill">${avatarRingHtml(chat.bot, true)}<span>${esc(chat.bot)}</span></span>` : ''}${showTags ? chat.projects.map(tagPillHtml).join('') : ''}${pendingSugs.map((s) => `<span class="sug-chip"><button type="button" class="sug-adopt" data-action="adopt-sug" data-key="${esc(chat.key)}" data-project="${esc(s)}" title="${esc(dict.sugAdoptTip(s))}">+ ${esc(s)}</button><button type="button" class="sug-dismiss" data-action="dismiss-sug" data-key="${esc(chat.key)}" data-project="${esc(s)}" title="${esc(dict.sugDismissTip(s))}" aria-label="${esc(dict.sugDismissTip(s))}">×</button></span>`).join('')}${preview ? `<span class="row-preview">${esc(preview)}</span>` : ''}</div>` : ''}<div class="row-actions"><button class="act-btn ${isPeeking ? 'active' : ''}" data-action="toggle-ql" data-row-id="${esc(rowId)}" title="${esc(dict.actPeek)}">${svgIcon('ic-eye', 13.5)}</button><button class="act-btn ${chat.pinned ? 'starred' : ''}" data-action="toggle-pin" data-key="${esc(chat.key)}" title="${esc(chat.pinned ? dict.actUnpin : dict.actPin)}">${svgIcon(chat.pinned ? 'ic-star-fill' : 'ic-star', 13)}</button><button class="act-btn ${isEditing ? 'active' : ''}" data-action="toggle-edit" data-row-id="${esc(rowId)}" data-key="${esc(chat.key)}" title="${esc(dict.actEdit)}">${svgIcon('ic-edit', 12.5)}</button>${chat.hidden ? `<button class="restore-pill" data-action="toggle-hide" data-key="${esc(chat.key)}" title="${esc(dict.restoreToMain)}">${esc(dict.restoreShort)}</button>` : ''}</div></div>${err ? `<div class="row-error">${esc(err)}</div>` : ''}${quickLookHtml}</div>`
+        }
+
+        const SECTION_MARGIN_BOTTOM = 13
+        const INNER_MARGIN_TOP = 2
+        const virtualMetrics = {
+          scaleKey: '',
+          widthBucket: 0,
+          rowHeights: new Map(),
+          typeHeights: new Map(),
+          headHeights: { bot: 0, other: 0 },
+          sectionHeadHeights: new Map(),
+          prefixHeights: new Map(),
+          suffixHeights: new Map(),
+          defaultPrefixHeight: 0,
+          defaultOneOffClosedHeight: 0
+        }
+        let programmaticScrollUntil = 0
+
+        function resetVirtualMetrics() {
+          virtualMetrics.rowHeights.clear()
+          virtualMetrics.typeHeights.clear()
+          virtualMetrics.headHeights = { bot: 0, other: 0 }
+          virtualMetrics.sectionHeadHeights.clear()
+          virtualMetrics.prefixHeights.clear()
+          virtualMetrics.suffixHeights.clear()
+          virtualMetrics.defaultPrefixHeight = 0
+          virtualMetrics.defaultOneOffClosedHeight = 0
+        }
+
+        function syncVirtualMetricsContext() {
+          const widthBucket = Math.round(($listContent.clientWidth || 0) / 8)
+          if (virtualMetrics.scaleKey !== state.fontScale || (widthBucket > 0 && virtualMetrics.widthBucket !== widthBucket)) {
+            virtualMetrics.scaleKey = state.fontScale
+            if (widthBucket > 0) virtualMetrics.widthBucket = widthBucket
+            resetVirtualMetrics()
+          }
+        }
+
+        function rowTypeOf(rowDesc) {
+          if (state.quickLookRowId === rowDesc.rowId) return 'quickLook'
+          const c = rowDesc.chat
+          const hasBot = Boolean(rowDesc.opts.showBot)
+          const hasTag = Boolean(rowDesc.opts.showTags && c.projects.length > 0)
+          if (rowDesc.opts.compact) return `compact:${hasBot ? 1 : 0}${hasTag ? 1 : 0}`
+          const hasSug =
+            rowDesc.opts.showSuggestions &&
+            !c.hidden &&
+            (c.suggestions || []).some((s) => !(c.projects || []).includes(s))
+          const hasPreview = Boolean(c._preview)
+          if (!hasSug && !hasBot && !hasTag && !hasPreview) return 'simple'
+          return `sub:${hasBot ? 1 : 0}${hasTag ? 1 : 0}${hasSug ? 1 : 0}${hasPreview ? 1 : 0}`
+        }
+
+        function rowMeasureKey(rowDesc) {
+          const ql = state.quickLookRowId === rowDesc.rowId ? 1 : 0
+          const err = state.rowErrors[rowDesc.chat.key] ? 1 : 0
+          return `${rowDesc.rowId}|${ql}|${err}`
+        }
+
+        function defaultTypeHeight(type) {
+          const scale = state.fontScale
+          if (type === 'quickLook') return scale === 'comfort' ? 250 : scale === 'compact' ? 225 : 238
+          if (type === 'simple') return scale === 'comfort' ? 37 : scale === 'compact' ? 31 : 34
+          if (type.startsWith('compact:')) return scale === 'comfort' ? 54 : scale === 'compact' ? 47 : 51.5
+          if (type.includes('101') || type.includes('011') || type.includes('001')) {
+            return scale === 'comfort' ? 59 : scale === 'compact' ? 50 : 55.8
+          }
+          if (type.startsWith('sub:100')) return scale === 'comfort' ? 55 : scale === 'compact' ? 47 : 52.2
+          return scale === 'comfort' ? 58 : scale === 'compact' ? 49 : 54.8
         }
 
         function estimateRowHeight(rowDesc) {
-          if (state.quickLookRowId === rowDesc.rowId) return 235
-          if (rowDesc.opts.compact) return 34
-          const c = rowDesc.chat
-          const hasSub = Boolean(
-            c._preview ||
-              rowDesc.opts.showBot ||
-              (rowDesc.opts.showTags && c.projects.length > 0) ||
-              (rowDesc.opts.showSuggestions && !c.hidden && c.suggestions && c.suggestions.length > 0)
-          )
-          return hasSub ? 50 : 34
+          const exact = virtualMetrics.rowHeights.get(rowMeasureKey(rowDesc))
+          if (exact > 0) return exact
+          const type = rowTypeOf(rowDesc)
+          return virtualMetrics.typeHeights.get(type) || defaultTypeHeight(type)
+        }
+
+        function estimateHeadHeight(sec) {
+          const exact = virtualMetrics.sectionHeadHeights.get(sec.id)
+          if (exact > 0) return exact
+          if (sec.botTint) return virtualMetrics.headHeights.bot || (state.fontScale === 'comfort' ? 33 : 32)
+          return virtualMetrics.headHeights.other || (state.fontScale === 'comfort' ? 29 : 27.5)
+        }
+
+        function estimatePrefixHeight(sec) {
+          if (!sec.prefixHtml) return 0
+          return virtualMetrics.prefixHeights.get(sec.id) || virtualMetrics.defaultPrefixHeight || 39
+        }
+
+        function estimateSuffixHeight(sec) {
+          if (sec.oneOffs && sec.oneOffs.length > 0) {
+            const sk = `${sec.id}:${sec.oneOffOpen ? 1 : 0}:${sec.oneOffs.length}`
+            const exact = virtualMetrics.suffixHeights.get(sk)
+            if (exact > 0) return exact
+            const closedH = virtualMetrics.defaultOneOffClosedHeight || 27
+            if (!sec.oneOffOpen) return closedH
+            let total = closedH + 2
+            for (let i = 0; i < sec.oneOffs.length; i++) total += estimateRowHeight(sec.oneOffs[i])
+            return total
+          }
+          return sec.suffixHtml ? 27 : 0
+        }
+
+        function outerHeightWithMargins(el) {
+          if (!el) return 0
+          const rect = el.getBoundingClientRect()
+          const cs = getComputedStyle(el)
+          return rect.height + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0)
         }
 
         function makeRowDesc(chat, opts) {
@@ -4943,38 +5045,47 @@
         }
 
         function recomputeVirtualLayout() {
+          syncVirtualMetricsContext()
           visibleRowOrder = []
           let cursorY = 6
           for (let s = 0; s < viewSections.length; s++) {
             const sec = viewSections[s]
-            sec.secTop = cursorY + 32
+            const headH = estimateHeadHeight(sec)
+            sec.headHeight = headH
             if (sec.collapsed) {
+              sec.secTop = cursorY + headH
+              sec.prefixHeight = 0
+              sec.suffixHeight = 0
               sec.rowTops = null
               sec.bodyHeight = 0
               sec.secBottom = sec.secTop
-              cursorY += 45
+              cursorY = sec.secBottom + SECTION_MARGIN_BOTTOM
               continue
             }
+            sec.secTop = cursorY + headH + INNER_MARGIN_TOP
+            sec.prefixHeight = estimatePrefixHeight(sec)
             const rows = sec.rows
-            const tops = new Float32Array(rows.length + 1)
-            let y = sec.prefixHtml ? 36 : 0
+            const tops = new Float64Array(rows.length + 1)
+            let rowY = 0
             for (let i = 0; i < rows.length; i++) {
               const r = rows[i]
               r.rowIdx = visibleRowOrder.length
               r.estHeight = estimateRowHeight(r)
-              tops[i] = y
+              tops[i] = rowY
               visibleRowOrder.push({
                 key: r.chat.key,
                 rowId: r.rowId,
                 chat: r.chat,
                 secIdx: s,
                 rowInSecIdx: i,
-                absTop: sec.secTop + y
+                absTop: sec.secTop + sec.prefixHeight + rowY
               })
-              y += r.estHeight
+              rowY += r.estHeight
             }
+            tops[rows.length] = rowY
+            sec.suffixHeight = estimateSuffixHeight(sec)
             if (sec.oneOffs && sec.oneOffs.length > 0 && sec.oneOffOpen) {
-              y += 28
+              let offY = rowY + (virtualMetrics.defaultOneOffClosedHeight || 27)
               for (let i = 0; i < sec.oneOffs.length; i++) {
                 const r = sec.oneOffs[i]
                 r.rowIdx = visibleRowOrder.length
@@ -4985,18 +5096,15 @@
                   chat: r.chat,
                   secIdx: s,
                   rowInSecIdx: -1,
-                  absTop: sec.secTop + y
+                  absTop: sec.secTop + sec.prefixHeight + offY
                 })
-                y += r.estHeight
+                offY += r.estHeight
               }
-            } else if (sec.suffixHtml) {
-              y += 28
             }
-            tops[rows.length] = y
             sec.rowTops = tops
-            sec.bodyHeight = y
-            sec.secBottom = sec.secTop + y
-            cursorY = sec.secBottom + 13
+            sec.bodyHeight = sec.prefixHeight + rowY + sec.suffixHeight
+            sec.secBottom = sec.secTop + sec.bodyHeight
+            cursorY = sec.secBottom + SECTION_MARGIN_BOTTOM
           }
         }
 
@@ -5009,6 +5117,110 @@
             else hi = mid
           }
           return lo
+        }
+
+        function syncPaintedSpacers() {
+          for (let s = 0; s < viewSections.length; s++) {
+            const sec = viewSections[s]
+            if (sec.collapsed || !sec.innerEl) continue
+            if (sec.renderedStart === -1) {
+              const sp = sec.innerEl.firstElementChild
+              if (sp && sp.classList.contains('v-sp')) sp.style.height = `${sec.bodyHeight}px`
+            } else if (sec.renderedStart >= 0 && sec.rows.length > 0 && sec.rowTops) {
+              const tops = sec.rowTops
+              const rowsTotalH = tops[sec.rows.length]
+              const start = sec.renderedStart
+              const end = Math.min(sec.renderedEnd, sec.rows.length - 1)
+              const topPad = start > 0 ? sec.prefixHeight + tops[start] : 0
+              const bottomPad = end < sec.rows.length - 1 ? rowsTotalH - tops[end + 1] + sec.suffixHeight : 0
+              const first = sec.innerEl.firstElementChild
+              const last = sec.innerEl.lastElementChild
+              if (first && first.classList.contains('v-sp-top')) first.style.height = `${topPad}px`
+              if (last && last.classList.contains('v-sp-bot')) last.style.height = `${bottomPad}px`
+            }
+          }
+        }
+
+        function measureAndReconcileVirtualLayout(preserveScrollTop = null) {
+          if (!isVirtualMode || viewSections.length === 0) return false
+          let changed = false
+
+          for (let s = 0; s < viewSections.length; s++) {
+            const sec = viewSections[s]
+            if (sec.headEl) {
+              const h = sec.headEl.getBoundingClientRect().height
+              if (h > 0) {
+                const prevH = virtualMetrics.sectionHeadHeights.get(sec.id) || 0
+                if (Math.abs(h - prevH) > 0.25) {
+                  virtualMetrics.sectionHeadHeights.set(sec.id, h)
+                  changed = true
+                }
+                const hk = sec.botTint ? 'bot' : 'other'
+                if (virtualMetrics.headHeights[hk] === 0) {
+                  virtualMetrics.headHeights[hk] = h
+                  changed = true
+                }
+              }
+            }
+            if (sec.collapsed || !sec.innerEl || sec.renderedStart < 0) continue
+
+            const children = sec.innerEl.children
+            for (let c = 0; c < children.length; c++) {
+              const el = children[c]
+              if (el.classList.contains('chat-wrap')) {
+                const rIdx = Number(el.dataset.secRowIdx)
+                if (Number.isInteger(rIdx) && rIdx >= 0 && rIdx < sec.rows.length) {
+                  const rowDesc = sec.rows[rIdx]
+                  const h = el.getBoundingClientRect().height
+                  if (h > 0) {
+                    const mKey = rowMeasureKey(rowDesc)
+                    const prev = virtualMetrics.rowHeights.get(mKey) || 0
+                    if (Math.abs(h - prev) > 0.25) {
+                      virtualMetrics.rowHeights.set(mKey, h)
+                      changed = true
+                    }
+                    const type = rowTypeOf(rowDesc)
+                    if (!virtualMetrics.typeHeights.has(type)) {
+                      virtualMetrics.typeHeights.set(type, h)
+                      changed = true
+                    }
+                  }
+                }
+              } else if (el.classList.contains('triage-bar')) {
+                const h = outerHeightWithMargins(el)
+                if (h > 0) {
+                  const prev = virtualMetrics.prefixHeights.get(sec.id) || 0
+                  if (Math.abs(h - prev) > 0.25) {
+                    virtualMetrics.prefixHeights.set(sec.id, h)
+                    if (virtualMetrics.defaultPrefixHeight === 0) virtualMetrics.defaultPrefixHeight = h
+                    changed = true
+                  }
+                }
+              } else if (el.classList.contains('oneoff-wrap')) {
+                const h = outerHeightWithMargins(el)
+                if (h > 0) {
+                  const sk = `${sec.id}:${sec.oneOffOpen ? 1 : 0}:${sec.oneOffs ? sec.oneOffs.length : 0}`
+                  const prev = virtualMetrics.suffixHeights.get(sk) || 0
+                  if (Math.abs(h - prev) > 0.25) {
+                    virtualMetrics.suffixHeights.set(sk, h)
+                    if (!sec.oneOffOpen && virtualMetrics.defaultOneOffClosedHeight === 0) {
+                      virtualMetrics.defaultOneOffClosedHeight = h
+                    }
+                    changed = true
+                  }
+                }
+              }
+            }
+          }
+
+          if (!changed) return false
+          recomputeVirtualLayout()
+          syncPaintedSpacers()
+          if (preserveScrollTop !== null) {
+            programmaticScrollUntil = Date.now() + 80
+            $scroller.scrollTop = preserveScrollTop
+          }
+          return true
         }
 
         function paintSectionBody(sec, dict, nowMs, viewTop, viewBottom, force) {
@@ -5035,7 +5247,7 @@
           if (!isVirtualMode) {
             if (force || sec.renderedStart !== 0 || sec.renderedEnd !== rows.length - 1) {
               let html = sec.prefixHtml || ''
-              for (let i = 0; i < rows.length; i++) html += renderChatRowHtml(rows[i], dict, nowMs)
+              for (let i = 0; i < rows.length; i++) html += renderChatRowHtml(rows[i], dict, nowMs, i)
               html += renderOneOffSuffix(sec, dict, nowMs)
               sec.innerEl.innerHTML = html
               sec.renderedStart = 0
@@ -5049,26 +5261,28 @@
               sec.innerEl.innerHTML = `<div class="v-sp" style="height:${sec.bodyHeight}px"></div>`
               sec.renderedStart = -1
               sec.renderedEnd = -1
+            } else {
+              const sp = sec.innerEl.firstElementChild
+              if (sp && sp.classList.contains('v-sp')) sp.style.height = `${sec.bodyHeight}px`
             }
             return
           }
 
-          const relTop = Math.max(0, viewTop - sec.secTop)
-          const relBottom = Math.max(0, viewBottom - sec.secTop)
+          const relTop = Math.max(0, viewTop - sec.secTop - sec.prefixHeight)
+          const relBottom = Math.max(0, viewBottom - sec.secTop - sec.prefixHeight)
           const tops = sec.rowTops
-          const start = Math.max(0, findRowStartIndex(tops, rows.length, relTop))
+          const start = Math.max(0, Math.min(rows.length - 1, findRowStartIndex(tops, rows.length, relTop)))
           let end = start
           while (end + 1 < rows.length && tops[end + 1] < relBottom) end += 1
 
           if (!force && start === sec.renderedStart && end === sec.renderedEnd) return
 
-          const prefixH = sec.prefixHtml ? 36 : 0
-          const topPad = Math.max(0, tops[start] - prefixH)
-          const bottomPad = Math.max(0, tops[rows.length] - tops[end + 1] - (sec.suffixHtml ? 28 : 0))
+          const topPad = start > 0 ? sec.prefixHeight + tops[start] : 0
+          const bottomPad = end < rows.length - 1 ? tops[rows.length] - tops[end + 1] + sec.suffixHeight : 0
           let html = start === 0 ? (sec.prefixHtml || '') : ''
-          if (topPad > 0) html += `<div class="v-sp" style="height:${topPad}px"></div>`
-          for (let i = start; i <= end; i++) html += renderChatRowHtml(rows[i], dict, nowMs)
-          if (bottomPad > 0) html += `<div class="v-sp" style="height:${bottomPad}px"></div>`
+          if (topPad > 0) html += `<div class="v-sp v-sp-top" style="height:${topPad}px"></div>`
+          for (let i = start; i <= end; i++) html += renderChatRowHtml(rows[i], dict, nowMs, i)
+          if (bottomPad > 0) html += `<div class="v-sp v-sp-bot" style="height:${bottomPad}px"></div>`
           if (end === rows.length - 1) html += renderOneOffSuffix(sec, dict, nowMs)
           sec.innerEl.innerHTML = html
           sec.renderedStart = start
@@ -5081,23 +5295,33 @@
           let listHtml = ''
           if (open) {
             for (let i = 0; i < sec.oneOffs.length; i++) {
-              listHtml += renderChatRowHtml(sec.oneOffs[i], dict, nowMs)
+              listHtml += renderChatRowHtml(sec.oneOffs[i], dict, nowMs, -1)
             }
           }
           return `<div class="oneoff-wrap"><button class="oneoff-toggle" data-action="toggle-oneoff" data-bot="${esc(sec.oneOffBot)}"><span>${open ? '▾' : '▸'}</span><span>${esc(dict.oneOffToggle(sec.oneOffs.length))}</span></button>${open ? `<div class="oneoff-list">${listHtml}</div>` : ''}</div>`
         }
 
-        function paintVirtualWindow(force = false) {
+        function paintVirtualWindow(force = false, preserveScrollTop = null) {
           if (viewSections.length === 0) return
           const dict = L()
           const nowMs = Date.now()
-          const scrollTop = $scroller.scrollTop || 0
+          const scrollTop = preserveScrollTop !== null ? preserveScrollTop : ($scroller.scrollTop || 0)
           const vh = $scroller.clientHeight || 820
           const viewTop = scrollTop - OVERSCAN_PX
           const viewBottom = scrollTop + vh + OVERSCAN_PX
           hasLiveTimerInView = false
           for (let i = 0; i < viewSections.length; i++) {
             paintSectionBody(viewSections[i], dict, nowMs, viewTop, viewBottom, force)
+          }
+          const reconciled = measureAndReconcileVirtualLayout(preserveScrollTop)
+          if (reconciled && preserveScrollTop !== null) {
+            const viewTop2 = preserveScrollTop - OVERSCAN_PX
+            const viewBottom2 = preserveScrollTop + vh + OVERSCAN_PX
+            hasLiveTimerInView = false
+            for (let i = 0; i < viewSections.length; i++) {
+              paintSectionBody(viewSections[i], dict, nowMs, viewTop2, viewBottom2, false)
+            }
+            measureAndReconcileVirtualLayout(preserveScrollTop)
           }
           syncLiveTimerLoop()
         }
@@ -5235,10 +5459,14 @@
               oneOffBot: cfg.oneOffBot || '',
               oneOffOpen: Boolean(cfg.oneOffOpen),
               secEl: null,
+              headEl: null,
               innerEl: null,
               renderedStart: -2,
               renderedEnd: -2,
               rowTops: null,
+              headHeight: 0,
+              prefixHeight: 0,
+              suffixHeight: 0,
               bodyHeight: 0,
               secTop: 0,
               secBottom: 0
@@ -5524,7 +5752,7 @@
               if (!sec.collapsed) {
                 bodyHtml = (sec.prefixHtml || '') + (sec.extraHtml || '')
                 for (let j = 0; j < sec.rows.length; j++) {
-                  bodyHtml += renderChatRowHtml(sec.rows[j], dict, nowMs)
+                  bodyHtml += renderChatRowHtml(sec.rows[j], dict, nowMs, j)
                 }
                 bodyHtml += renderOneOffSuffix(sec, dict, nowMs)
                 sec.renderedStart = 0
@@ -5540,29 +5768,43 @@
             const domSecs = $listContent.children
             for (let i = 0; i < viewSections.length && i < domSecs.length; i++) {
               viewSections[i].secEl = domSecs[i]
+              viewSections[i].headEl = domSecs[i].querySelector('.section-head')
               viewSections[i].innerEl = domSecs[i].querySelector('.section-inner')
             }
             syncLiveTimerLoop()
           } else {
-            // Virtual mode: mount lightweight section shells once, then paint ONLY viewport rows!
+            // Virtual mode: mount shells WITH full-height spacers so scrollHeight never collapses before scrollTop restore!
             const shells = []
             for (let i = 0; i < viewSections.length; i++) {
-              shells.push(renderSectionShellHtml(viewSections[i], ''))
+              const sec = viewSections[i]
+              let initialBody = ''
+              if (sec.collapsed) {
+                sec.renderedStart = -3
+                sec.renderedEnd = -3
+              } else if (sec.rows.length === 0) {
+                initialBody = (sec.prefixHtml || '') + (sec.extraHtml || '') + renderOneOffSuffix(sec, dict, nowMs)
+                sec.renderedStart = 0
+                sec.renderedEnd = 0
+              } else {
+                initialBody = `<div class="v-sp" style="height:${sec.bodyHeight}px"></div>`
+                sec.renderedStart = -1
+                sec.renderedEnd = -1
+              }
+              shells.push(renderSectionShellHtml(sec, initialBody))
             }
             if (emptyHtml) shells.push(emptyHtml)
             $listContent.innerHTML = shells.join('')
             const domSecs = $listContent.children
             for (let i = 0; i < viewSections.length && i < domSecs.length; i++) {
               viewSections[i].secEl = domSecs[i]
+              viewSections[i].headEl = domSecs[i].querySelector('.section-head')
               viewSections[i].innerEl = domSecs[i].querySelector('.section-inner')
             }
-            if (state.pendingScrollTop !== null) {
-              $scroller.scrollTop = state.pendingScrollTop
-              state.pendingScrollTop = null
-            } else {
-              $scroller.scrollTop = prevScroll
-            }
-            paintVirtualWindow(true)
+            const targetScroll = state.pendingScrollTop !== null ? state.pendingScrollTop : prevScroll
+            state.pendingScrollTop = null
+            programmaticScrollUntil = Date.now() + 80
+            $scroller.scrollTop = targetScroll
+            paintVirtualWindow(true, targetScroll)
           }
 
           applyBotHeaderTints()
@@ -5852,6 +6094,8 @@
         $scaleBtn.addEventListener('click', () => {
           const next = FONT_SCALES[(FONT_SCALES.indexOf(state.fontScale) + 1) % FONT_SCALES.length]
           applyFontScale(next)
+          resetVirtualMetrics()
+          if (isVirtualMode) renderList()
           const dict = L()
           showToast(next === 'compact' ? dict.scaleCompact : next === 'comfort' ? dict.scaleComfort : dict.scaleStandard)
           void syncUiStateNow({ fontScale: next })
@@ -5919,10 +6163,31 @@
                 paintVirtualWindow(false)
               })
             }
-            scheduleScrollSync()
+            if (Date.now() >= programmaticScrollUntil) {
+              scheduleScrollSync()
+            }
           },
           { passive: true }
         )
+
+        if (typeof ResizeObserver === 'function') {
+          let resizeRafId = 0
+          const listResizeObserver = new ResizeObserver(() => {
+            if (!isVirtualMode || resizeRafId) return
+            resizeRafId = requestAnimationFrame(() => {
+              resizeRafId = 0
+              const widthBucket = Math.round(($listContent.clientWidth || 0) / 8)
+              if (widthBucket > 0 && widthBucket !== virtualMetrics.widthBucket) {
+                virtualMetrics.widthBucket = widthBucket
+                resetVirtualMetrics()
+                recomputeVirtualLayout()
+                paintVirtualWindow(true, $scroller.scrollTop || 0)
+                syncGlideBarResting()
+              }
+            })
+          })
+          listResizeObserver.observe($listContent)
+        }
 
         // Shared-element gliding highlight follows pointer smoothly across rows
         $scroller.addEventListener('pointermove', (e) => {
