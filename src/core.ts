@@ -431,7 +431,13 @@ export class HistoryFormatError extends Error {
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+const ZH_COLLATOR = new Intl.Collator('zh-Hans-CN')
+
+export function compareZh(a: string, b: string): number {
+  return ZH_COLLATOR.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0)
+}
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
@@ -467,8 +473,10 @@ export function normalizeProjects(values: readonly (string | null | undefined)[]
   const result: string[] = []
   for (const raw of values) {
     const clean = normalizeProjectName(raw)
-    if (!clean || seen.has(clean)) continue
-    seen.add(clean)
+    if (!clean) continue
+    const lower = clean.toLowerCase()
+    if (seen.has(lower)) continue
+    seen.add(lower)
     result.push(clean)
     if (result.length >= MAX_PROJECTS_PER_CHAT) break
   }
@@ -596,7 +604,7 @@ function parseIgnoredProjects(raw: unknown): string[] | undefined {
     seen.add(name.toLowerCase())
     cleaned.push(name)
   }
-  return cleaned.length > 0 ? cleaned.sort((a, b) => a.localeCompare(b, 'zh-Hans-CN') || a.localeCompare(b)) : undefined
+  return cleaned.length > 0 ? cleaned.sort(compareZh) : undefined
 }
 
 export function parseProjectChatMap(raw: unknown): ProjectChatMap {
@@ -713,14 +721,11 @@ export function withAssignment(
   return withMeta(map, bot, chatId, { project }, updatedAt)
 }
 
-export function withMeta(
-  map: ProjectChatMap,
-  bot: string,
-  chatId: string,
+function buildNextEntry(
+  previous: ProjectChatMapEntry | undefined,
   patch: ChatMetaPatch,
   updatedAt: number
-): ProjectChatMap {
-  const previous = map.chats[bot]?.[chatId]
+): ProjectChatMapEntry {
   let projects: string[]
   if (patch.projects !== undefined) {
     projects = normalizeProjects(patch.projects)
@@ -750,18 +755,43 @@ export function withMeta(
   if (hidden) entry.hidden = true
   if (pinned) entry.pinned = true
   if (dismissedSuggestions.length > 0) entry.dismissedSuggestions = dismissedSuggestions
-  const next: ProjectChatMap = {
+  return entry
+}
+
+export function withMeta(
+  map: ProjectChatMap,
+  bot: string,
+  chatId: string,
+  patch: ChatMetaPatch,
+  updatedAt: number
+): ProjectChatMap {
+  return withMetaBatch(map, [{ bot, chatId, patch }], updatedAt)
+}
+
+export function withMetaBatch(
+  map: ProjectChatMap,
+  items: readonly { bot: string; chatId: string; patch: ChatMetaPatch }[],
+  updatedAt: number
+): ProjectChatMap {
+  if (items.length === 0) return map
+  const nextChats: Record<string, Record<string, ProjectChatMapEntry>> = { ...map.chats }
+  const clonedBots = new Set<string>()
+  for (const { bot, chatId, patch } of items) {
+    if (!clonedBots.has(bot)) {
+      nextChats[bot] = { ...(nextChats[bot] ?? {}) }
+      clonedBots.add(bot)
+    }
+    const bucket = nextChats[bot]
+    bucket[chatId] = buildNextEntry(bucket[chatId], patch, updatedAt)
+  }
+  return {
     version: 1,
     ...(map.aliases ? { aliases: map.aliases } : {}),
     ...(map.ignoredProjects && map.ignoredProjects.length > 0
       ? { ignoredProjects: [...map.ignoredProjects] }
       : {}),
-    chats: {
-      ...map.chats,
-      [bot]: { ...(map.chats[bot] ?? {}), [chatId]: entry }
-    }
+    chats: nextChats
   }
-  return next
 }
 
 export function withIgnoredProject(
@@ -773,9 +803,7 @@ export function withIgnoredProject(
   if (!clean) return map
   const lower = clean.toLowerCase()
   const existing = (map.ignoredProjects ?? []).filter((item) => item.toLowerCase() !== lower)
-  const nextList = ignored
-    ? [...existing, clean].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN') || a.localeCompare(b))
-    : existing
+  const nextList = ignored ? [...existing, clean].sort(compareZh) : existing
   return {
     version: 1,
     ...(map.aliases ? { aliases: map.aliases } : {}),
@@ -842,27 +870,59 @@ function baseName(value: string): string {
   return parts[parts.length - 1] || value
 }
 
-function cleanText(value: string | null | undefined): string {
-  return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : ''
+const MULTISPACE_RE = /[^\S ]| {2}/
+
+export function cleanText(value: string | null | undefined): string {
+  if (typeof value !== 'string') return ''
+  const trimmed = value.trim()
+  if (!trimmed) return ''
+  return MULTISPACE_RE.test(trimmed) ? trimmed.replace(/\s+/g, ' ') : trimmed
+}
+
+function sliceCodePoints(value: string, max: number): { text: string; truncated: boolean } {
+  // UTF-16 code units are always >= Unicode code points, so short strings need zero scanning.
+  if (value.length <= max) return { text: value, truncated: false }
+  let count = 0
+  let cutIndex = 0
+  for (let i = 0; i < value.length; ) {
+    const code = value.charCodeAt(i)
+    const step = code >= 0xd800 && code <= 0xdbff && i + 1 < value.length ? 2 : 1
+    count += 1
+    if (count === max) cutIndex = i + step
+    if (count > max) return { text: value.slice(0, cutIndex), truncated: true }
+    i += step
+  }
+  return { text: value, truncated: false }
+}
+
+function clipChars(value: string, max: number): string {
+  if (value.length <= max) return value
+  if (max <= 1) return value.length > 0 ? '…' : ''
+  const check = sliceCodePoints(value, max)
+  if (!check.truncated) return value
+  return `${sliceCodePoints(value, max - 1).text}…`
 }
 
 export function clipText(value: string | null | undefined, max = 240): string | null {
   const clean = cleanText(value)
   if (!clean) return null
-  const chars = Array.from(clean)
-  return chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : clean
+  return clipChars(clean, max)
 }
 
 export function normalizeLabel(value: string | null | undefined): string {
   const clean = cleanText(value)
   if (!clean) return ''
-  const chars = Array.from(clean)
-  return chars.length > LABEL_MAX ? chars.slice(0, LABEL_MAX).join('') : clean
+  return sliceCodePoints(clean, LABEL_MAX).text
 }
+
+const MARKDOWN_HINT_RE = /[`[\]*_~<>#]|[^\S ]| {2}|^[ \t]*[-*+\d>]/
 
 export function cleanMarkdownText(value: string | null | undefined): string {
   if (typeof value !== 'string') return ''
-  let text = value.replace(/\r\n?/g, '\n')
+  const trimmed = value.trim()
+  if (!trimmed) return ''
+  if (!MARKDOWN_HINT_RE.test(trimmed)) return trimmed
+  let text = trimmed.replace(/\r\n?/g, '\n')
   text = text.replace(/```[^\n]*\n?/g, ' ')
   text = text.replace(/!\[([^\]]*)\]\([^)]*\)/g, ' $1 ')
   text = text.replace(/\[([^\]]+)\]\([^)]*\)/g, ' $1 ')
@@ -870,11 +930,6 @@ export function cleanMarkdownText(value: string | null | undefined): string {
   text = text.replace(/<[^>]+>/g, ' ')
   text = text.replace(/\*\*|__|~~|[*`#]/g, ' ')
   return text.replace(/\s+/g, ' ').trim()
-}
-
-function clipChars(value: string, max: number): string {
-  const chars = Array.from(value)
-  return chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : value
 }
 
 export function displayTitleFor(
@@ -919,18 +974,43 @@ export function projectNamesFromRepos(repos: readonly CliRepo[]): string[] {
     const name = repoProjectName(repo)
     if (name) names.add(name)
   }
-  return [...names].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'))
+  return [...names].sort(compareZh)
 }
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+function isAsciiAlnum(code: number): boolean {
+  return (code >= 97 && code <= 122) || (code >= 48 && code <= 57)
 }
 
-function nameMatches(text: string, alias: string): boolean {
-  if (alias.length < 2) return false
-  const pre = /^[a-z0-9]/.test(alias) ? '(?:^|[^a-z0-9])' : ''
-  const post = /[a-z0-9]$/.test(alias) ? '(?:$|[^a-z0-9])' : ''
-  return new RegExp(`${pre}${escapeRegExp(alias)}${post}`, 'i').test(text)
+/** Zero-RegExp boundary matcher with identical semantics to `(?:^|[^a-z0-9])alias(?:$|[^a-z0-9])`. */
+function matchLowerAlias(
+  lowerText: string,
+  lowerAlias: string,
+  checkStart: boolean,
+  checkEnd: boolean
+): boolean {
+  const len = lowerAlias.length
+  if (len < 2) return false
+  let pos = lowerText.indexOf(lowerAlias)
+  while (pos !== -1) {
+    const okStart = !checkStart || pos === 0 || !isAsciiAlnum(lowerText.charCodeAt(pos - 1))
+    if (okStart) {
+      const endPos = pos + len
+      const okEnd = !checkEnd || endPos === lowerText.length || !isAsciiAlnum(lowerText.charCodeAt(endPos))
+      if (okEnd) return true
+    }
+    pos = lowerText.indexOf(lowerAlias, pos + 1)
+  }
+  return false
+}
+
+function nameMatches(lowerText: string, lowerAlias: string): boolean {
+  if (lowerAlias.length < 2) return false
+  return matchLowerAlias(
+    lowerText,
+    lowerAlias,
+    isAsciiAlnum(lowerAlias.charCodeAt(0)),
+    isAsciiAlnum(lowerAlias.charCodeAt(lowerAlias.length - 1))
+  )
 }
 
 export type SuggestOptions = {
@@ -938,48 +1018,213 @@ export type SuggestOptions = {
   aliases?: Readonly<Record<string, readonly string[]>>
 }
 
+type CompiledAlias = { lower: string; checkStart: boolean; checkEnd: boolean }
+
+type AcOutput = {
+  projectIdx: number
+  len: number
+  checkStart: boolean
+  checkEnd: boolean
+}
+
+type AcNode = {
+  next: Map<number, number>
+  fail: number
+  out: AcOutput[] | null
+}
+
+type CompiledSuggestionEngine = {
+  projects: string[]
+  nodes: AcNode[]
+  pathMatchers: { projectIdx: number; pathAlias: string }[]
+  hitMarks: Uint32Array
+  stamp: number
+}
+
+function compileAlias(raw: string): CompiledAlias | null {
+  const lower = raw.toLowerCase()
+  if (lower.length < 2 || lower === '~') return null
+  return {
+    lower,
+    checkStart: isAsciiAlnum(lower.charCodeAt(0)),
+    checkEnd: isAsciiAlnum(lower.charCodeAt(lower.length - 1))
+  }
+}
+
+function compileSuggestionMatchers(
+  repos: readonly CliRepo[],
+  options: SuggestOptions = {},
+  ignoredLower?: ReadonlySet<string>
+): CompiledSuggestionEngine {
+  const byProject = new Map<string, { aliases: Map<string, CompiledAlias>; pathAlias: string | null }>()
+
+  const ensure = (project: string) => {
+    let bucket = byProject.get(project)
+    if (!bucket) {
+      bucket = { aliases: new Map(), pathAlias: null }
+      byProject.set(project, bucket)
+    }
+    return bucket
+  }
+
+  for (const repo of repos) {
+    const project = repoProjectName(repo)
+    if (!project || ignoredLower?.has(project.toLowerCase())) continue
+    const bucket = ensure(project)
+    const a1 = compileAlias(project)
+    if (a1) bucket.aliases.set(a1.lower, a1)
+    const a2 = compileAlias(baseName(repo.path))
+    if (a2) bucket.aliases.set(a2.lower, a2)
+    const pathAlias = repo.path.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+    if (pathAlias.length >= 4 && !bucket.pathAlias) bucket.pathAlias = pathAlias
+  }
+
+  if (options.extraProjects) {
+    for (const rawProject of options.extraProjects) {
+      const project = normalizeProjectName(rawProject)
+      if (!project || project === '~' || ignoredLower?.has(project.toLowerCase())) continue
+      const bucket = ensure(project)
+      const a = compileAlias(project)
+      if (a) bucket.aliases.set(a.lower, a)
+    }
+  }
+
+  if (options.aliases) {
+    for (const [rawProject, aliasList] of Object.entries(options.aliases)) {
+      const project = normalizeProjectName(rawProject)
+      if (!project || !Array.isArray(aliasList) || ignoredLower?.has(project.toLowerCase())) continue
+      const bucket = ensure(project)
+      for (const alias of aliasList) {
+        const compiled = compileAlias(cleanText(alias))
+        if (compiled) bucket.aliases.set(compiled.lower, compiled)
+      }
+    }
+  }
+
+  const projects = [...byProject.keys()].sort(compareZh)
+  const nodes: AcNode[] = [{ next: new Map(), fail: 0, out: null }]
+  const pathMatchers: { projectIdx: number; pathAlias: string }[] = []
+
+  // Build Aho-Corasick multi-pattern trie once: O(sum of alias lengths).
+  for (let projectIdx = 0; projectIdx < projects.length; projectIdx++) {
+    const bucket = byProject.get(projects[projectIdx])!
+    if (bucket.pathAlias) pathMatchers.push({ projectIdx, pathAlias: bucket.pathAlias })
+    for (const al of bucket.aliases.values()) {
+      let state = 0
+      for (let i = 0; i < al.lower.length; i++) {
+        const code = al.lower.charCodeAt(i)
+        let nextState = nodes[state].next.get(code)
+        if (nextState === undefined) {
+          nextState = nodes.length
+          nodes.push({ next: new Map(), fail: 0, out: null })
+          nodes[state].next.set(code, nextState)
+        }
+        state = nextState
+      }
+      const node = nodes[state]
+      const entry: AcOutput = {
+        projectIdx,
+        len: al.lower.length,
+        checkStart: al.checkStart,
+        checkEnd: al.checkEnd
+      }
+      if (node.out) node.out.push(entry)
+      else node.out = [entry]
+    }
+  }
+
+  // BFS failure links
+  const queue: number[] = []
+  for (const child of nodes[0].next.values()) {
+    nodes[child].fail = 0
+    queue.push(child)
+  }
+  for (let q = 0; q < queue.length; q++) {
+    const u = queue[q]
+    for (const [code, v] of nodes[u].next) {
+      queue.push(v)
+      let f = nodes[u].fail
+      while (f !== 0 && !nodes[f].next.has(code)) f = nodes[f].fail
+      const failTarget = nodes[f].next.get(code) ?? 0
+      nodes[v].fail = failTarget
+      const failOut = nodes[failTarget].out
+      if (failOut) {
+        if (nodes[v].out) nodes[v].out!.push(...failOut)
+        else nodes[v].out = [...failOut]
+      }
+    }
+  }
+
+  return {
+    projects,
+    nodes,
+    pathMatchers,
+    hitMarks: new Uint32Array(projects.length),
+    stamp: 0
+  }
+}
+
+function runSuggestionMatchers(
+  chat: Pick<RawChat, 'title' | 'lastAsked' | 'lastSaid'>,
+  engine: CompiledSuggestionEngine
+): string[] {
+  const { projects, nodes, pathMatchers, hitMarks } = engine
+  if (projects.length === 0) return []
+  const t = typeof chat.title === 'string' && chat.title.trim() !== '' ? chat.title : ''
+  const a = typeof chat.lastAsked === 'string' && chat.lastAsked.trim() !== '' ? chat.lastAsked : ''
+  const s = typeof chat.lastSaid === 'string' && chat.lastSaid.trim() !== '' ? chat.lastSaid : ''
+  if (!t && !a && !s) return []
+  const text = `${t}\n${a}\n${s}`.toLowerCase()
+  const len = text.length
+
+  const stamp = ++engine.stamp
+  let hitCount = 0
+  let state = 0
+  for (let i = 0; i < len; i++) {
+    const code = text.charCodeAt(i)
+    while (state !== 0 && !nodes[state].next.has(code)) state = nodes[state].fail
+    state = nodes[state].next.get(code) ?? 0
+    const outs = nodes[state].out
+    if (outs) {
+      for (let j = 0; j < outs.length; j++) {
+        const out = outs[j]
+        if (hitMarks[out.projectIdx] === stamp) continue
+        const startPos = i - out.len + 1
+        if (out.checkStart && startPos > 0 && isAsciiAlnum(text.charCodeAt(startPos - 1))) continue
+        const endPos = i + 1
+        if (out.checkEnd && endPos < len && isAsciiAlnum(text.charCodeAt(endPos))) continue
+        hitMarks[out.projectIdx] = stamp
+        hitCount += 1
+      }
+    }
+  }
+
+  if (pathMatchers.length > 0 && (text.includes('/') || text.includes('\\'))) {
+    const slashText = text.includes('\\') ? text.replace(/\\/g, '/') : text
+    for (let i = 0; i < pathMatchers.length; i++) {
+      const pm = pathMatchers[i]
+      if (hitMarks[pm.projectIdx] === stamp) continue
+      if (slashText.includes(pm.pathAlias)) {
+        hitMarks[pm.projectIdx] = stamp
+        hitCount += 1
+      }
+    }
+  }
+
+  if (hitCount === 0) return []
+  const hits: string[] = []
+  for (let i = 0; i < projects.length; i++) {
+    if (hitMarks[i] === stamp) hits.push(projects[i])
+  }
+  return hits
+}
+
 export function suggestProjects(
   chat: Pick<RawChat, 'title' | 'lastAsked' | 'lastSaid'>,
   repos: readonly CliRepo[],
   options: SuggestOptions = {}
 ): string[] {
-  const raw = [chat.title, chat.lastAsked, chat.lastSaid]
-    .filter((part): part is string => typeof part === 'string' && part.trim() !== '')
-    .join('\n')
-  if (!raw) return []
-  const text = raw.toLowerCase()
-  const slashText = text.replace(/\\/g, '/')
-  const hits = new Set<string>()
-  for (const repo of repos) {
-    const project = repoProjectName(repo)
-    if (!project) continue
-    const aliases = [project, baseName(repo.path)].filter(
-      (alias, index, all) => alias && alias !== '~' && all.indexOf(alias) === index
-    )
-    let hit = aliases.some((alias) => nameMatches(text, alias.toLowerCase()))
-    if (!hit) {
-      const pathAlias = repo.path.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
-      if (pathAlias.length >= 4 && slashText.includes(pathAlias)) hit = true
-    }
-    if (hit) hits.add(project)
-  }
-  if (options.extraProjects) {
-    for (const rawProject of options.extraProjects) {
-      const project = normalizeProjectName(rawProject)
-      if (!project || project === '~' || hits.has(project)) continue
-      if (nameMatches(text, project.toLowerCase())) hits.add(project)
-    }
-  }
-  if (options.aliases) {
-    for (const [rawProject, aliasList] of Object.entries(options.aliases)) {
-      const project = normalizeProjectName(rawProject)
-      if (!project || hits.has(project) || !Array.isArray(aliasList)) continue
-      if (aliasList.some((alias) => nameMatches(text, cleanText(alias).toLowerCase()))) {
-        hits.add(project)
-      }
-    }
-  }
-  return [...hits].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN') || a.localeCompare(b))
+  return runSuggestionMatchers(chat, compileSuggestionMatchers(repos, options))
 }
 
 export function suggestProject(
@@ -1147,7 +1392,7 @@ export function sortChats(chats: HistoryChat[]): HistoryChat[] {
   return chats.sort((a, b) => {
     if (a.pinned !== b.pinned) return a.pinned ? -1 : 1
     if (a.home !== b.home) return a.home ? -1 : 1
-    return b.lastActivityAt - a.lastActivityAt || a.key.localeCompare(b.key)
+    return b.lastActivityAt - a.lastActivityAt || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
   })
 }
 
@@ -1155,29 +1400,32 @@ export function groupChatsByBot(
   chats: readonly HistoryChat[],
   botOrder: readonly string[] = []
 ): BotGroup[] {
-  const grouped = new Map<string, HistoryChat[]>()
+  const grouped = new Map<string, { chats: HistoryChat[]; latestAt: number }>()
   for (const chat of chats) {
-    const list = grouped.get(chat.bot) ?? []
-    list.push(chat)
-    grouped.set(chat.bot, list)
+    let entry = grouped.get(chat.bot)
+    if (!entry) {
+      entry = { chats: [], latestAt: -Infinity }
+      grouped.set(chat.bot, entry)
+    }
+    entry.chats.push(chat)
+    if (chat.lastActivityAt > entry.latestAt) entry.latestAt = chat.lastActivityAt
   }
   const orderIndex = new Map<string, number>()
   botOrder.forEach((name, idx) => orderIndex.set(name, idx))
   return [...grouped.entries()]
-    .map(([bot, list]) => ({ bot, chats: sortChats([...list]) }))
+    .map(([bot, entry]) => ({ bot, chats: sortChats(entry.chats), latestAt: entry.latestAt }))
     .sort((a, b) => {
-      const aLatest = Math.max(...a.chats.map((c) => c.lastActivityAt))
-      const bLatest = Math.max(...b.chats.map((c) => c.lastActivityAt))
-      if (aLatest !== bLatest) return bLatest - aLatest
+      if (a.latestAt !== b.latestAt) return b.latestAt - a.latestAt
       const aIdx = orderIndex.get(a.bot) ?? Number.MAX_SAFE_INTEGER
       const bIdx = orderIndex.get(b.bot) ?? Number.MAX_SAFE_INTEGER
       if (aIdx !== bIdx) return aIdx - bIdx
-      return a.bot.localeCompare(b.bot, 'zh-Hans-CN') || a.bot.localeCompare(b.bot)
+      return compareZh(a.bot, b.bot)
     })
+    .map(({ bot, chats: list }) => ({ bot, chats: list }))
 }
 
 function uniqueSorted(values: readonly string[]): string[] {
-  return [...new Set(values)].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN') || a.localeCompare(b))
+  return [...new Set(values)].sort(compareZh)
 }
 
 function collectMapProjectNames(map: ProjectChatMap): string[] {
@@ -1204,22 +1452,31 @@ function composeSnapshot(meta: SnapshotMeta, chats: HistoryChat[]): HistorySnaps
   const grouped = new Map<string, HistoryChat[]>()
   const unassigned: HistoryChat[] = []
   let assignedCount = 0
-  for (const chat of sortedAll) {
+  let closedCount = 0
+  let unassignedWithSuggestion = 0
+  for (let i = 0; i < sortedAll.length; i++) {
+    const chat = sortedAll[i]
+    if (chat.closed) closedCount += 1
     if (chat.projects.length > 0) {
       assignedCount += 1
-      for (const project of chat.projects) {
-        const list = grouped.get(project) ?? []
+      for (let j = 0; j < chat.projects.length; j++) {
+        const project = chat.projects[j]
+        let list = grouped.get(project)
+        if (!list) {
+          list = []
+          grouped.set(project, list)
+        }
+        // sortedAll is already sorted; subsequences preserve exact sort order!
         list.push(chat)
-        grouped.set(project, list)
       }
     } else {
       unassigned.push(chat)
+      if (chat.suggestions.length > 0) unassignedWithSuggestion += 1
     }
   }
   const groups: ProjectGroup[] = [...grouped.entries()]
-    .map(([project, list]) => ({ project, chats: sortChats(list) }))
-    .sort((a, b) => a.project.localeCompare(b.project, 'zh-Hans-CN') || a.project.localeCompare(b.project))
-  sortChats(unassigned)
+    .map(([project, list]) => ({ project, chats: list }))
+    .sort((a, b) => compareZh(a.project, b.project))
   return {
     generatedAt: meta.generatedAt,
     totalBots: meta.botNames.length,
@@ -1231,11 +1488,11 @@ function composeSnapshot(meta: SnapshotMeta, chats: HistoryChat[]): HistorySnaps
       ? { botAvatarVersions: { ...meta.botAvatarVersions } }
       : {}),
     totalChats: sortedAll.length,
-    closedCount: sortedAll.filter((chat) => chat.closed).length,
+    closedCount,
     chats: sortedAll,
     groups,
     unassigned,
-    unassignedWithSuggestion: unassigned.filter((chat) => chat.suggestions.length > 0).length,
+    unassignedWithSuggestion,
     projects: uniqueSorted([...meta.baseProjects, ...groups.map((group) => group.project)]),
     ...(meta.ignoredProjects && meta.ignoredProjects.length > 0
       ? { ignoredProjects: uniqueSorted(meta.ignoredProjects) }
@@ -1257,14 +1514,18 @@ export function buildSnapshot(input: BuildSnapshotInput): HistorySnapshot {
   const ignoredList = uniqueSorted(input.map.ignoredProjects ?? [])
   const ignoredLower = new Set(ignoredList.map((name) => name.toLowerCase()))
   const extraProjects = collectMapProjectNames(input.map)
-  const suggestOptions: SuggestOptions = {
-    extraProjects,
-    aliases: input.map.aliases
-  }
+  // Precompile project/alias suggestion matchers ONCE per snapshot instead of per chat.
+  const suggestionMatchers = compileSuggestionMatchers(
+    input.repos,
+    { extraProjects, aliases: input.map.aliases },
+    ignoredLower
+  )
   const chats: HistoryChat[] = []
   for (const { bot, chats: rawChats } of input.fetched) {
-    for (const raw of rawChats) {
-      const explicit = input.map.chats[bot]?.[raw.id]
+    const botMap = input.map.chats[bot]
+    for (let i = 0; i < rawChats.length; i++) {
+      const raw = rawChats[i]
+      const explicit = botMap?.[raw.id]
       let projects: string[] = []
       let source: AssignmentSource | null = null
       let conflict: string | null = null
@@ -1287,10 +1548,14 @@ export function buildSnapshot(input: BuildSnapshotInput): HistorySnapshot {
       const dismissedSuggestions = explicit?.dismissedSuggestions
         ? normalizeProjects(explicit.dismissedSuggestions)
         : []
-      const dismissedLower = new Set(dismissedSuggestions.map((name) => name.toLowerCase()))
-      const suggestions = suggestProjects(raw, input.repos, suggestOptions).filter(
-        (name) => !ignoredLower.has(name.toLowerCase()) && !dismissedLower.has(name.toLowerCase())
-      )
+      const rawSuggestions = runSuggestionMatchers(raw, suggestionMatchers)
+      let suggestions: string[]
+      if (dismissedSuggestions.length > 0 && rawSuggestions.length > 0) {
+        const dismissedLower = new Set(dismissedSuggestions.map((name) => name.toLowerCase()))
+        suggestions = rawSuggestions.filter((name) => !dismissedLower.has(name.toLowerCase()))
+      } else {
+        suggestions = rawSuggestions
+      }
       const suggestion = suggestions.length === 1 ? suggestions[0] : null
       chats.push({
         ...raw,
@@ -1789,7 +2054,10 @@ export function estimateIpcPayloadBytes(value: unknown): number {
       return total
     }
     let total = 16
-    for (const [k, v] of Object.entries(obj)) {
+    const rec = obj as Record<string, unknown>
+    for (const k in rec) {
+      if (!Object.prototype.hasOwnProperty.call(rec, k)) continue
+      const v = rec[k]
       if (v === undefined) continue
       total += utf8ByteLength(k) + 4 + walk(v)
     }
@@ -1798,9 +2066,55 @@ export function estimateIpcPayloadBytes(value: unknown): number {
   return walk(value)
 }
 
+function estimateStringArrayBytes(arr: readonly string[]): number {
+  let total = 16
+  for (let i = 0; i < arr.length; i++) total += 4 + utf8ByteLength(arr[i])
+  return total
+}
+
+function estimateNullableStringBytes(s: string | null | undefined): number {
+  return typeof s === 'string' ? utf8ByteLength(s) + 2 : 4
+}
+
+// Exact key+overhead sum of a HistoryChat object matching estimateIpcPayloadBytes (excluding variable values).
+const CHAT_FIXED_KEY_BYTES =
+  16 + // object header
+  // id, title, lastActivityAt(8), lastAsked, lastSaid, home(4), self(4), closed(4), reason,
+  // key, bot, label, hidden(4), pinned(4), isOneOff(4), displayTitle, project, projects,
+  // source, suggestion, suggestions, conflict
+  (2 + 4) + (5 + 4) + (14 + 4 + 8) + (9 + 4) + (8 + 4) + (4 + 4 + 4) + (4 + 4 + 4) +
+  (6 + 4 + 4) + (6 + 4) + (3 + 4) + (3 + 4) + (5 + 4) + (6 + 4 + 4) + (6 + 4 + 4) +
+  (8 + 4 + 4) + (12 + 4) + (7 + 4) + (8 + 4) + (6 + 4) + (10 + 4) + (11 + 4) + (8 + 4)
+
+function estimateSingleChatBytes(chat: HistoryChat): number {
+  let total =
+    CHAT_FIXED_KEY_BYTES +
+    utf8ByteLength(chat.id) + 2 +
+    estimateNullableStringBytes(chat.title) +
+    estimateNullableStringBytes(chat.lastAsked) +
+    estimateNullableStringBytes(chat.lastSaid) +
+    estimateNullableStringBytes(chat.reason) +
+    utf8ByteLength(chat.key) + 2 +
+    utf8ByteLength(chat.bot) + 2 +
+    estimateNullableStringBytes(chat.label) +
+    utf8ByteLength(chat.displayTitle) + 2 +
+    estimateNullableStringBytes(chat.project) +
+    estimateStringArrayBytes(chat.projects) +
+    estimateNullableStringBytes(chat.source) +
+    estimateNullableStringBytes(chat.suggestion) +
+    estimateStringArrayBytes(chat.suggestions) +
+    estimateNullableStringBytes(chat.conflict)
+  if (chat.dismissedSuggestions !== undefined) {
+    total += 20 + 4 + estimateStringArrayBytes(chat.dismissedSuggestions)
+  }
+  // Account for the shared pointer slot in `chats` (+10) plus `groups`/`unassigned` (+10 per ref)
+  total += 10 + 10 * Math.max(1, chat.projects.length)
+  return total
+}
+
 /**
  * Guarantee a HistorySnapshot IPC payload stays safely below Orca's 1 MiB response limit
- * without prematurely stripping previews when shared chat references already fit within budget.
+ * in O(N) without repeatedly rebuilding and re-walking the entire snapshot tree.
  */
 export function fitSnapshotToIpcBudget(
   snapshot: HistorySnapshot,
@@ -1809,91 +2123,152 @@ export function fitSnapshotToIpcBudget(
   if (estimateIpcPayloadBytes(snapshot) <= maxBytes) return snapshot
 
   // Stage 1: drop inline base64 avatars (botAvatarVersions still lets the panel fetch them per-bot).
-  const withoutAvatars: HistorySnapshot = { ...snapshot }
-  delete withoutAvatars.botAvatars
-  if (estimateIpcPayloadBytes(withoutAvatars) <= maxBytes) return withoutAvatars
+  const withoutAvatars: HistorySnapshot = snapshot.botAvatars ? { ...snapshot } : snapshot
+  if (snapshot.botAvatars) {
+    delete withoutAvatars.botAvatars
+    if (estimateIpcPayloadBytes(withoutAvatars) <= maxBytes) return withoutAvatars
+  }
+
+  const baseChats = deduplicateChats(withoutAvatars)
+  const shellMeta: SnapshotMeta = {
+    generatedAt: withoutAvatars.generatedAt,
+    botNames: withoutAvatars.botNames,
+    botAvatarVersions: withoutAvatars.botAvatarVersions
+      ? { ...withoutAvatars.botAvatarVersions }
+      : undefined,
+    baseProjects: withoutAvatars.projects,
+    ignoredProjects: withoutAvatars.ignoredProjects
+      ? [...withoutAvatars.ignoredProjects]
+      : undefined,
+    failures: withoutAvatars.failures,
+    warnings: withoutAvatars.warnings
+  }
 
   const rebuild = (chats: HistoryChat[], extraWarnings: readonly string[] = []): HistorySnapshot =>
     composeSnapshot(
-      {
-        generatedAt: withoutAvatars.generatedAt,
-        botNames: withoutAvatars.botNames,
-        botAvatarVersions: withoutAvatars.botAvatarVersions
-          ? { ...withoutAvatars.botAvatarVersions }
-          : undefined,
-        baseProjects: withoutAvatars.projects,
-        ignoredProjects: withoutAvatars.ignoredProjects
-          ? [...withoutAvatars.ignoredProjects]
-          : undefined,
-        failures: withoutAvatars.failures,
-        warnings: [...withoutAvatars.warnings, ...extraWarnings]
-      },
+      extraWarnings.length > 0
+        ? { ...shellMeta, warnings: [...shellMeta.warnings, ...extraWarnings] }
+        : shellMeta,
       chats
     )
 
-  // Stage 2: shorten lastAsked / lastSaid snippets.
-  const clippedSnippets = rebuild(
-    deduplicateChats(withoutAvatars).map((chat) => ({
+  const emptyShellBytes = estimateIpcPayloadBytes(rebuild([]))
+  let baseGroupOverhead = 0
+  {
+    const seen = new Set<string>()
+    for (let i = 0; i < baseChats.length; i++) {
+      const projs = baseChats[i].projects
+      for (let j = 0; j < projs.length; j++) {
+        const p = projs[j]
+        if (!seen.has(p)) {
+          seen.add(p)
+          baseGroupOverhead += 46 + utf8ByteLength(p)
+        }
+      }
+    }
+  }
+  const fitsEstimate = (list: readonly HistoryChat[]): boolean => {
+    let total = emptyShellBytes + baseGroupOverhead
+    for (let i = 0; i < list.length; i++) {
+      total += estimateSingleChatBytes(list[i])
+      if (total > maxBytes) return false
+    }
+    return true
+  }
+
+  // Fast floor check: even compact body-free chats cost >= 320 bytes each; skip Stages 2-4 if impossible.
+  const mightFitAllCompact = emptyShellBytes + baseGroupOverhead + baseChats.length * 320 <= maxBytes
+
+  if (mightFitAllCompact) {
+    // Stage 2: shorten lastAsked / lastSaid snippets.
+    const clippedChats = baseChats.map((chat) => ({
       ...chat,
       lastAsked: clipText(chat.lastAsked, 100),
       lastSaid: clipText(chat.lastSaid, 100)
     }))
-  )
-  if (estimateIpcPayloadBytes(clippedSnippets) <= maxBytes) return clippedSnippets
+    if (fitsEstimate(clippedChats)) {
+      const res = rebuild(clippedChats)
+      if (estimateIpcPayloadBytes(res) <= maxBytes) return res
+    }
 
-  // Stage 3: drop lastSaid / lastAsked bodies on closed/hidden chats.
-  const dropClosedBodies = rebuild(
-    deduplicateChats(clippedSnippets).map((chat) =>
+    // Stage 3: drop lastSaid / lastAsked bodies on closed/hidden chats.
+    const openOnlyChats = clippedChats.map((chat) =>
       chat.closed || chat.hidden ? { ...chat, lastAsked: null, lastSaid: null } : chat
     )
-  )
-  if (estimateIpcPayloadBytes(dropClosedBodies) <= maxBytes) return dropClosedBodies
+    if (fitsEstimate(openOnlyChats)) {
+      const res = rebuild(openOnlyChats)
+      if (estimateIpcPayloadBytes(res) <= maxBytes) return res
+    }
 
-  // Stage 4: drop all preview bodies and trim long titles.
-  const bodyFreeChats = deduplicateChats(dropClosedBodies).map((chat) => ({
-    ...chat,
-    title: clipText(chat.title, 48),
-    lastAsked: null,
-    lastSaid: null,
-    reason: null
-  }))
-  const bodyFree = rebuild(bodyFreeChats)
-  if (estimateIpcPayloadBytes(bodyFree) <= maxBytes) return bodyFree
+    // Stage 4: drop all preview bodies and trim long titles.
+    const bodyFreeChats = openOnlyChats.map((chat) => ({
+      ...chat,
+      title: clipText(chat.title, 48),
+      lastAsked: null,
+      lastSaid: null,
+      reason: null
+    }))
+    if (fitsEstimate(bodyFreeChats)) {
+      const res = rebuild(bodyFreeChats)
+      if (estimateIpcPayloadBytes(res) <= maxBytes) return res
+    }
+  }
 
   // Stage 5: drop redundant raw title strings (displayTitle already holds the rendered title).
-  const compactChats = bodyFreeChats.map((chat) => ({
+  const compactChats = baseChats.map((chat) => ({
     ...chat,
     title: null,
+    lastAsked: null,
+    lastSaid: null,
+    reason: null,
     displayTitle: clipChars(chat.displayTitle, 28)
   }))
-  const compact = rebuild(compactChats)
-  if (estimateIpcPayloadBytes(compact) <= maxBytes) return compact
+  if (mightFitAllCompact && fitsEstimate(compactChats)) {
+    const res = rebuild(compactChats)
+    if (estimateIpcPayloadBytes(res) <= maxBytes) return res
+  }
 
-  // Stage 6: extreme chat count (>~2500 chats) — keep highest-priority/most-recent chats until <= maxBytes.
+  // Stage 6: extreme chat count (>~2500 chats) — single O(N) prefix-sum pass to pick exact keep count.
   const prioritized = [...compactChats].sort((a, b) => {
     if (a.pinned !== b.pinned) return a.pinned ? -1 : 1
     if (a.home !== b.home) return a.home ? -1 : 1
     if (a.hidden !== b.hidden) return a.hidden ? 1 : -1
     if (a.closed !== b.closed) return a.closed ? 1 : -1
-    return b.lastActivityAt - a.lastActivityAt || a.key.localeCompare(b.key)
+    return b.lastActivityAt - a.lastActivityAt || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
   })
   const totalCount = prioritized.length
-  const makeTruncated = (keep: number): HistorySnapshot =>
-    rebuild(prioritized.slice(0, keep), [
-      `历史对话数量较多（共 ${totalCount} 条），为适配侧边栏单次传输上限，已优先保留最近 ${keep} 条`
-    ])
-
-  let lo = 0
-  let hi = prioritized.length
-  while (lo < hi) {
-    const mid = Math.ceil((lo + hi) / 2)
-    if (estimateIpcPayloadBytes(makeTruncated(mid)) <= maxBytes) {
-      lo = mid
-    } else {
-      hi = mid - 1
+  const makeWarning = (keep: number): string =>
+    `历史对话数量较多（共 ${totalCount} 条），为适配侧边栏单次传输上限，已优先保留最近 ${keep} 条`
+  const warningReserve = utf8ByteLength(makeWarning(totalCount)) + 16
+  let running = emptyShellBytes + warningReserve
+  const seenGroups = new Set<string>()
+  let keep = 0
+  for (let i = 0; i < prioritized.length; i++) {
+    const chat = prioritized[i]
+    let delta = estimateSingleChatBytes(chat)
+    for (let j = 0; j < chat.projects.length; j++) {
+      const p = chat.projects[j]
+      if (!seenGroups.has(p)) {
+        seenGroups.add(p)
+        delta += 46 + utf8ByteLength(p)
+      }
     }
+    if (running + delta > maxBytes) break
+    running += delta
+    keep = i + 1
   }
-  return makeTruncated(lo)
+
+  let candidate = rebuild(prioritized.slice(0, keep), [makeWarning(keep)])
+  let actualBytes = estimateIpcPayloadBytes(candidate)
+  // Exact safety adjustment if group/project metadata shifted bytes by a tiny margin.
+  while (actualBytes > maxBytes && keep > 0) {
+    const overflow = actualBytes - maxBytes
+    const step = Math.max(1, Math.ceil(overflow / 350))
+    keep = Math.max(0, keep - step)
+    candidate = rebuild(prioritized.slice(0, keep), [makeWarning(keep)])
+    actualBytes = estimateIpcPayloadBytes(candidate)
+  }
+  return candidate
 }
 
 export async function mapWithConcurrency<T, R>(

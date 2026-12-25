@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { chmod, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { clipText } from './core.ts'
+import { clipText, isRecord } from './core.ts'
 
 export const AI_ENGINE_MODES = [
   'off',
@@ -202,10 +202,6 @@ export function maskSecret(secret: string): string {
   return `${s.slice(0, 4)}••••${s.slice(-4)}`
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 export function normalizeStoredAiSettings(raw: unknown): StoredAiSettings {
   const base = defaultStoredAiSettings()
   if (!isRecord(raw)) return base
@@ -356,54 +352,102 @@ export async function saveAiSettings(homeDir: string, settings: StoredAiSettings
 function findCliBinary(
   name: string,
   extraPaths: readonly string[] = [],
-  options: { allowShellShim?: boolean } = {}
+  options: {
+    allowShellShim?: boolean
+    env?: Record<string, string | undefined>
+    platform?: NodeJS.Platform
+    exists?: (candidate: string) => boolean
+  } = {}
 ): string | null {
   const allowShellShim = options.allowShellShim !== false
-  const isWin = process.platform === 'win32'
-  const candidates: string[] = []
-  for (const p of extraPaths) {
-    if (p && existsSync(p)) candidates.push(p)
-  }
-  try {
-    const out = execFileSync(isWin ? 'where.exe' : 'which', [name], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      timeout: 3000,
-      windowsHide: true
-    })
-    for (const line of String(out || '').split(/\r?\n/)) {
-      const p = line.trim()
-      if (p && existsSync(p)) candidates.push(p)
+  const platform = options.platform ?? process.platform
+  const isWin = platform === 'win32'
+  const exists = options.exists ?? existsSync
+  const env = options.env ?? process.env
+  const joinPath = isWin ? path.win32.join : path.posix.join
+
+  let shellShimFallback: string | null = null
+  const consider = (candidate: string): string | null => {
+    if (!candidate || !exists(candidate)) return null
+    if (!isWin) return candidate
+    if (/\.exe$/i.test(candidate)) return candidate
+    if (/\.(cmd|bat)$/i.test(candidate)) {
+      if (allowShellShim && !shellShimFallback) shellShimFallback = candidate
+      return null
     }
-  } catch {
-    // not on PATH
+    if (!/\.ps1$/i.test(candidate) && !shellShimFallback) {
+      shellShimFallback = candidate
+    }
+    return null
   }
-  if (candidates.length === 0) return null
-  if (isWin) {
-    const exe = candidates.find((p) => /\.exe$/i.test(p))
-    if (exe) return exe
-    if (!allowShellShim) return null
-    const cmd = candidates.find((p) => /\.(cmd|bat)$/i.test(p))
-    if (cmd) return cmd
-    const nonPs1 = candidates.find((p) => !/\.ps1$/i.test(p))
-    if (nonPs1) return nonPs1
+
+  for (const p of extraPaths) {
+    const hit = consider(p)
+    if (hit) return hit
   }
-  return candidates[0]
+
+  const pathValue = env.PATH ?? env.Path ?? ''
+  const dirs = pathValue.split(isWin ? ';' : ':')
+  const names = isWin
+    ? allowShellShim
+      ? [`${name}.exe`, `${name}.cmd`, `${name}.bat`]
+      : [`${name}.exe`]
+    : [name]
+
+  for (const fileName of names) {
+    for (let i = 0; i < dirs.length; i++) {
+      const dir = dirs[i].trim().replace(/^"|"$/g, '')
+      if (!dir) continue
+      const hit = consider(joinPath(dir, fileName))
+      if (hit) return hit
+    }
+  }
+  return shellShimFallback
 }
+
+const CLI_DETECT_TTL_MS = 15_000
+let cliDetectCache: { key: string; at: number; value: CliAvailability } | null = null
 
 export function detectAiClis(
   homeDir: string = os.homedir(),
   env: Record<string, string | undefined> = process.env
 ): CliAvailability {
+  const pathValue = env.PATH ?? env.Path ?? ''
+  const cacheKey = `${homeDir}\0${env.APPDATA ?? ''}\0${env.LOCALAPPDATA ?? ''}\0${pathValue}`
+  const nowTs = Date.now()
+  if (cliDetectCache && cliDetectCache.key === cacheKey && nowTs - cliDetectCache.at <= CLI_DETECT_TTL_MS) {
+    const c = cliDetectCache.value
+    return {
+      codex: { ...c.codex },
+      agy: { ...c.agy },
+      claude: { ...c.claude },
+      codebuddy: { ...c.codebuddy }
+    }
+  }
   const isWin = process.platform === 'win32'
   const appData = env.APPDATA || path.join(homeDir, 'AppData', 'Roaming')
   const localAppData = env.LOCALAPPDATA || path.join(homeDir, 'AppData', 'Local')
+
+  // Deduplicate existing PATH dirs once so all 4 CLI lookups skip missing dirs in O(1).
+  const rawDirs = pathValue.split(isWin ? ';' : ':')
+  const seenDirs = new Set<string>()
+  const existingDirs: string[] = []
+  for (let i = 0; i < rawDirs.length; i++) {
+    const d = rawDirs[i].trim().replace(/^"|"$/g, '')
+    if (!d) continue
+    const norm = isWin ? d.toLowerCase() : d
+    if (seenDirs.has(norm)) continue
+    seenDirs.add(norm)
+    if (existsSync(d)) existingDirs.push(d)
+  }
+  const compactEnv = { ...env, PATH: existingDirs.join(isWin ? ';' : ':'), Path: undefined }
 
   const codex = findCliBinary(
     'codex',
     isWin
       ? [path.join(appData, 'npm', 'codex.cmd')]
-      : ['/opt/homebrew/bin/codex', '/usr/local/bin/codex']
+      : ['/opt/homebrew/bin/codex', '/usr/local/bin/codex'],
+    { env: compactEnv }
   )
   // Strictly require native .exe for agy on Windows because --print passes text in argv.
   const agy = findCliBinary(
@@ -414,7 +458,7 @@ export function detectAiClis(
           path.join(localAppData, 'Programs', 'Antigravity', 'agy.exe')
         ]
       : ['/opt/homebrew/bin/agy', '/usr/local/bin/agy'],
-    { allowShellShim: false }
+    { allowShellShim: false, env: compactEnv }
   )
   const claude = findCliBinary(
     'claude',
@@ -424,7 +468,8 @@ export function detectAiClis(
           path.join(homeDir, '.local', 'bin', 'claude'),
           '/opt/homebrew/bin/claude',
           '/usr/local/bin/claude'
-        ]
+        ],
+    { env: compactEnv }
   )
   const codebuddyScript = path.join(
     appData,
@@ -442,14 +487,22 @@ export function detectAiClis(
           'codebuddy',
           isWin
             ? [path.join(appData, 'npm', 'codebuddy.cmd')]
-            : ['/opt/homebrew/bin/codebuddy', '/usr/local/bin/codebuddy']
+            : ['/opt/homebrew/bin/codebuddy', '/usr/local/bin/codebuddy'],
+          { env: compactEnv }
         )
 
-  return {
+  const result: CliAvailability = {
     codex: { ready: Boolean(codex), path: codex },
     agy: { ready: Boolean(agy), path: agy },
     claude: { ready: Boolean(claude), path: claude },
     codebuddy: { ready: Boolean(codebuddy), path: codebuddy }
+  }
+  cliDetectCache = { key: cacheKey, at: nowTs, value: result }
+  return {
+    codex: { ...result.codex },
+    agy: { ...result.agy },
+    claude: { ...result.claude },
+    codebuddy: { ...result.codebuddy }
   }
 }
 
