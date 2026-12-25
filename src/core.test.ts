@@ -43,8 +43,12 @@ import {
   TITLE_MAX,
   PREVIEW_MAX,
   withAssignment,
+  withCreatedProject,
+  withDeletedProject,
   withIgnoredProject,
   withMeta,
+  withProjectMembership,
+  withRenamedProject,
   type CliBot,
   type CliRepo,
   type RawChat
@@ -1032,4 +1036,70 @@ test('cleanText and cleanMarkdownText fold Unicode whitespace (NBSP, EM space, f
     assert.equal(cleanText(input), expected)
     assert.equal(cleanMarkdownText(input), expected)
   }
+})
+
+test('customProjects persist with 0 chats, support rename/delete/membership and round-trip through map & cache', () => {
+  const { map: m1, assignedCount: a1 } = withCreatedProject(emptyMap(), '求职复盘', [], 100)
+  assert.equal(a1, 0)
+  assert.deepEqual(m1.customProjects, ['求职复盘'])
+
+  const serialized = serializeMap(m1)
+  assert.match(serialized, /"customProjects": \[\s*"求职复盘"\s*\]/)
+  assert.deepEqual(parseProjectChatMapText(serialized), m1)
+
+  const snapEmpty = snapshotOf([{ bot: '梅丽', chats: [rawChat('c1', { title: '简历修改' })] }], { map: m1 })
+  assert.deepEqual(snapEmpty.customProjects, ['求职复盘'])
+  assert.ok(snapEmpty.repoProjects && snapEmpty.repoProjects.includes('XMapSeek'))
+  const emptyGroup = snapEmpty.groups.find((g) => g.project === '求职复盘')
+  assert.ok(emptyGroup, 'empty custom project must still appear in snapshot.groups')
+  assert.equal(emptyGroup.chats.length, 0)
+  // Empty non-custom repos should NOT clutter snapshot.groups
+  assert.equal(snapEmpty.groups.find((g) => g.project === 'XMapSeek'), undefined)
+
+  // Cache round-trip preserves customProjects and repoProjects
+  const cached = summarizeSnapshotForCache(snapEmpty, 200)
+  assert.ok(cached)
+  const restored = parseSnapshotCache(JSON.parse(JSON.stringify(cached)))
+  assert.ok(restored)
+  assert.deepEqual(restored.snapshot.customProjects, ['求职复盘'])
+  assert.ok(restored.snapshot.groups.some((g) => g.project === '求职复盘' && g.chats.length === 0))
+
+  // Batch membership add & remove
+  const m2 = withMeta(m1, '梅丽', 'c1', { label: '核心简历窗', pinned: true }, 101)
+  const { map: m3, added, removed } = withProjectMembership(
+    m2,
+    '求职复盘',
+    [
+      { bot: '梅丽', chatId: 'c1' },
+      { bot: '梅丽', chatId: 'c2' }
+    ],
+    [],
+    102
+  )
+  assert.equal(added, 2)
+  assert.equal(removed, 0)
+  assert.deepEqual(m3.chats['梅丽']['c1'].projects, ['求职复盘'])
+  assert.equal(m3.chats['梅丽']['c1'].label, '核心简历窗')
+  assert.equal(m3.chats['梅丽']['c1'].pinned, true)
+
+  // Rename updates customProjects and all chat tags
+  const { map: m4, renamedChats } = withRenamedProject(m3, '求职复盘', '面试复盘2026', 103)
+  assert.equal(renamedChats, 2)
+  assert.deepEqual(m4.customProjects, ['面试复盘2026'])
+  assert.deepEqual(m4.chats['梅丽']['c1'].projects, ['面试复盘2026'])
+  assert.deepEqual(m4.chats['梅丽']['c2'].projects, ['面试复盘2026'])
+
+  // Delete removes custom project & tag from chats while preserving chat metadata and returning affectedChats
+  const { map: m5, affectedChats } = withDeletedProject(m4, '面试复盘2026', 104)
+  assert.equal(m5.customProjects, undefined)
+  assert.equal(affectedChats.length, 2)
+  assert.deepEqual(m5.chats['梅丽']['c1'].projects, [])
+  assert.equal(m5.chats['梅丽']['c1'].label, '核心简历窗')
+  assert.equal(m5.chats['梅丽']['c1'].pinned, true)
+
+  // Undo delete via withCreatedProject restores project + all affected chat tags
+  const { map: m6, assignedCount: restoredCount } = withCreatedProject(m5, '面试复盘2026', affectedChats, 105)
+  assert.equal(restoredCount, 2)
+  assert.deepEqual(m6.customProjects, ['面试复盘2026'])
+  assert.deepEqual(m6.chats['梅丽']['c1'].projects, ['面试复盘2026'])
 })

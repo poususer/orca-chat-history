@@ -62,9 +62,13 @@ import {
   serializeMap,
   summarizeSnapshotForCache,
   withAssignment,
+  withCreatedProject,
+  withDeletedProject,
   withIgnoredProject,
   withMeta,
   withMetaBatch,
+  withProjectMembership,
+  withRenamedProject,
   HistoryFormatError,
   type AssignResult,
   type BatchGenerateLabelsResult,
@@ -76,6 +80,8 @@ import {
   type ClearResult,
   type CliBot,
   type CliRepo,
+  type CreateProjectResult,
+  type DeleteProjectResult,
   type FontScale,
   type GenerateLabelChatInput,
   type GenerateLabelResult,
@@ -85,8 +91,12 @@ import {
   type HistoryBatchUpdateInput,
   type HistoryBotAvatarInput,
   type HistoryClearInput,
+  type HistoryCreateProjectInput,
+  type HistoryDeleteProjectInput,
   type HistoryGenerateLabelInput,
   type HistoryOpenInput,
+  type HistoryRenameProjectInput,
+  type HistorySetProjectChatsInput,
   type HistorySetProjectIgnoredInput,
   type HistorySnapshot,
   type HistoryUpdateMetaInput,
@@ -98,7 +108,10 @@ import {
   type PanelUiState,
   type PanelUiStatePatch,
   type ProjectChatMap,
+  type ProjectChatRef,
   type RawChat,
+  type RenameProjectResult,
+  type SetProjectChatsResult,
   type SetProjectIgnoredResult,
   type SnapshotCacheFile,
   type SnapshotFailure,
@@ -895,6 +908,10 @@ export type ProjectHistory = {
   updateMeta(input: HistoryUpdateMetaInput): Promise<MetaResult>
   batchUpdate(input: HistoryBatchUpdateInput): Promise<BatchUpdateResult>
   setProjectIgnored(input: HistorySetProjectIgnoredInput): Promise<SetProjectIgnoredResult>
+  createProject(input: HistoryCreateProjectInput): Promise<CreateProjectResult>
+  renameProject(input: HistoryRenameProjectInput): Promise<RenameProjectResult>
+  deleteProject(input: HistoryDeleteProjectInput): Promise<DeleteProjectResult>
+  setProjectChats(input: HistorySetProjectChatsInput): Promise<SetProjectChatsResult>
   open(input: HistoryOpenInput, signal?: AbortSignal): Promise<OpenResult>
   generateLabel(input: HistoryGenerateLabelInput, signal?: AbortSignal): Promise<GenerateLabelResult>
   batchGenerateLabels(
@@ -1343,6 +1360,192 @@ export function createProjectHistory(deps: HistoryDeps = {}): ProjectHistory {
       })
     },
 
+    async createProject(input) {
+      if (!isRecord(input) || typeof input.project !== 'string') {
+        return { ok: false, error: 'project 必须是字符串', code: 'invalid_input' }
+      }
+      const project = normalizeProjectName(input.project)
+      if (!project) {
+        return {
+          ok: false,
+          error: `项目名不能为空、不能超过 ${PROJECT_NAME_MAX} 个字符或包含换行`,
+          code: 'invalid_input'
+        }
+      }
+      const chatRefs: ProjectChatRef[] = []
+      if (input.chats !== undefined) {
+        if (!Array.isArray(input.chats)) {
+          return { ok: false, error: 'chats 必须是数组', code: 'invalid_input' }
+        }
+        if (input.chats.length > MAX_BATCH_UPDATES) {
+          return {
+            ok: false,
+            error: `单次最多归入 ${MAX_BATCH_UPDATES} 条对话`,
+            code: 'invalid_input'
+          }
+        }
+        for (const item of input.chats) {
+          const checked = cleanInput(item, ['bot', 'chatId'])
+          if (!checked.ok) return { ok: false, error: checked.error, code: 'invalid_input' }
+          chatRefs.push({ bot: checked.values.bot, chatId: checked.values.chatId })
+        }
+      }
+      return enqueueWrite(async (): Promise<CreateProjectResult> => {
+        let map: ProjectChatMap
+        try {
+          map = await readMapStrict()
+        } catch (error) {
+          return { ok: false, error: `读取映射文件失败：${messageOf(error)}`, code: 'map_invalid' }
+        }
+        const updatedAt = now()
+        const { map: next, assignedCount } = withCreatedProject(map, project, chatRefs, updatedAt)
+        try {
+          await writeMapAtomic(mapPath, next)
+        } catch (error) {
+          return { ok: false, error: `写入映射文件失败：${messageOf(error)}`, code: 'write_failed' }
+        }
+        return {
+          ok: true,
+          project,
+          customProjects: [...(next.customProjects ?? [])],
+          assignedCount,
+          updatedAt
+        }
+      })
+    },
+
+    async renameProject(input) {
+      if (!isRecord(input) || typeof input.from !== 'string' || typeof input.to !== 'string') {
+        return { ok: false, error: 'from 和 to 必须是字符串', code: 'invalid_input' }
+      }
+      const from = normalizeProjectName(input.from)
+      const to = normalizeProjectName(input.to)
+      if (!from || !to) {
+        return {
+          ok: false,
+          error: `项目名不能为空、不能超过 ${PROJECT_NAME_MAX} 个字符或包含换行`,
+          code: 'invalid_input'
+        }
+      }
+      if (from === to) {
+        return { ok: false, error: '新项目名与原名称相同', code: 'invalid_input' }
+      }
+      return enqueueWrite(async (): Promise<RenameProjectResult> => {
+        let map: ProjectChatMap
+        try {
+          map = await readMapStrict()
+        } catch (error) {
+          return { ok: false, error: `读取映射文件失败：${messageOf(error)}`, code: 'map_invalid' }
+        }
+        const updatedAt = now()
+        const { map: next, renamedChats } = withRenamedProject(map, from, to, updatedAt)
+        try {
+          await writeMapAtomic(mapPath, next)
+        } catch (error) {
+          return { ok: false, error: `写入映射文件失败：${messageOf(error)}`, code: 'write_failed' }
+        }
+        return {
+          ok: true,
+          from,
+          to,
+          renamedChats,
+          customProjects: [...(next.customProjects ?? [])],
+          updatedAt
+        }
+      })
+    },
+
+    async deleteProject(input) {
+      if (!isRecord(input) || typeof input.project !== 'string') {
+        return { ok: false, error: 'project 必须是字符串', code: 'invalid_input' }
+      }
+      const project = normalizeProjectName(input.project)
+      if (!project) {
+        return {
+          ok: false,
+          error: `项目名不能为空、不能超过 ${PROJECT_NAME_MAX} 个字符或包含换行`,
+          code: 'invalid_input'
+        }
+      }
+      return enqueueWrite(async (): Promise<DeleteProjectResult> => {
+        let map: ProjectChatMap
+        try {
+          map = await readMapStrict()
+        } catch (error) {
+          return { ok: false, error: `读取映射文件失败：${messageOf(error)}`, code: 'map_invalid' }
+        }
+        const updatedAt = now()
+        const { map: next, affectedChats } = withDeletedProject(map, project, updatedAt)
+        try {
+          await writeMapAtomic(mapPath, next)
+        } catch (error) {
+          return { ok: false, error: `写入映射文件失败：${messageOf(error)}`, code: 'write_failed' }
+        }
+        return {
+          ok: true,
+          project,
+          affectedChats,
+          customProjects: [...(next.customProjects ?? [])],
+          updatedAt
+        }
+      })
+    },
+
+    async setProjectChats(input) {
+      if (!isRecord(input) || typeof input.project !== 'string') {
+        return { ok: false, error: 'project 必须是字符串', code: 'invalid_input' }
+      }
+      const project = normalizeProjectName(input.project)
+      if (!project) {
+        return {
+          ok: false,
+          error: `项目名不能为空、不能超过 ${PROJECT_NAME_MAX} 个字符或包含换行`,
+          code: 'invalid_input'
+        }
+      }
+      const parseRefs = (raw: unknown, field: string): ProjectChatRef[] | string => {
+        if (raw === undefined) return []
+        if (!Array.isArray(raw)) return `${field} 必须是数组`
+        if (raw.length > MAX_BATCH_UPDATES) return `单次 ${field} 最多支持 ${MAX_BATCH_UPDATES} 条`
+        const out: ProjectChatRef[] = []
+        for (const item of raw) {
+          const checked = cleanInput(item, ['bot', 'chatId'])
+          if (!checked.ok) return checked.error
+          out.push({ bot: checked.values.bot, chatId: checked.values.chatId })
+        }
+        return out
+      }
+      const addRefs = parseRefs(input.add, 'add')
+      if (typeof addRefs === 'string') return { ok: false, error: addRefs, code: 'invalid_input' }
+      const removeRefs = parseRefs(input.remove, 'remove')
+      if (typeof removeRefs === 'string') return { ok: false, error: removeRefs, code: 'invalid_input' }
+      if (addRefs.length === 0 && removeRefs.length === 0) {
+        return { ok: true, project, added: 0, removed: 0, updatedAt: now() }
+      }
+      return enqueueWrite(async (): Promise<SetProjectChatsResult> => {
+        let map: ProjectChatMap
+        try {
+          map = await readMapStrict()
+        } catch (error) {
+          return { ok: false, error: `读取映射文件失败：${messageOf(error)}`, code: 'map_invalid' }
+        }
+        const updatedAt = now()
+        const { map: next, added, removed } = withProjectMembership(
+          map,
+          project,
+          addRefs,
+          removeRefs,
+          updatedAt
+        )
+        try {
+          await writeMapAtomic(mapPath, next)
+        } catch (error) {
+          return { ok: false, error: `写入映射文件失败：${messageOf(error)}`, code: 'write_failed' }
+        }
+        return { ok: true, project, added, removed, updatedAt }
+      })
+    },
+
     async open(input, signal) {
       const checked = cleanInput(input, ['bot', 'chatId'])
       if (!checked.ok) return { ok: false, error: checked.error, code: 'invalid_input' }
@@ -1762,6 +1965,10 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('history.updateMeta', (input) => history.updateMeta(input))
   orca.panels.handle('history.batchUpdate', (input) => history.batchUpdate(input))
   orca.panels.handle('history.setProjectIgnored', (input) => history.setProjectIgnored(input))
+  orca.panels.handle('history.createProject', (input) => history.createProject(input))
+  orca.panels.handle('history.renameProject', (input) => history.renameProject(input))
+  orca.panels.handle('history.deleteProject', (input) => history.deleteProject(input))
+  orca.panels.handle('history.setProjectChats', (input) => history.setProjectChats(input))
   orca.panels.handle('history.open', (input, ctx) => history.open(input, ctx.signal))
   orca.panels.handle('history.generateLabel', (input, ctx) => history.generateLabel(input, ctx.signal))
   orca.panels.handle('history.batchGenerateLabels', (input, ctx) =>

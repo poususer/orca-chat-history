@@ -1086,3 +1086,93 @@ test('updateMeta and batchUpdate persist dismissedSuggestions and filter them ou
     await rm(home, { recursive: true, force: true })
   }
 })
+
+test('createProject, setProjectChats, renameProject and deleteProject persist atomically in project-chat-map.json', async () => {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'orca-history-proj-mgmt-'))
+  try {
+    let clock = 500
+    const run: RunOrca = async (args) => {
+      if (args[0] === 'bot' && args[1] === 'list') {
+        return JSON.stringify({ ok: true, result: { bots: [{ name: '梅丽', self: false }] } })
+      }
+      if (args[0] === 'repo' && args[1] === 'list') {
+        return JSON.stringify({
+          ok: true,
+          result: { repos: [{ path: 'C:/repo/orca-chat-history', displayName: 'orca-chat-history' }] }
+        })
+      }
+      if (args[0] === 'bot' && args[1] === 'chats') {
+        return JSON.stringify({
+          ok: true,
+          result: {
+            chats: [
+              { id: 'c1', title: '复盘1', lastActivityAt: 1000, home: false, self: false, closed: false },
+              { id: 'c2', title: '复盘2', lastActivityAt: 900, home: false, self: false, closed: false }
+            ]
+          }
+        })
+      }
+      throw new Error(`unexpected args: ${args.join(' ')}`)
+    }
+
+    const history = createProjectHistory({ run, homeDir: home, now: () => ++clock })
+
+    // 1. Create empty custom project
+    const created = await history.createProject({ project: '学习笔记', chats: [] })
+    assert.equal(created.ok, true)
+    if (created.ok) {
+      assert.deepEqual(created.customProjects, ['学习笔记'])
+      assert.equal(created.assignedCount, 0)
+    }
+
+    const snap1 = await history.snapshot()
+    assert.deepEqual(snap1.customProjects, ['学习笔记'])
+    assert.deepEqual(snap1.repoProjects, ['orca-chat-history'])
+    assert.ok(snap1.groups.some((g) => g.project === '学习笔记' && g.chats.length === 0))
+
+    // 2. Add & remove chats atomically
+    const mem1 = await history.setProjectChats({
+      project: '学习笔记',
+      add: [
+        { bot: '梅丽', chatId: 'c1' },
+        { bot: '梅丽', chatId: 'c2' }
+      ]
+    })
+    assert.equal(mem1.ok, true)
+    if (mem1.ok) {
+      assert.equal(mem1.added, 2)
+      assert.equal(mem1.removed, 0)
+    }
+
+    // 3. Rename custom project
+    const renamed = await history.renameProject({ from: '学习笔记', to: '技术笔记' })
+    assert.equal(renamed.ok, true)
+    if (renamed.ok) {
+      assert.equal(renamed.renamedChats, 2)
+      assert.deepEqual(renamed.customProjects, ['技术笔记'])
+    }
+
+    // 4. Remove one chat
+    const mem2 = await history.setProjectChats({
+      project: '技术笔记',
+      remove: [{ bot: '梅丽', chatId: 'c2' }]
+    })
+    assert.equal(mem2.ok, true)
+    if (mem2.ok) assert.equal(mem2.removed, 1)
+
+    // 5. Delete custom project and verify affectedChats returned
+    const deleted = await history.deleteProject({ project: '技术笔记' })
+    assert.equal(deleted.ok, true)
+    if (deleted.ok) {
+      assert.deepEqual(deleted.affectedChats, [{ bot: '梅丽', chatId: 'c1' }])
+      assert.deepEqual(deleted.customProjects, [])
+    }
+
+    const snap2 = await history.snapshot()
+    assert.equal(snap2.customProjects, undefined)
+    assert.equal(snap2.groups.length, 0)
+    assert.equal(snap2.unassigned.length, 2)
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})

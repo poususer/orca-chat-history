@@ -33,6 +33,8 @@ export type ProjectChatMapEntry = {
 export type ProjectChatMap = {
   version: 1
   aliases?: Record<string, string[]>
+  /** User-created persistent project names (remain visible even with 0 assigned chats). */
+  customProjects?: string[]
   /** Project/repo names explicitly hidden from the picker and auto-suggestions. */
   ignoredProjects?: string[]
   chats: Record<string, Record<string, ProjectChatMapEntry>>
@@ -90,6 +92,8 @@ export type HistorySnapshot = {
   unassigned: HistoryChat[]
   unassignedWithSuggestion: number
   projects: string[]
+  customProjects?: string[]
+  repoProjects?: string[]
   ignoredProjects?: string[]
   ledger: HistoryLedger
   failures: SnapshotFailure[]
@@ -152,6 +156,60 @@ export type HistorySetProjectIgnoredInput = {
 
 export type SetProjectIgnoredResult =
   | { ok: true; project: string; ignored: boolean; ignoredProjects: string[]; updatedAt: number }
+  | { ok: false; error: string; code: string }
+
+export type ProjectChatRef = {
+  bot: string
+  chatId: string
+}
+
+export type HistoryCreateProjectInput = {
+  project: string
+  chats?: readonly ProjectChatRef[]
+}
+
+export type CreateProjectResult =
+  | { ok: true; project: string; customProjects: string[]; assignedCount: number; updatedAt: number }
+  | { ok: false; error: string; code: string }
+
+export type HistoryRenameProjectInput = {
+  from: string
+  to: string
+}
+
+export type RenameProjectResult =
+  | {
+      ok: true
+      from: string
+      to: string
+      renamedChats: number
+      customProjects: string[]
+      updatedAt: number
+    }
+  | { ok: false; error: string; code: string }
+
+export type HistoryDeleteProjectInput = {
+  project: string
+}
+
+export type DeleteProjectResult =
+  | {
+      ok: true
+      project: string
+      affectedChats: ProjectChatRef[]
+      customProjects: string[]
+      updatedAt: number
+    }
+  | { ok: false; error: string; code: string }
+
+export type HistorySetProjectChatsInput = {
+  project: string
+  add?: readonly ProjectChatRef[]
+  remove?: readonly ProjectChatRef[]
+}
+
+export type SetProjectChatsResult =
+  | { ok: true; project: string; added: number; removed: number; updatedAt: number }
   | { ok: false; error: string; code: string }
 
 export type AssignResult =
@@ -614,6 +672,26 @@ export function parseProjectChatMap(raw: unknown): ProjectChatMap {
   if (!isRecord(raw.chats)) throw new HistoryFormatError('映射文件缺少 chats 对象')
   const aliases = parseAliases(raw.aliases)
   const ignoredProjects = parseIgnoredProjects(raw.ignoredProjects)
+  const ignoredLower = new Set((ignoredProjects ?? []).map((p) => p.toLowerCase()))
+  let customProjects: string[] | undefined
+  if (raw.customProjects !== undefined && raw.customProjects !== null) {
+    if (!Array.isArray(raw.customProjects)) {
+      throw new HistoryFormatError('映射文件的 customProjects 必须是字符串数组')
+    }
+    const seen = new Set<string>()
+    const cleaned: string[] = []
+    for (const item of raw.customProjects) {
+      if (typeof item !== 'string') {
+        throw new HistoryFormatError('映射文件的 customProjects 元素必须是字符串')
+      }
+      const name = normalizeProjectName(item)
+      const lower = name.toLowerCase()
+      if (!name || seen.has(lower) || ignoredLower.has(lower)) continue
+      seen.add(lower)
+      cleaned.push(name)
+    }
+    if (cleaned.length > 0) customProjects = cleaned.sort(compareZh)
+  }
   const chats: Record<string, Record<string, ProjectChatMapEntry>> = {}
   for (const [botName, entries] of Object.entries(raw.chats)) {
     const bot = botName.trim()
@@ -696,6 +774,7 @@ export function parseProjectChatMap(raw: unknown): ProjectChatMap {
   return {
     version: 1,
     ...(aliases ? { aliases } : {}),
+    ...(customProjects ? { customProjects } : {}),
     ...(ignoredProjects ? { ignoredProjects } : {}),
     chats
   }
@@ -787,6 +866,9 @@ export function withMetaBatch(
   return {
     version: 1,
     ...(map.aliases ? { aliases: map.aliases } : {}),
+    ...(map.customProjects && map.customProjects.length > 0
+      ? { customProjects: [...map.customProjects] }
+      : {}),
     ...(map.ignoredProjects && map.ignoredProjects.length > 0
       ? { ignoredProjects: [...map.ignoredProjects] }
       : {}),
@@ -804,12 +886,263 @@ export function withIgnoredProject(
   const lower = clean.toLowerCase()
   const existing = (map.ignoredProjects ?? []).filter((item) => item.toLowerCase() !== lower)
   const nextList = ignored ? [...existing, clean].sort(compareZh) : existing
+  const nextCustom = ignored
+    ? (map.customProjects ?? []).filter((item) => item.toLowerCase() !== lower)
+    : [...(map.customProjects ?? [])]
   return {
     version: 1,
     ...(map.aliases ? { aliases: map.aliases } : {}),
+    ...(nextCustom.length > 0 ? { customProjects: nextCustom } : {}),
     ...(nextList.length > 0 ? { ignoredProjects: nextList } : {}),
     chats: map.chats
   }
+}
+
+export function withCreatedProject(
+  map: ProjectChatMap,
+  project: string,
+  chats: readonly ProjectChatRef[] = [],
+  updatedAt = Date.now()
+): { map: ProjectChatMap; assignedCount: number } {
+  const clean = normalizeProjectName(project)
+  if (!clean) return { map, assignedCount: 0 }
+  const lower = clean.toLowerCase()
+  const nextIgnored = (map.ignoredProjects ?? []).filter((item) => item.toLowerCase() !== lower)
+  const existingCustom = (map.customProjects ?? []).filter((item) => item.toLowerCase() !== lower)
+  const nextCustom = [...existingCustom, clean].sort(compareZh)
+
+  const seenRefs = new Set<string>()
+  const batchItems: { bot: string; chatId: string; patch: ChatMetaPatch }[] = []
+  for (const ref of chats) {
+    const bot = ref.bot.trim()
+    const chatId = ref.chatId.trim()
+    if (!bot || !chatId) continue
+    const k = jointKey(bot, chatId)
+    if (seenRefs.has(k)) continue
+    seenRefs.add(k)
+    const prev = map.chats[bot]?.[chatId]
+    const prevProjects = prev ? [...prev.projects] : []
+    if (!prevProjects.some((p) => p.toLowerCase() === lower)) {
+      batchItems.push({
+        bot,
+        chatId,
+        patch: { projects: normalizeProjects([...prevProjects, clean]) }
+      })
+    }
+  }
+  const base: ProjectChatMap = {
+    version: 1,
+    ...(map.aliases ? { aliases: map.aliases } : {}),
+    customProjects: nextCustom,
+    ...(nextIgnored.length > 0 ? { ignoredProjects: nextIgnored } : {}),
+    chats: map.chats
+  }
+  const nextMap = batchItems.length > 0 ? withMetaBatch(base, batchItems, updatedAt) : base
+  return { map: nextMap, assignedCount: batchItems.length }
+}
+
+export function withRenamedProject(
+  map: ProjectChatMap,
+  fromProject: string,
+  toProject: string,
+  updatedAt = Date.now()
+): { map: ProjectChatMap; renamedChats: number } {
+  const fromClean = normalizeProjectName(fromProject)
+  const toClean = normalizeProjectName(toProject)
+  if (!fromClean || !toClean) return { map, renamedChats: 0 }
+  const fromLower = fromClean.toLowerCase()
+  const toLower = toClean.toLowerCase()
+
+  const hadCustom = (map.customProjects ?? []).some((p) => p.toLowerCase() === fromLower)
+  const filteredCustom = (map.customProjects ?? []).filter(
+    (p) => p.toLowerCase() !== fromLower && p.toLowerCase() !== toLower
+  )
+  const nextCustom =
+    hadCustom || fromLower !== toLower ? [...filteredCustom, toClean].sort(compareZh) : filteredCustom
+  const nextIgnored = (map.ignoredProjects ?? []).filter(
+    (p) => p.toLowerCase() !== fromLower && p.toLowerCase() !== toLower
+  )
+
+  let nextAliases = map.aliases
+  if (map.aliases) {
+    const updatedAliases: Record<string, string[]> = {}
+    let aliasChanged = false
+    for (const [key, list] of Object.entries(map.aliases)) {
+      if (key.toLowerCase() === fromLower) {
+        aliasChanged = true
+        updatedAliases[toClean] = uniqueSorted([...(updatedAliases[toClean] ?? []), ...list])
+      } else {
+        updatedAliases[key] = [...list]
+      }
+    }
+    if (aliasChanged) nextAliases = updatedAliases
+  }
+
+  let renamedChats = 0
+  const nextChats: Record<string, Record<string, ProjectChatMapEntry>> = { ...map.chats }
+  for (const [bot, entries] of Object.entries(map.chats)) {
+    let botCloned = false
+    for (const [chatId, entry] of Object.entries(entries)) {
+      const hasProj = entry.projects.some((p) => p.toLowerCase() === fromLower)
+      const hasDis = Boolean(entry.dismissedSuggestions?.some((p) => p.toLowerCase() === fromLower))
+      if (!hasProj && !hasDis) continue
+      if (!botCloned) {
+        nextChats[bot] = { ...entries }
+        botCloned = true
+      }
+      const nextProjects = hasProj
+        ? normalizeProjects(entry.projects.map((p) => (p.toLowerCase() === fromLower ? toClean : p)))
+        : [...entry.projects]
+      const projLowerSet = new Set(nextProjects.map((p) => p.toLowerCase()))
+      const nextDismissed = entry.dismissedSuggestions
+        ? normalizeProjects(
+            entry.dismissedSuggestions.map((p) => (p.toLowerCase() === fromLower ? toClean : p))
+          ).filter((p) => !projLowerSet.has(p.toLowerCase()))
+        : []
+      const nextEntry: ProjectChatMapEntry = {
+        ...entry,
+        project: nextProjects[0] ?? null,
+        projects: nextProjects,
+        updatedAt
+      }
+      if (nextDismissed.length > 0) nextEntry.dismissedSuggestions = nextDismissed
+      else delete nextEntry.dismissedSuggestions
+      nextChats[bot][chatId] = nextEntry
+      if (hasProj) renamedChats += 1
+    }
+  }
+
+  return {
+    map: {
+      version: 1,
+      ...(nextAliases ? { aliases: nextAliases } : {}),
+      ...(nextCustom.length > 0 ? { customProjects: nextCustom } : {}),
+      ...(nextIgnored.length > 0 ? { ignoredProjects: nextIgnored } : {}),
+      chats: nextChats
+    },
+    renamedChats
+  }
+}
+
+export function withDeletedProject(
+  map: ProjectChatMap,
+  project: string,
+  updatedAt = Date.now()
+): { map: ProjectChatMap; affectedChats: ProjectChatRef[] } {
+  const clean = normalizeProjectName(project)
+  if (!clean) return { map, affectedChats: [] }
+  const lower = clean.toLowerCase()
+  const nextCustom = (map.customProjects ?? []).filter((p) => p.toLowerCase() !== lower)
+  const affectedChats: ProjectChatRef[] = []
+  const nextChats: Record<string, Record<string, ProjectChatMapEntry>> = { ...map.chats }
+
+  for (const [bot, entries] of Object.entries(map.chats)) {
+    let botCloned = false
+    for (const [chatId, entry] of Object.entries(entries)) {
+      if (!entry.projects.some((p) => p.toLowerCase() === lower)) continue
+      if (!botCloned) {
+        nextChats[bot] = { ...entries }
+        botCloned = true
+      }
+      const nextProjects = entry.projects.filter((p) => p.toLowerCase() !== lower)
+      nextChats[bot][chatId] = {
+        ...entry,
+        project: nextProjects[0] ?? null,
+        projects: nextProjects,
+        updatedAt
+      }
+      affectedChats.push({ bot, chatId })
+    }
+  }
+
+  return {
+    map: {
+      version: 1,
+      ...(map.aliases ? { aliases: map.aliases } : {}),
+      ...(nextCustom.length > 0 ? { customProjects: nextCustom } : {}),
+      ...(map.ignoredProjects && map.ignoredProjects.length > 0
+        ? { ignoredProjects: [...map.ignoredProjects] }
+        : {}),
+      chats: nextChats
+    },
+    affectedChats
+  }
+}
+
+export function withProjectMembership(
+  map: ProjectChatMap,
+  project: string,
+  addChats: readonly ProjectChatRef[],
+  removeChats: readonly ProjectChatRef[],
+  updatedAt = Date.now()
+): { map: ProjectChatMap; added: number; removed: number } {
+  const clean = normalizeProjectName(project)
+  if (!clean) return { map, added: 0, removed: 0 }
+  const lower = clean.toLowerCase()
+  const removeSet = new Set<string>()
+  for (const ref of removeChats) {
+    const bot = ref.bot.trim()
+    const chatId = ref.chatId.trim()
+    if (bot && chatId) removeSet.add(jointKey(bot, chatId))
+  }
+  const batchItems: { bot: string; chatId: string; patch: ChatMetaPatch }[] = []
+  const seen = new Set<string>()
+  let added = 0
+  let removed = 0
+
+  for (const ref of addChats) {
+    const bot = ref.bot.trim()
+    const chatId = ref.chatId.trim()
+    if (!bot || !chatId) continue
+    const k = jointKey(bot, chatId)
+    if (seen.has(k) || removeSet.has(k)) continue
+    seen.add(k)
+    const prev = map.chats[bot]?.[chatId]
+    const prevProjects = prev ? [...prev.projects] : []
+    if (!prevProjects.some((p) => p.toLowerCase() === lower)) {
+      batchItems.push({
+        bot,
+        chatId,
+        patch: { projects: normalizeProjects([...prevProjects, clean]) }
+      })
+      added += 1
+    }
+  }
+
+  for (const ref of removeChats) {
+    const bot = ref.bot.trim()
+    const chatId = ref.chatId.trim()
+    if (!bot || !chatId) continue
+    const k = jointKey(bot, chatId)
+    if (seen.has(k)) continue
+    seen.add(k)
+    const prev = map.chats[bot]?.[chatId]
+    const prevProjects = prev ? [...prev.projects] : []
+    if (prevProjects.some((p) => p.toLowerCase() === lower)) {
+      batchItems.push({
+        bot,
+        chatId,
+        patch: { projects: prevProjects.filter((p) => p.toLowerCase() !== lower) }
+      })
+      removed += 1
+    }
+  }
+
+  if (batchItems.length === 0) return { map, added: 0, removed: 0 }
+  const nextIgnored =
+    added > 0
+      ? (map.ignoredProjects ?? []).filter((item) => item.toLowerCase() !== lower)
+      : [...(map.ignoredProjects ?? [])]
+  const base: ProjectChatMap = {
+    version: 1,
+    ...(map.aliases ? { aliases: map.aliases } : {}),
+    ...(map.customProjects && map.customProjects.length > 0
+      ? { customProjects: [...map.customProjects] }
+      : {}),
+    ...(nextIgnored.length > 0 ? { ignoredProjects: nextIgnored } : {}),
+    chats: map.chats
+  }
+  return { map: withMetaBatch(base, batchItems, updatedAt), added, removed }
 }
 
 export function serializeMap(map: ProjectChatMap): string {
@@ -852,9 +1185,18 @@ export function serializeMap(map: ProjectChatMap): string {
           .filter((item): item is string => Boolean(item))
       )
     : []
+  const ignoredLower = new Set(ignoredProjects.map((p) => p.toLowerCase()))
+  const customProjects = map.customProjects
+    ? uniqueSorted(
+        map.customProjects
+          .map((item) => normalizeProjectName(item))
+          .filter((item): item is string => Boolean(item) && !ignoredLower.has(item.toLowerCase()))
+      )
+    : []
   const body = {
     version: 1,
     ...(Object.keys(aliases).length > 0 ? { aliases } : {}),
+    ...(customProjects.length > 0 ? { customProjects } : {}),
     ...(ignoredProjects.length > 0 ? { ignoredProjects } : {}),
     chats
   }
@@ -1383,6 +1725,8 @@ type SnapshotMeta = {
   botAvatars?: Record<string, string>
   botAvatarVersions?: Record<string, string>
   baseProjects: string[]
+  customProjects?: string[]
+  repoProjects?: string[]
   ignoredProjects?: string[]
   failures: SnapshotFailure[]
   warnings: string[]
@@ -1438,6 +1782,12 @@ function collectMapProjectNames(map: ProjectChatMap): string[] {
       }
     }
   }
+  if (map.customProjects) {
+    for (const project of map.customProjects) {
+      const clean = normalizeProjectName(project)
+      if (clean) names.add(clean)
+    }
+  }
   if (map.aliases) {
     for (const project of Object.keys(map.aliases)) {
       const clean = normalizeProjectName(project)
@@ -1450,6 +1800,7 @@ function collectMapProjectNames(map: ProjectChatMap): string[] {
 function composeSnapshot(meta: SnapshotMeta, chats: HistoryChat[]): HistorySnapshot {
   const sortedAll = sortChats([...chats])
   const grouped = new Map<string, HistoryChat[]>()
+  const groupedLower = new Set<string>()
   const unassigned: HistoryChat[] = []
   let assignedCount = 0
   let closedCount = 0
@@ -1465,6 +1816,7 @@ function composeSnapshot(meta: SnapshotMeta, chats: HistoryChat[]): HistorySnaps
         if (!list) {
           list = []
           grouped.set(project, list)
+          groupedLower.add(project.toLowerCase())
         }
         // sortedAll is already sorted; subsequences preserve exact sort order!
         list.push(chat)
@@ -1472,6 +1824,14 @@ function composeSnapshot(meta: SnapshotMeta, chats: HistoryChat[]): HistorySnaps
     } else {
       unassigned.push(chat)
       if (chat.suggestions.length > 0) unassignedWithSuggestion += 1
+    }
+  }
+  if (meta.customProjects) {
+    for (const project of meta.customProjects) {
+      const clean = normalizeProjectName(project)
+      if (!clean || groupedLower.has(clean.toLowerCase())) continue
+      grouped.set(clean, [])
+      groupedLower.add(clean.toLowerCase())
     }
   }
   const groups: ProjectGroup[] = [...grouped.entries()]
@@ -1494,6 +1854,12 @@ function composeSnapshot(meta: SnapshotMeta, chats: HistoryChat[]): HistorySnaps
     unassigned,
     unassignedWithSuggestion,
     projects: uniqueSorted([...meta.baseProjects, ...groups.map((group) => group.project)]),
+    ...(meta.customProjects && meta.customProjects.length > 0
+      ? { customProjects: uniqueSorted(meta.customProjects) }
+      : {}),
+    ...(meta.repoProjects && meta.repoProjects.length > 0
+      ? { repoProjects: uniqueSorted(meta.repoProjects) }
+      : {}),
     ...(meta.ignoredProjects && meta.ignoredProjects.length > 0
       ? { ignoredProjects: uniqueSorted(meta.ignoredProjects) }
       : {}),
@@ -1582,10 +1948,15 @@ export function buildSnapshot(input: BuildSnapshotInput): HistorySnapshot {
       })
     }
   }
-  const visibleBaseProjects = uniqueSorted([
-    ...projectNamesFromRepos(input.repos),
-    ...extraProjects
-  ]).filter((name) => !ignoredLower.has(name.toLowerCase()))
+  const repoProjectNames = projectNamesFromRepos(input.repos).filter(
+    (name) => !ignoredLower.has(name.toLowerCase())
+  )
+  const visibleCustomProjects = uniqueSorted(input.map.customProjects ?? []).filter(
+    (name) => !ignoredLower.has(name.toLowerCase())
+  )
+  const visibleBaseProjects = uniqueSorted([...repoProjectNames, ...extraProjects]).filter(
+    (name) => !ignoredLower.has(name.toLowerCase())
+  )
   return composeSnapshot(
     {
       generatedAt: input.now,
@@ -1593,6 +1964,8 @@ export function buildSnapshot(input: BuildSnapshotInput): HistorySnapshot {
       botAvatars: input.botAvatars ? { ...input.botAvatars } : undefined,
       botAvatarVersions: input.botAvatarVersions ? { ...input.botAvatarVersions } : undefined,
       baseProjects: visibleBaseProjects,
+      customProjects: visibleCustomProjects.length > 0 ? visibleCustomProjects : undefined,
+      repoProjects: repoProjectNames.length > 0 ? repoProjectNames : undefined,
       ignoredProjects: ignoredList,
       failures: [...(input.failures ?? [])],
       warnings: [...(input.warnings ?? [])]
@@ -1653,6 +2026,8 @@ export function summarizeSnapshotForCache(
       botAvatars: sanitizeCachedBotAvatars(snapshot.botAvatars),
       botAvatarVersions: sanitizeBotAvatarVersions(snapshot.botAvatarVersions),
       baseProjects: snapshot.projects.slice(0, 500),
+      customProjects: snapshot.customProjects ? snapshot.customProjects.slice(0, 500) : undefined,
+      repoProjects: snapshot.repoProjects ? snapshot.repoProjects.slice(0, 500) : undefined,
       ignoredProjects: snapshot.ignoredProjects ? snapshot.ignoredProjects.slice(0, 500) : undefined,
       failures: snapshot.failures.slice(0, 50).map((failure) => ({
         scope: clipText(failure.scope, 120) ?? '读取',
@@ -1810,6 +2185,20 @@ export function parseSnapshotCache(raw: unknown): SnapshotCacheFile | null {
       if (clean) ignoredProjects.push(clean)
     }
   }
+  const customProjects: string[] = []
+  if (Array.isArray(source.customProjects)) {
+    for (const project of source.customProjects) {
+      const clean = typeof project === 'string' ? normalizeProjectName(project) : ''
+      if (clean) customProjects.push(clean)
+    }
+  }
+  const repoProjects: string[] = []
+  if (Array.isArray(source.repoProjects)) {
+    for (const project of source.repoProjects) {
+      const clean = typeof project === 'string' ? normalizeProjectName(project) : ''
+      if (clean) repoProjects.push(clean)
+    }
+  }
   const failures: SnapshotFailure[] = Array.isArray(source.failures)
     ? source.failures
         .filter(isRecord)
@@ -1840,6 +2229,8 @@ export function parseSnapshotCache(raw: unknown): SnapshotCacheFile | null {
         botAvatars: sanitizeBotAvatars(source.botAvatars),
         botAvatarVersions: sanitizeBotAvatarVersions(source.botAvatarVersions),
         baseProjects,
+        customProjects: customProjects.length > 0 ? customProjects : undefined,
+        repoProjects: repoProjects.length > 0 ? repoProjects : undefined,
         ignoredProjects: ignoredProjects.length > 0 ? ignoredProjects : undefined,
         failures,
         warnings
@@ -2008,6 +2399,8 @@ export function applyBatchMeta(
       botAvatars: snapshot.botAvatars ? { ...snapshot.botAvatars } : undefined,
       botAvatarVersions: snapshot.botAvatarVersions ? { ...snapshot.botAvatarVersions } : undefined,
       baseProjects: snapshot.projects,
+      customProjects: snapshot.customProjects ? [...snapshot.customProjects] : undefined,
+      repoProjects: snapshot.repoProjects ? [...snapshot.repoProjects] : undefined,
       ignoredProjects: snapshot.ignoredProjects ? [...snapshot.ignoredProjects] : undefined,
       failures: snapshot.failures,
       warnings: snapshot.warnings
@@ -2137,6 +2530,8 @@ export function fitSnapshotToIpcBudget(
       ? { ...withoutAvatars.botAvatarVersions }
       : undefined,
     baseProjects: withoutAvatars.projects,
+    customProjects: withoutAvatars.customProjects ? [...withoutAvatars.customProjects] : undefined,
+    repoProjects: withoutAvatars.repoProjects ? [...withoutAvatars.repoProjects] : undefined,
     ignoredProjects: withoutAvatars.ignoredProjects
       ? [...withoutAvatars.ignoredProjects]
       : undefined,

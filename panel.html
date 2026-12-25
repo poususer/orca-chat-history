@@ -789,6 +789,12 @@
         margin-bottom: 13px;
       }
 
+      .section-head-wrap {
+        position: relative;
+        display: flex;
+        align-items: center;
+      }
+
       .section-head {
         display: flex;
         align-items: center;
@@ -806,8 +812,163 @@
         transition: background 120ms ease, color 120ms ease;
       }
 
-      .section-head:hover {
+      .section-head:hover,
+      .section-head-wrap:hover .section-head {
         background: var(--surface-subtle);
+      }
+
+      .sec-actions {
+        position: absolute;
+        right: 4px;
+        top: 50%;
+        transform: translateY(-50%) translateX(3px);
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        padding: 1px 2px;
+        border-radius: var(--radius-sm);
+        background: var(--bg);
+        border: 1px solid var(--border-hairline);
+        box-shadow: var(--shadow-float);
+        z-index: 2;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 120ms ease 30ms, transform 140ms var(--ease-spring) 30ms;
+      }
+
+      .section-head-wrap:hover .sec-actions,
+      .section-head-wrap:focus-within .sec-actions {
+        opacity: 1;
+        transform: translateY(-50%) translateX(0);
+        pointer-events: auto;
+      }
+
+      .section-head-wrap.has-actions:hover .section-count,
+      .section-head-wrap.has-actions:hover .avatar-stack,
+      .section-head-wrap.has-actions:focus-within .section-count,
+      .section-head-wrap.has-actions:focus-within .avatar-stack {
+        opacity: 0;
+      }
+
+      .project-toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin: 2px 2px 10px;
+        padding: 5px 8px;
+        border-radius: var(--radius-md);
+        background: var(--surface-drawer);
+        border: 1px solid var(--border-hairline);
+      }
+
+      .project-toolbar-meta {
+        font-size: 11.5px;
+        color: var(--fg-secondary);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .empty-proj-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 7px 10px;
+        border-radius: var(--radius-md);
+        font-size: var(--fs-sub);
+        color: var(--fg-tertiary);
+      }
+
+      .chat-pick-opt {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        padding: 6px 8px;
+        border-radius: 6px;
+        cursor: pointer;
+        transition: background 90ms ease;
+      }
+
+      .chat-pick-opt:hover {
+        background: var(--surface-subtle);
+      }
+
+      .chat-pick-opt.selected {
+        background: var(--accent-soft);
+      }
+
+      .chat-pick-main {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+      }
+
+      .chat-pick-title {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 12.5px;
+        font-weight: 500;
+        color: var(--fg);
+      }
+
+      .chat-pick-sub {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 11px;
+        color: var(--fg-tertiary);
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+
+      .proj-origin-pill {
+        display: inline-flex;
+        align-items: center;
+        height: 18px;
+        padding: 0 6px;
+        border-radius: 99px;
+        font-size: 10.5px;
+        font-weight: 550;
+        background: var(--surface-subtle);
+        color: var(--fg-secondary);
+        flex-shrink: 0;
+      }
+
+      .proj-origin-pill.repo {
+        background: var(--accent-soft);
+        color: var(--accent);
+      }
+
+      .danger-box {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 9px 10px;
+        border-radius: var(--radius-md);
+        border: 1px solid var(--border-hairline);
+        background: var(--surface-drawer);
+      }
+
+      .danger-hint {
+        font-size: 11.5px;
+        line-height: 1.45;
+        color: var(--fg-secondary);
+      }
+
+      .btn.danger {
+        border: 1px solid rgba(220, 38, 38, 0.28);
+        background: var(--danger-soft);
+        color: var(--danger);
+      }
+
+      .btn.danger:hover:not(:disabled) {
+        background: var(--danger);
+        color: #ffffff;
+        border-color: var(--danger);
       }
 
       .section-head.pinned-head {
@@ -1009,6 +1170,7 @@
         background: var(--bg);
         border: 1px solid var(--border-hairline);
         box-shadow: var(--shadow-float);
+        z-index: 2;
         opacity: 0;
         transform: translateX(4px);
         pointer-events: none;
@@ -2566,6 +2728,12 @@
         <symbol id="ic-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.1">
           <path d="M3.2 8.4l3.2 3.2 6.4-6.8" stroke-linecap="round" stroke-linejoin="round" />
         </symbol>
+        <symbol id="ic-plus" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M8 3.2v9.6M3.2 8h9.6" stroke-linecap="round" />
+        </symbol>
+        <symbol id="ic-trash" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+          <path d="M3 4.5h10M6 4.5V3.2a.7.7 0 0 1 .7-.7h2.6a.7.7 0 0 1 .7.7v1.3M4.5 4.5l.6 8.3a1 1 0 0 0 1 .9h3.8a1 1 0 0 0 1-.9l.6-8.3" stroke-linecap="round" stroke-linejoin="round" />
+        </symbol>
       </defs>
     </svg>
     <div class="app">
@@ -2859,6 +3027,53 @@
             batchAdoptLabel: '采纳建议',
             batchDismissSugLabel: '不采纳建议',
             batchHideLabel: '隐藏短窗',
+            newProjectBtn: '新建项目',
+            projectCountMeta: (n) => `${n} 个项目`,
+            emptyProjChats: '暂无归属对话',
+            addChatsShort: '归入对话',
+            projAddChatsTip: '批量归入或移出对话',
+            projManageTip: '管理项目（重命名 / 隐藏 / 删除）',
+            createProjTitle: '新建项目',
+            createProjSub: '自建项目会持久保存，0 条对话也不会消失',
+            projNameLabel: '项目名称',
+            projNamePlaceholder: '如：video-reader、求职复盘、学习笔记…',
+            projPickChatsLabel: '顺手归入对话（可选）',
+            projPickChatsPlaceholder: '搜索对话标题、Bot 或摘要…',
+            projPickEmpty: '没有匹配的活跃对话',
+            createProjConfirm: '创建项目',
+            createProjWithCount: (n) => `创建并归入 ${n} 条`,
+            projChatsModalSub: '管理归属对话',
+            projChatsSave: (addN, remN) =>
+              addN > 0 && remN > 0
+                ? `保存（+${addN} / -${remN}）`
+                : addN > 0
+                  ? `归入 ${addN} 条对话`
+                  : remN > 0
+                    ? `移出 ${remN} 条对话`
+                    : '保存',
+            projManageSub: '管理项目',
+            projOriginCustom: '自建项目',
+            projOriginRepo: 'Orca 仓库',
+            projLinkedCount: (n) => `当前关联 ${n} 条对话`,
+            projRenameLabel: '重命名项目',
+            projRenameBtn: '保存名称',
+            projDeleteBtn: '删除项目',
+            projDeleteHint: '仅移除所有对话上的该项目标签，绝不会删除任何原对话记录（可撤销）。',
+            projRepoHint:
+              '此项目自动同步自 Orca 仓库列表。你可以在插件内隐藏它（绝不修改或删除原 Git 仓库），随时可在「整理 → 已忽略的项目」恢复。',
+            projHideBtn: '隐藏此项目',
+            projNameEmpty: '请输入项目名称',
+            projNameExists: (p) => `项目「${p}」已存在`,
+            projNameSame: '新名称与原名称相同',
+            projCreatedToast: (p, n) => (n > 0 ? `已创建项目「${p}」并归入 ${n} 条对话` : `已创建项目「${p}」`),
+            projRenamedToast: (from, to) => `已重命名「${from}」→「${to}」`,
+            projDeletedToast: (p) => `已删除项目「${p}」（原对话已保留）`,
+            projChatsUpdatedToast: (p, addN, remN) =>
+              addN > 0 && remN > 0
+                ? `已更新「${p}」（+${addN} / -${remN} 条）`
+                : addN > 0
+                  ? `已归入 ${addN} 条对话到「${p}」`
+                  : `已从「${p}」移出 ${remN} 条对话`,
             noRuntime: '未检测到 Orca 运行时环境'
           },
           en: {
@@ -3044,6 +3259,53 @@
             batchAdoptLabel: 'Adopted suggestions',
             batchDismissSugLabel: 'Dismissed suggestions',
             batchHideLabel: 'Hidden one-offs',
+            newProjectBtn: 'New Project',
+            projectCountMeta: (n) => `${n} project${n === 1 ? '' : 's'}`,
+            emptyProjChats: 'No chats yet',
+            addChatsShort: 'Add chats',
+            projAddChatsTip: 'Add or remove chats',
+            projManageTip: 'Manage project (rename / hide / delete)',
+            createProjTitle: 'New Project',
+            createProjSub: 'Persists even with 0 chats',
+            projNameLabel: 'Project name',
+            projNamePlaceholder: 'e.g. video-reader, research-notes…',
+            projPickChatsLabel: 'Add chats now (optional)',
+            projPickChatsPlaceholder: 'Search chat title, bot or preview…',
+            projPickEmpty: 'No matching active chats',
+            createProjConfirm: 'Create Project',
+            createProjWithCount: (n) => `Create & add ${n}`,
+            projChatsModalSub: 'Manage Chats',
+            projChatsSave: (addN, remN) =>
+              addN > 0 && remN > 0
+                ? `Save (+${addN} / -${remN})`
+                : addN > 0
+                  ? `Add ${addN} chat${addN === 1 ? '' : 's'}`
+                  : remN > 0
+                    ? `Remove ${remN} chat${remN === 1 ? '' : 's'}`
+                    : 'Save',
+            projManageSub: 'Manage Project',
+            projOriginCustom: 'Custom',
+            projOriginRepo: 'Orca Repo',
+            projLinkedCount: (n) => `${n} linked chat${n === 1 ? '' : 's'}`,
+            projRenameLabel: 'Rename project',
+            projRenameBtn: 'Save Name',
+            projDeleteBtn: 'Delete Project',
+            projDeleteHint: 'Only removes this project tag from chats. Original chats are never deleted (undoable).',
+            projRepoHint:
+              'Synced automatically from your Orca repositories. Hiding it only removes it from Chat History without touching your Git repo, and can be restored anytime in Triage.',
+            projHideBtn: 'Hide Project',
+            projNameEmpty: 'Enter a project name',
+            projNameExists: (p) => `Project "${p}" already exists`,
+            projNameSame: 'New name is the same as current name',
+            projCreatedToast: (p, n) => (n > 0 ? `Created "${p}" with ${n} chat${n === 1 ? '' : 's'}` : `Created "${p}"`),
+            projRenamedToast: (from, to) => `Renamed "${from}" → "${to}"`,
+            projDeletedToast: (p) => `Deleted "${p}" (chats preserved)`,
+            projChatsUpdatedToast: (p, addN, remN) =>
+              addN > 0 && remN > 0
+                ? `Updated "${p}" (+${addN} / -${remN})`
+                : addN > 0
+                  ? `Added ${addN} chat${addN === 1 ? '' : 's'} to "${p}"`
+                  : `Removed ${remN} chat${remN === 1 ? '' : 's'} from "${p}"`,
             noRuntime: 'Orca runtime environment not detected'
           }
         }
@@ -3143,6 +3405,7 @@
           settingsModelsBusy: false,
           settingsModelsTip: '',
           settingsSaving: false,
+          projectModal: null,
           loading: true,
           refreshing: false,
           batchBusy: false,
@@ -4474,11 +4737,551 @@
           `
         }
 
+        function isOrcaRepoProject(project) {
+          const lower = (project || '').toLowerCase()
+          return (state.snapshot?.repoProjects || []).some((p) => p.toLowerCase() === lower)
+        }
+
+        function isCustomProject(project) {
+          const lower = (project || '').toLowerCase()
+          return (state.snapshot?.customProjects || []).some((p) => p.toLowerCase() === lower)
+        }
+
+        function getProjectPickCandidates(modal) {
+          const active = state.index.active || []
+          const q = (modal.filter || '').trim().toLowerCase()
+          const filtered = q ? active.filter((c) => matchesQuery(c, q)) : [...active]
+          filtered.sort((a, b) => {
+            const aSel = modal.selectedKeys.has(a.key) ? 1 : 0
+            const bSel = modal.selectedKeys.has(b.key) ? 1 : 0
+            if (aSel !== bSel) return bSel - aSel
+            const aUn = a.projects.length === 0 ? 1 : 0
+            const bUn = b.projects.length === 0 ? 1 : 0
+            if (aUn !== bUn) return bUn - aUn
+            return (b.lastActivityAt || 0) - (a.lastActivityAt || 0)
+          })
+          return filtered.slice(0, 120)
+        }
+
+        function renderProjectChatPickerListInner(modal) {
+          const dict = L()
+          const items = getProjectPickCandidates(modal)
+          if (items.length === 0) {
+            return `<div class="picker-empty">${esc(dict.projPickEmpty)}</div>`
+          }
+          return items
+            .map((c) => {
+              const sel = modal.selectedKeys.has(c.key)
+              const metaParts = [c.bot, formatShortTime(c.lastActivityAt)]
+              if (c.projects.length === 0) metaParts.push(dict.unassigned)
+              else metaParts.push(c.projects.slice(0, 2).join(', '))
+              return `<div role="option" aria-selected="${sel}" class="chat-pick-opt ${sel ? 'selected' : ''}" data-action="toggle-proj-chat" data-key="${esc(c.key)}">${avatarRingHtml(c.bot, true)}<div class="chat-pick-main"><div class="chat-pick-title">${esc(c.displayTitle)}</div><div class="chat-pick-sub">${esc(metaParts.join(' · '))}</div></div><span class="picker-opt-check">${sel ? svgIcon('ic-check', 13) : ''}</span></div>`
+            })
+            .join('')
+        }
+
+        function renderProjectModalHtml() {
+          const m = state.projectModal
+          if (!m) return ''
+          const dict = L()
+
+          if (m.mode === 'create') {
+            const selCount = m.selectedKeys.size
+            return `
+              <div class="modal-backdrop" data-backdrop-project="1">
+                <div class="edit-modal" data-project-modal="create" role="dialog" aria-modal="true" aria-label="${esc(dict.createProjTitle)}">
+                  <div class="modal-head">
+                    <div class="modal-head-main">
+                      <span class="modal-title">${esc(dict.createProjTitle)}</span>
+                      <span class="modal-subtitle">${esc(dict.createProjSub)}</span>
+                    </div>
+                    <button type="button" class="drawer-close" data-action="close-project-modal" title="${esc(dict.closeEsc)}">
+                      ${svgIcon('ic-x', 12)}
+                    </button>
+                  </div>
+                  <div class="modal-body">
+                    <div class="drawer-field">
+                      <div class="drawer-label-row">
+                        <span class="drawer-label">${esc(dict.projNameLabel)}</span>
+                      </div>
+                      <input class="field" data-proj-field="name" placeholder="${esc(dict.projNamePlaceholder)}" value="${esc(m.nameInput || '')}" maxlength="120" autocomplete="off" />
+                      ${m.error ? `<div class="drawer-error" data-role="proj-error">${esc(m.error)}</div>` : '<div class="drawer-error" data-role="proj-error"></div>'}
+                    </div>
+                    <div class="drawer-field projects-field">
+                      <div class="drawer-label-row">
+                        <span class="drawer-label">${esc(dict.projPickChatsLabel)}</span>
+                        <span class="drawer-meta" data-role="proj-pick-meta">${selCount > 0 ? `<span>${esc(dict.selectedCount(selCount))}</span><button type="button" class="drawer-link" data-action="clear-proj-chats">${esc(dict.clear)}</button>` : ''}</span>
+                      </div>
+                      <div class="picker-box">
+                        <div class="picker-search">
+                          <svg class="picker-search-icon" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="7" cy="7" r="4.6" /><path d="M10.8 10.8L14 14" stroke-linecap="round" /></svg>
+                          <input class="picker-input" data-proj-field="filter" placeholder="${esc(dict.projPickChatsPlaceholder)}" value="${esc(m.filter || '')}" autocomplete="off" />
+                          <button type="button" class="picker-clear" data-role="proj-filter-clear" data-action="clear-proj-filter" title="${esc(dict.clearSearch)}" style="display:${(m.filter || '').length > 0 ? 'inline-flex' : 'none'}">${svgIcon('ic-x', 11)}</button>
+                        </div>
+                        <div class="picker-list" data-role="proj-chat-list">${renderProjectChatPickerListInner(m)}</div>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="modal-foot">
+                    <span></span>
+                    <div style="display:flex;gap:5px">
+                      <button type="button" class="btn ghost xs" data-action="close-project-modal">${esc(dict.cancel)}</button>
+                      <button type="button" class="btn primary xs" data-role="proj-submit-btn" data-action="submit-create-project" ${m.busy ? 'disabled' : ''}>${esc(selCount > 0 ? dict.createProjWithCount(selCount) : dict.createProjConfirm)}</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            `
+          }
+
+          if (m.mode === 'chats') {
+            const col = projectColor(m.project)
+            let addN = 0
+            let remN = 0
+            for (const k of m.selectedKeys) if (!m.initialKeys.has(k)) addN += 1
+            for (const k of m.initialKeys) if (!m.selectedKeys.has(k)) remN += 1
+            const selCount = m.selectedKeys.size
+            return `
+              <div class="modal-backdrop" data-backdrop-project="1">
+                <div class="edit-modal" data-project-modal="chats" role="dialog" aria-modal="true" aria-label="${esc(m.project)}">
+                  <div class="modal-head">
+                    <div class="modal-head-main">
+                      <span class="proj-dot" style="background:${col.dot};box-shadow:0 0 0 3px ${col.bg}"></span>
+                      <span class="modal-title" title="${esc(m.project)}">${esc(m.project)}</span>
+                      <span class="modal-subtitle">${esc(dict.projChatsModalSub)}</span>
+                    </div>
+                    <button type="button" class="drawer-close" data-action="close-project-modal" title="${esc(dict.closeEsc)}">
+                      ${svgIcon('ic-x', 12)}
+                    </button>
+                  </div>
+                  <div class="modal-body">
+                    <div class="drawer-field projects-field">
+                      <div class="drawer-label-row">
+                        <span class="drawer-label">${esc(dict.projPickChatsLabel)}</span>
+                        <span class="drawer-meta" data-role="proj-pick-meta">${selCount > 0 ? `<span>${esc(dict.selectedCount(selCount))}</span>` : ''}</span>
+                      </div>
+                      <div class="picker-box">
+                        <div class="picker-search">
+                          <svg class="picker-search-icon" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="7" cy="7" r="4.6" /><path d="M10.8 10.8L14 14" stroke-linecap="round" /></svg>
+                          <input class="picker-input" data-proj-field="filter" placeholder="${esc(dict.projPickChatsPlaceholder)}" value="${esc(m.filter || '')}" autocomplete="off" />
+                          <button type="button" class="picker-clear" data-role="proj-filter-clear" data-action="clear-proj-filter" title="${esc(dict.clearSearch)}" style="display:${(m.filter || '').length > 0 ? 'inline-flex' : 'none'}">${svgIcon('ic-x', 11)}</button>
+                        </div>
+                        <div class="picker-list" data-role="proj-chat-list">${renderProjectChatPickerListInner(m)}</div>
+                      </div>
+                      ${m.error ? `<div class="drawer-error" data-role="proj-error">${esc(m.error)}</div>` : '<div class="drawer-error" data-role="proj-error"></div>'}
+                    </div>
+                  </div>
+                  <div class="modal-foot">
+                    <span></span>
+                    <div style="display:flex;gap:5px">
+                      <button type="button" class="btn ghost xs" data-action="close-project-modal">${esc(dict.cancel)}</button>
+                      <button type="button" class="btn primary xs" data-role="proj-submit-btn" data-action="submit-project-chats" ${m.busy || (addN === 0 && remN === 0) ? 'disabled' : ''}>${esc(dict.projChatsSave(addN, remN))}</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            `
+          }
+
+          const col = projectColor(m.project)
+          const isRepo = isOrcaRepoProject(m.project)
+          const linkedCount = (state.index.active || []).filter((c) =>
+            c.projects.some((p) => p.toLowerCase() === m.project.toLowerCase())
+          ).length
+          return `
+            <div class="modal-backdrop" data-backdrop-project="1">
+              <div class="edit-modal" data-project-modal="manage" role="dialog" aria-modal="true" aria-label="${esc(m.project)}">
+                <div class="modal-head">
+                  <div class="modal-head-main">
+                    <span class="proj-dot" style="background:${col.dot};box-shadow:0 0 0 3px ${col.bg}"></span>
+                    <span class="modal-title" title="${esc(m.project)}">${esc(m.project)}</span>
+                    <span class="proj-origin-pill ${isRepo ? 'repo' : ''}">${esc(isRepo ? dict.projOriginRepo : dict.projOriginCustom)}</span>
+                  </div>
+                  <button type="button" class="drawer-close" data-action="close-project-modal" title="${esc(dict.closeEsc)}">
+                    ${svgIcon('ic-x', 12)}
+                  </button>
+                </div>
+                <div class="modal-body">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                    <span class="drawer-meta">${esc(dict.projLinkedCount(linkedCount))}</span>
+                    <button type="button" class="triage-action-btn" data-action="open-project-chats" data-project="${esc(m.project)}">${svgIcon('ic-plus', 11)}<span>${esc(dict.addChatsShort)}</span></button>
+                  </div>
+                  ${
+                    !isRepo
+                      ? `<div class="drawer-field">
+                          <div class="drawer-label-row">
+                            <span class="drawer-label">${esc(dict.projRenameLabel)}</span>
+                          </div>
+                          <div style="display:flex;gap:6px">
+                            <input class="field" style="flex:1" data-proj-field="name" value="${esc(m.nameInput || '')}" maxlength="120" autocomplete="off" />
+                            <button type="button" class="btn primary xs" data-action="submit-rename-project" ${m.busy ? 'disabled' : ''}>${esc(dict.projRenameBtn)}</button>
+                          </div>
+                          ${m.error ? `<div class="drawer-error" data-role="proj-error">${esc(m.error)}</div>` : '<div class="drawer-error" data-role="proj-error"></div>'}
+                        </div>
+                        <div class="danger-box">
+                          <div class="danger-hint">${esc(dict.projDeleteHint)}</div>
+                          <div>
+                            <button type="button" class="btn danger xs" data-action="submit-delete-project" ${m.busy ? 'disabled' : ''}>${svgIcon('ic-trash', 12)}<span>${esc(dict.projDeleteBtn)}</span></button>
+                          </div>
+                        </div>`
+                      : `<div class="danger-box">
+                          <div class="danger-hint">${esc(dict.projRepoHint)}</div>
+                          <div>
+                            <button type="button" class="btn ghost xs" data-action="submit-hide-repo-project" ${m.busy ? 'disabled' : ''}>${svgIcon('ic-eye-off', 12)}<span>${esc(dict.projHideBtn)}</span></button>
+                          </div>
+                        </div>`
+                  }
+                </div>
+                <div class="modal-foot">
+                  <span></span>
+                  <button type="button" class="btn ghost xs" data-action="close-project-modal">${esc(dict.cancel)}</button>
+                </div>
+              </div>
+            </div>
+          `
+        }
+
+        function refreshProjectModalInPlace() {
+          const m = state.projectModal
+          if (!m) return
+          const dict = L()
+          const list = $modalLayer.querySelector('[data-role="proj-chat-list"]')
+          if (list) {
+            const prevScroll = list.scrollTop
+            list.innerHTML = renderProjectChatPickerListInner(m)
+            list.scrollTop = prevScroll
+          }
+          const clearBtn = $modalLayer.querySelector('[data-role="proj-filter-clear"]')
+          if (clearBtn) clearBtn.style.display = (m.filter || '').length > 0 ? 'inline-flex' : 'none'
+          const meta = $modalLayer.querySelector('[data-role="proj-pick-meta"]')
+          if (meta) {
+            const selCount = m.selectedKeys.size
+            if (m.mode === 'create') {
+              meta.innerHTML =
+                selCount > 0
+                  ? `<span>${esc(dict.selectedCount(selCount))}</span><button type="button" class="drawer-link" data-action="clear-proj-chats">${esc(dict.clear)}</button>`
+                  : ''
+            } else {
+              meta.innerHTML = selCount > 0 ? `<span>${esc(dict.selectedCount(selCount))}</span>` : ''
+            }
+          }
+          const submitBtn = $modalLayer.querySelector('[data-role="proj-submit-btn"]')
+          if (submitBtn) {
+            if (m.mode === 'create') {
+              const selCount = m.selectedKeys.size
+              submitBtn.textContent = selCount > 0 ? dict.createProjWithCount(selCount) : dict.createProjConfirm
+            } else if (m.mode === 'chats') {
+              let addN = 0
+              let remN = 0
+              for (const k of m.selectedKeys) if (!m.initialKeys.has(k)) addN += 1
+              for (const k of m.initialKeys) if (!m.selectedKeys.has(k)) remN += 1
+              submitBtn.disabled = m.busy || (addN === 0 && remN === 0)
+              submitBtn.textContent = dict.projChatsSave(addN, remN)
+            }
+          }
+          const errEl = $modalLayer.querySelector('[data-role="proj-error"]')
+          if (errEl) errEl.textContent = m.error || ''
+        }
+
+        function openCreateProjectModal() {
+          state.editingKey = null
+          state.settingsOpen = false
+          state.projectModal = {
+            mode: 'create',
+            project: '',
+            nameInput: '',
+            filter: '',
+            selectedKeys: new Set(),
+            initialKeys: new Set(),
+            error: '',
+            busy: false
+          }
+          renderEditModal(true)
+          requestAnimationFrame(() => {
+            const input = $modalLayer.querySelector('input[data-proj-field="name"]')
+            if (input) input.focus()
+          })
+        }
+
+        function openProjectChatsModal(project) {
+          if (!project) return
+          state.editingKey = null
+          state.settingsOpen = false
+          const lower = project.toLowerCase()
+          const initial = new Set()
+          for (const c of state.index.active || []) {
+            if (c.projects.some((p) => p.toLowerCase() === lower)) initial.add(c.key)
+          }
+          state.projectModal = {
+            mode: 'chats',
+            project,
+            nameInput: project,
+            filter: '',
+            selectedKeys: new Set(initial),
+            initialKeys: initial,
+            error: '',
+            busy: false
+          }
+          renderEditModal(true)
+          requestAnimationFrame(() => {
+            const input = $modalLayer.querySelector('input[data-proj-field="filter"]')
+            if (input) input.focus()
+          })
+        }
+
+        function openManageProjectModal(project) {
+          if (!project) return
+          state.editingKey = null
+          state.settingsOpen = false
+          state.projectModal = {
+            mode: 'manage',
+            project,
+            nameInput: project,
+            filter: '',
+            selectedKeys: new Set(),
+            initialKeys: new Set(),
+            error: '',
+            busy: false
+          }
+          renderEditModal(true)
+          requestAnimationFrame(() => {
+            const input = $modalLayer.querySelector('input[data-proj-field="name"]')
+            if (input) {
+              input.focus()
+              input.select()
+            }
+          })
+        }
+
+        function closeProjectModal() {
+          if (!state.projectModal) return
+          state.projectModal = null
+          renderEditModal(true)
+        }
+
+        async function submitCreateProject() {
+          const m = state.projectModal
+          if (!m || m.mode !== 'create' || m.busy) return
+          const dict = L()
+          const clean = normalizeProject(m.nameInput)
+          if (!clean) {
+            m.error = dict.projNameEmpty
+            refreshProjectModalInPlace()
+            return
+          }
+          const lower = clean.toLowerCase()
+          const existsActive = (state.snapshot?.projects || []).some((p) => p.toLowerCase() === lower)
+          if (existsActive) {
+            m.error = dict.projNameExists(clean)
+            refreshProjectModalInPlace()
+            return
+          }
+          const chatRefs = []
+          for (const key of m.selectedKeys) {
+            const c = findChatByKey(key)
+            if (c) chatRefs.push({ bot: c.bot, chatId: c.id })
+          }
+          m.busy = true
+          m.error = ''
+          renderEditModal(true)
+          try {
+            const res = await window.orca.plugin.request('history.createProject', {
+              project: clean,
+              chats: chatRefs
+            })
+            if (!res.ok) {
+              m.busy = false
+              m.error = res.error || dict.opFail(dict.createProjConfirm, 'error')
+              renderEditModal(true)
+              return
+            }
+            state.mutationRevision += 1
+            state.projectModal = null
+            renderEditModal(true)
+            showToast(dict.projCreatedToast(clean, res.assignedCount || 0))
+            await refreshSnapshot()
+          } catch (err) {
+            m.busy = false
+            m.error = err?.message || String(err)
+            renderEditModal(true)
+          }
+        }
+
+        async function submitProjectChats() {
+          const m = state.projectModal
+          if (!m || m.mode !== 'chats' || m.busy) return
+          const dict = L()
+          const addRefs = []
+          const remRefs = []
+          for (const key of m.selectedKeys) {
+            if (!m.initialKeys.has(key)) {
+              const c = findChatByKey(key)
+              if (c) addRefs.push({ bot: c.bot, chatId: c.id })
+            }
+          }
+          for (const key of m.initialKeys) {
+            if (!m.selectedKeys.has(key)) {
+              const c = findChatByKey(key)
+              if (c) remRefs.push({ bot: c.bot, chatId: c.id })
+            }
+          }
+          if (addRefs.length === 0 && remRefs.length === 0) {
+            closeProjectModal()
+            return
+          }
+          m.busy = true
+          m.error = ''
+          renderEditModal(true)
+          const project = m.project
+          try {
+            const res = await window.orca.plugin.request('history.setProjectChats', {
+              project,
+              add: addRefs,
+              remove: remRefs
+            })
+            if (!res.ok) {
+              m.busy = false
+              m.error = res.error || dict.opFail(dict.save, 'error')
+              renderEditModal(true)
+              return
+            }
+            state.mutationRevision += 1
+            state.projectModal = null
+            renderEditModal(true)
+            showToast(dict.projChatsUpdatedToast(project, res.added || 0, res.removed || 0), () => {
+              void (async () => {
+                const undoRes = await window.orca.plugin.request('history.setProjectChats', {
+                  project,
+                  add: remRefs,
+                  remove: addRefs
+                })
+                if (undoRes?.ok) {
+                  state.mutationRevision += 1
+                  await refreshSnapshot()
+                }
+              })()
+            })
+            await refreshSnapshot()
+          } catch (err) {
+            m.busy = false
+            m.error = err?.message || String(err)
+            renderEditModal(true)
+          }
+        }
+
+        async function submitRenameProject() {
+          const m = state.projectModal
+          if (!m || m.mode !== 'manage' || m.busy) return
+          const dict = L()
+          const from = m.project
+          const to = normalizeProject(m.nameInput)
+          if (!to) {
+            m.error = dict.projNameEmpty
+            refreshProjectModalInPlace()
+            return
+          }
+          if (to === from) {
+            m.error = dict.projNameSame
+            refreshProjectModalInPlace()
+            return
+          }
+          if (
+            to.toLowerCase() !== from.toLowerCase() &&
+            (state.snapshot?.projects || []).some((p) => p.toLowerCase() === to.toLowerCase())
+          ) {
+            m.error = dict.projNameExists(to)
+            refreshProjectModalInPlace()
+            return
+          }
+          m.busy = true
+          m.error = ''
+          renderEditModal(true)
+          try {
+            const res = await window.orca.plugin.request('history.renameProject', { from, to })
+            if (!res.ok) {
+              m.busy = false
+              m.error = res.error || dict.opFail(dict.projRenameBtn, 'error')
+              renderEditModal(true)
+              return
+            }
+            state.mutationRevision += 1
+            if (state.selectedProject && state.selectedProject.toLowerCase() === from.toLowerCase()) {
+              state.selectedProject = to
+            }
+            state.projectModal = null
+            renderEditModal(true)
+            showToast(dict.projRenamedToast(from, to), () => {
+              void (async () => {
+                const undoRes = await window.orca.plugin.request('history.renameProject', { from: to, to: from })
+                if (undoRes?.ok) {
+                  state.mutationRevision += 1
+                  await refreshSnapshot()
+                }
+              })()
+            })
+            await refreshSnapshot()
+          } catch (err) {
+            m.busy = false
+            m.error = err?.message || String(err)
+            renderEditModal(true)
+          }
+        }
+
+        async function submitDeleteProject() {
+          const m = state.projectModal
+          if (!m || m.mode !== 'manage' || m.busy) return
+          const dict = L()
+          const project = m.project
+          m.busy = true
+          m.error = ''
+          renderEditModal(true)
+          try {
+            const res = await window.orca.plugin.request('history.deleteProject', { project })
+            if (!res.ok) {
+              m.busy = false
+              m.error = res.error || dict.opFail(dict.projDeleteBtn, 'error')
+              renderEditModal(true)
+              return
+            }
+            state.mutationRevision += 1
+            if (state.selectedProject && state.selectedProject.toLowerCase() === project.toLowerCase()) {
+              state.selectedProject = null
+            }
+            state.projectModal = null
+            renderEditModal(true)
+            const affected = res.affectedChats || []
+            showToast(dict.projDeletedToast(project), () => {
+              void (async () => {
+                const undoRes = await window.orca.plugin.request('history.createProject', {
+                  project,
+                  chats: affected
+                })
+                if (undoRes?.ok) {
+                  state.mutationRevision += 1
+                  await refreshSnapshot()
+                }
+              })()
+            })
+            await refreshSnapshot()
+          } catch (err) {
+            m.busy = false
+            m.error = err?.message || String(err)
+            renderEditModal(true)
+          }
+        }
+
         function renderEditModal(force = false) {
           if (state.settingsOpen) {
             if (!force && renderedModalKey === '__settings__') return
             renderedModalKey = '__settings__'
             $modalLayer.innerHTML = renderSettingsModalHtml()
+            return
+          }
+          if (state.projectModal) {
+            const pKey = `__proj__:${state.projectModal.mode}:${state.projectModal.project}`
+            if (!force && renderedModalKey === pKey) return
+            renderedModalKey = pKey
+            $modalLayer.innerHTML = renderProjectModalHtml()
             return
           }
           const key = state.editingKey
@@ -4901,15 +5704,19 @@
           sectionHeadHeights: new Map(),
           prefixHeights: new Map(),
           suffixHeights: new Map(),
+          emptyInnerHeights: new Map(),
+          projectToolbarHeight: 0,
           defaultPrefixHeight: 0,
           defaultOneOffClosedHeight: 0
         }
         let programmaticScrollUntil = 0
+        let hasProjectToolbarInView = false
 
         function invalidateVirtualRowCache() {
           virtualMetrics.rowHeights.clear()
           virtualMetrics.prefixHeights.clear()
           virtualMetrics.suffixHeights.clear()
+          virtualMetrics.emptyInnerHeights.clear()
         }
 
         function resetVirtualMetrics() {
@@ -4917,6 +5724,7 @@
           virtualMetrics.typeHeights.clear()
           virtualMetrics.headHeights = { bot: 0, other: 0 }
           virtualMetrics.sectionHeadHeights.clear()
+          virtualMetrics.projectToolbarHeight = 0
           virtualMetrics.defaultPrefixHeight = 0
           virtualMetrics.defaultOneOffClosedHeight = 0
         }
@@ -5025,7 +5833,10 @@
         }
 
         function renderSectionShellHtml(sec, bodyHtml) {
-          return `<section class="section ${sec.collapsed ? 'collapsed' : ''}" data-section-id="${esc(sec.id)}" ${sec.botTint ? `data-bot-tint="${esc(sec.botTint)}"` : ''}><button class="section-head ${sec.isPinnedHead ? 'pinned-head' : ''}" data-action="toggle-section" data-section-id="${esc(sec.id)}">${svgIcon('ic-chev', 12, 12, 'chevron')}${sec.titleHtml}${sec.extraRightHtml || ''}<span class="section-count">${sec.count}</span></button><div class="section-body"><div class="section-inner" ${sec.railColor ? `style="border-left-color:${esc(sec.railColor)}"` : ''}>${bodyHtml}</div></div></section>`
+          const actionsHtml = sec.headActionsHtml
+            ? `<div class="sec-actions">${sec.headActionsHtml}</div>`
+            : ''
+          return `<section class="section ${sec.collapsed ? 'collapsed' : ''}" data-section-id="${esc(sec.id)}" ${sec.botTint ? `data-bot-tint="${esc(sec.botTint)}"` : ''}><div class="section-head-wrap ${sec.headActionsHtml ? 'has-actions' : ''}"><button type="button" class="section-head ${sec.isPinnedHead ? 'pinned-head' : ''}" data-action="toggle-section" data-section-id="${esc(sec.id)}">${svgIcon('ic-chev', 12, 12, 'chevron')}${sec.titleHtml}${sec.extraRightHtml || ''}<span class="section-count">${sec.count}</span></button>${actionsHtml}</div><div class="section-body"><div class="section-inner" ${sec.railColor ? `style="border-left-color:${esc(sec.railColor)}"` : ''}>${bodyHtml}</div></div></section>`
         }
 
         function syncLiveTimerLoop() {
@@ -5069,7 +5880,7 @@
         function recomputeVirtualLayout() {
           syncVirtualMetricsContext()
           visibleRowOrder = []
-          let cursorY = 6
+          let cursorY = 6 + (hasProjectToolbarInView ? virtualMetrics.projectToolbarHeight || 44 : 0)
           for (let s = 0; s < viewSections.length; s++) {
             const sec = viewSections[s]
             const headH = estimateHeadHeight(sec)
@@ -5124,7 +5935,8 @@
               }
             }
             sec.rowTops = tops
-            sec.bodyHeight = sec.prefixHeight + rowY + sec.suffixHeight
+            const emptyExtraH = rows.length === 0 && sec.extraHtml ? virtualMetrics.emptyInnerHeights.get(sec.id) || 38 : 0
+            sec.bodyHeight = sec.prefixHeight + rowY + emptyExtraH + sec.suffixHeight
             sec.secBottom = sec.secTop + sec.bodyHeight
             cursorY = sec.secBottom + SECTION_MARGIN_BOTTOM
           }
@@ -5167,6 +5979,17 @@
           if (!isVirtualMode || viewSections.length === 0) return false
           let changed = false
 
+          if (hasProjectToolbarInView) {
+            const tb = $listContent.querySelector(':scope > .project-toolbar')
+            if (tb) {
+              const h = outerHeightWithMargins(tb)
+              if (h > 0 && Math.abs(h - virtualMetrics.projectToolbarHeight) > 0.25) {
+                virtualMetrics.projectToolbarHeight = h
+                changed = true
+              }
+            }
+          }
+
           for (let s = 0; s < viewSections.length; s++) {
             const sec = viewSections[s]
             if (sec.headEl) {
@@ -5185,6 +6008,15 @@
               }
             }
             if (sec.collapsed || !sec.innerEl || sec.renderedStart < 0) continue
+            if (sec.rows.length === 0 && sec.extraHtml) {
+              const eh = sec.innerEl.getBoundingClientRect().height
+              const prevEh = virtualMetrics.emptyInnerHeights.get(sec.id) || 0
+              if (eh > 0 && Math.abs(eh - prevEh) > 0.25) {
+                virtualMetrics.emptyInnerHeights.set(sec.id, eh)
+                changed = true
+              }
+              continue
+            }
 
             const children = sec.innerEl.children
             for (let c = 0; c < children.length; c++) {
@@ -5469,6 +6301,7 @@
               titleHtml: cfg.titleHtml,
               count: cfg.count,
               extraRightHtml: cfg.extraRightHtml || '',
+              headActionsHtml: cfg.headActionsHtml || '',
               isPinnedHead: Boolean(cfg.isPinnedHead),
               botTint: cfg.botTint || '',
               railColor: cfg.railColor || '',
@@ -5496,6 +6329,8 @@
           }
 
           let emptyHtml = ''
+          let listTopHtml = ''
+          hasProjectToolbarInView = false
 
           if (state.tab !== 'triage' && !lowered) {
             const pinned = mainFiltered.filter((c) => c.pinned)
@@ -5575,17 +6410,26 @@
               }
             }
           } else if (state.tab === 'project') {
+            const customLowerSet = new Set((state.snapshot.customProjects || []).map((p) => p.toLowerCase()))
             const groups = (state.snapshot.groups || [])
               .filter((g) => !activeFilter || g.project === activeFilter)
               .map((g) => ({
                 project: g.project,
+                isCustom: customLowerSet.has(g.project.toLowerCase()),
                 chats: g.chats.filter((c) => {
                   if (c.hidden) return false
                   if (state.onlyImportant && !isImportant(c)) return false
                   return matchesQuery(c, lowered)
                 })
               }))
-              .filter((g) => g.chats.length > 0)
+              .filter(
+                (g) =>
+                  g.chats.length > 0 ||
+                  (g.isCustom && !state.onlyImportant && (!lowered || g.project.toLowerCase().includes(lowered)))
+              )
+
+            hasProjectToolbarInView = true
+            listTopHtml = `<div class="project-toolbar"><span class="project-toolbar-meta">${esc(dict.projectCountMeta(groups.length))}</span><button type="button" class="triage-action-btn accent" data-action="open-create-project">${svgIcon('ic-plus', 11.5)}<span>${esc(dict.newProjectBtn)}</span></button></div>`
 
             const unassigned = activeFilter
               ? []
@@ -5613,12 +6457,18 @@
                   projPulse && projPulse !== 'idle'
                     ? `<span class="live-dot ${projPulse}"></span>`
                     : `<span class="proj-dot" style="background:${col.dot};box-shadow:0 0 0 3px ${col.bg}"></span>`
+                const headActionsHtml = `<button type="button" class="act-btn" data-action="open-project-chats" data-project="${esc(g.project)}" title="${esc(dict.projAddChatsTip)}">${svgIcon('ic-plus', 12.5)}</button><button type="button" class="act-btn" data-action="open-manage-project" data-project="${esc(g.project)}" title="${esc(dict.projManageTip)}">${svgIcon('ic-edit', 12)}</button>`
                 pushSection({
                   id: `proj:${g.project}`,
                   railColor: col.bd,
                   titleHtml: `${dotHtml}<span class="section-title">${esc(g.project)}</span>`,
                   extraRightHtml: stackHtml,
+                  headActionsHtml,
                   count: g.chats.length,
+                  extraHtml:
+                    g.chats.length === 0
+                      ? `<div class="empty-proj-row"><span>${esc(dict.emptyProjChats)}</span><button type="button" class="triage-action-btn" data-action="open-project-chats" data-project="${esc(g.project)}">${svgIcon('ic-plus', 11)}<span>${esc(dict.addChatsShort)}</span></button></div>`
+                      : '',
                   rows: g.chats.map((c) =>
                     makeRowDesc(c, {
                       showBot: true,
@@ -5756,7 +6606,7 @@
           }
 
           if (emptyHtml && viewSections.length === 0) {
-            $listContent.innerHTML = emptyHtml
+            $listContent.innerHTML = listTopHtml + emptyHtml
             syncLiveTimerLoop()
             updateGlideBar(null)
             return
@@ -5767,7 +6617,7 @@
 
           const nowMs = Date.now()
           if (!isVirtualMode) {
-            const parts = []
+            const parts = listTopHtml ? [listTopHtml] : []
             for (let i = 0; i < viewSections.length; i++) {
               const sec = viewSections[i]
               let bodyHtml = ''
@@ -5787,7 +6637,7 @@
             }
             if (emptyHtml) parts.push(emptyHtml)
             $listContent.innerHTML = parts.join('')
-            const domSecs = $listContent.children
+            const domSecs = $listContent.querySelectorAll(':scope > section.section')
             for (let i = 0; i < viewSections.length && i < domSecs.length; i++) {
               viewSections[i].secEl = domSecs[i]
               viewSections[i].headEl = domSecs[i].querySelector('.section-head')
@@ -5796,7 +6646,7 @@
             syncLiveTimerLoop()
           } else {
             // Virtual mode: mount shells WITH full-height spacers so scrollHeight never collapses before scrollTop restore!
-            const shells = []
+            const shells = listTopHtml ? [listTopHtml] : []
             for (let i = 0; i < viewSections.length; i++) {
               const sec = viewSections[i]
               let initialBody = ''
@@ -5816,7 +6666,7 @@
             }
             if (emptyHtml) shells.push(emptyHtml)
             $listContent.innerHTML = shells.join('')
-            const domSecs = $listContent.children
+            const domSecs = $listContent.querySelectorAll(':scope > section.section')
             for (let i = 0; i < viewSections.length && i < domSecs.length; i++) {
               viewSections[i].secEl = domSecs[i]
               viewSections[i].headEl = domSecs[i].querySelector('.section-head')
@@ -6228,6 +7078,20 @@
         })
 
         $modalLayer.addEventListener('input', (e) => {
+          const projInput = e.target.closest('input[data-proj-field]')
+          if (projInput && state.projectModal) {
+            const field = projInput.dataset.projField
+            if (field === 'name') {
+              state.projectModal.nameInput = projInput.value
+              state.projectModal.error = ''
+              const errEl = $modalLayer.querySelector('[data-role="proj-error"]')
+              if (errEl) errEl.textContent = ''
+            } else if (field === 'filter') {
+              state.projectModal.filter = projInput.value
+              refreshProjectModalInPlace()
+            }
+            return
+          }
           const settingsInput = e.target.closest('input[data-settings-field]')
           if (settingsInput && state.settingsDraft) {
             state.settingsDirty = true
@@ -6255,6 +7119,37 @@
         })
 
         $modalLayer.addEventListener('keydown', (e) => {
+          if (state.projectModal) {
+            if (e.key === 'Escape') {
+              e.preventDefault()
+              e.stopPropagation()
+              const f = e.target.closest('input[data-proj-field="filter"]')
+              if (f && state.projectModal.filter) {
+                state.projectModal.filter = ''
+                f.value = ''
+                refreshProjectModalInPlace()
+              } else {
+                closeProjectModal()
+              }
+              return
+            }
+            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+              e.preventDefault()
+              e.stopPropagation()
+              if (state.projectModal.mode === 'create') void submitCreateProject()
+              else if (state.projectModal.mode === 'chats') void submitProjectChats()
+              else if (state.projectModal.mode === 'manage') void submitRenameProject()
+              return
+            }
+            if (e.key === 'Enter' && e.target.closest('input[data-proj-field="name"]')) {
+              e.preventDefault()
+              e.stopPropagation()
+              if (state.projectModal.mode === 'create') void submitCreateProject()
+              else if (state.projectModal.mode === 'manage') void submitRenameProject()
+              return
+            }
+            return
+          }
           if (state.settingsOpen) {
             if (e.key === 'Escape') {
               e.preventDefault()
@@ -6370,6 +7265,7 @@
             modalPointerDownOnBackdrop = false
             if (shouldClose) {
               if (e.target.dataset.backdropSettings) closeSettingsModal()
+              else if (e.target.dataset.backdropProject) closeProjectModal()
               else closeEditModal(e.target.dataset.backdropKey)
             }
             return
@@ -6379,6 +7275,60 @@
           if (!actBtn) return
           e.stopPropagation()
           const action = actBtn.dataset.action
+          if (action === 'close-project-modal') {
+            closeProjectModal()
+            return
+          }
+          if (action === 'toggle-proj-chat' && state.projectModal) {
+            const k = actBtn.dataset.key
+            if (k) {
+              if (state.projectModal.selectedKeys.has(k)) state.projectModal.selectedKeys.delete(k)
+              else state.projectModal.selectedKeys.add(k)
+              refreshProjectModalInPlace()
+            }
+            return
+          }
+          if (action === 'clear-proj-chats' && state.projectModal) {
+            state.projectModal.selectedKeys.clear()
+            refreshProjectModalInPlace()
+            return
+          }
+          if (action === 'clear-proj-filter' && state.projectModal) {
+            state.projectModal.filter = ''
+            const input = $modalLayer.querySelector('input[data-proj-field="filter"]')
+            if (input) {
+              input.value = ''
+              input.focus()
+            }
+            refreshProjectModalInPlace()
+            return
+          }
+          if (action === 'open-project-chats') {
+            openProjectChatsModal(actBtn.dataset.project)
+            return
+          }
+          if (action === 'submit-create-project') {
+            void submitCreateProject()
+            return
+          }
+          if (action === 'submit-project-chats') {
+            void submitProjectChats()
+            return
+          }
+          if (action === 'submit-rename-project') {
+            void submitRenameProject()
+            return
+          }
+          if (action === 'submit-delete-project') {
+            void submitDeleteProject()
+            return
+          }
+          if (action === 'submit-hide-repo-project' && state.projectModal) {
+            const proj = state.projectModal.project
+            closeProjectModal()
+            void toggleProjectIgnored(proj, true, true)
+            return
+          }
           if (action === 'close-settings') {
             closeSettingsModal()
             return
@@ -6645,6 +7595,18 @@
               if (proj) void toggleProjectIgnored(proj, false, true)
               return
             }
+            if (action === 'open-create-project') {
+              openCreateProjectModal()
+              return
+            }
+            if (action === 'open-project-chats') {
+              openProjectChatsModal(actBtn.dataset.project)
+              return
+            }
+            if (action === 'open-manage-project') {
+              openManageProjectModal(actBtn.dataset.project)
+              return
+            }
             if (action === 'open-ai-settings') {
               void openSettingsModal(null)
               return
@@ -6747,6 +7709,13 @@
             return
           }
 
+          if (state.projectModal) {
+            if (e.key === 'Escape') {
+              e.preventDefault()
+              closeProjectModal()
+            }
+            return
+          }
           if (state.settingsOpen) {
             if (e.key === 'Escape') {
               e.preventDefault()
