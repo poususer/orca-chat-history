@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, open as openFile, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -660,18 +660,27 @@ export async function readBotAvatarChunk(
     return { ok: false, error: 'offset 超出头像文件大小', code: 'invalid_input' }
   }
   try {
-    const buf = await readFile(matched.filePath)
-    const end = Math.min(buf.length, rawOffset + chunkSize)
-    const slice = buf.subarray(rawOffset, end)
+    const lengthToRead = Math.min(chunkSize, matched.size - rawOffset)
+    const buf = Buffer.allocUnsafe(lengthToRead)
+    const handle = await openFile(matched.filePath, 'r')
+    let bytesRead = 0
+    try {
+      const res = await handle.read(buf, 0, lengthToRead, rawOffset)
+      bytesRead = res.bytesRead
+    } finally {
+      await handle.close()
+    }
+    const slice = buf.subarray(0, bytesRead)
+    const nextOffset = rawOffset + bytesRead
     return {
       ok: true,
       bot: targetBot,
       mime: matched.mime,
       chunkBase64: slice.toString('base64'),
       offset: rawOffset,
-      nextOffset: end,
-      totalBytes: buf.length,
-      hasMore: end < buf.length,
+      nextOffset,
+      totalBytes: matched.size,
+      hasMore: nextOffset < matched.size && bytesRead > 0,
       version: matched.version
     }
   } catch (error) {

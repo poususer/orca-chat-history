@@ -13,11 +13,13 @@ import {
   computeLiveStatus,
   displayTitleFor,
   emptyMap,
+  estimateIpcPayloadBytes,
   extractJournalMessageText,
   extractLabelContext,
   fallbackLabelForChat,
   fitSnapshotToIpcBudget,
   groupChatsByBot,
+  SNAPSHOT_IPC_MAX_BYTES,
   isImportantChat,
   isOneOffChat,
   jointKey,
@@ -960,7 +962,7 @@ test('dismissedSuggestions suppresses rejected auto-suggestions, round-trips and
   assert.deepEqual(restored.snapshot.botAvatarVersions, { 梅丽: '506300:1798000000000' })
 })
 
-test('fitSnapshotToIpcBudget strips inline avatars first and keeps oversized snapshots under budget', () => {
+test('fitSnapshotToIpcBudget strips inline avatars, preserves 800-chat previews and caps 3000-chat snapshots under 1 MiB', () => {
   const bigAvatar = `data:image/png;base64,${'A'.repeat(200_000)}`
   const snapWithHugeAvatar = snapshotOf(
     [{ bot: '梅丽', chats: [rawChat('c1', { title: '大头像测试', lastAsked: '保留完整正文' })] }],
@@ -973,23 +975,45 @@ test('fitSnapshotToIpcBudget strips inline avatars first and keeps oversized sna
   assert.equal(fitted1.botAvatars, undefined)
   assert.deepEqual(fitted1.botAvatarVersions, { 梅丽: '150000:1798000000000' })
   assert.equal(fitted1.chats[0].lastAsked, '保留完整正文')
-  assert.ok(Buffer.byteLength(JSON.stringify(fitted1), 'utf8') <= 120_000)
+  assert.ok(estimateIpcPayloadBytes(fitted1) <= 120_000)
 
-  // Many chats with long snippets get trimmed while keeping reconciliation intact
-  const manyChats = Array.from({ length: 120 }, (_, i) =>
-    rawChat(`c-${i}`, {
-      title: `长对话 ${i}`,
-      lastAsked: '问'.repeat(220),
-      lastSaid: '答'.repeat(220),
-      closed: i % 2 === 0
+  // 800 normal chats with 60-char CJK previews fit within 1 MiB (shared references counted once) and keep previews intact
+  const chats800 = Array.from({ length: 800 }, (_, i) =>
+    rawChat(`c800-${i}`, {
+      title: `项目讨论对话标题 ${i}`,
+      lastAsked: '中文问题预览内容'.repeat(7),
+      lastSaid: '中文回答预览内容'.repeat(7),
+      lastActivityAt: 1797523500000 - i * 1000
     })
   )
-  const hugeSnap = snapshotOf([{ bot: '梅丽', chats: manyChats }])
-  const rawBytes = Buffer.byteLength(JSON.stringify(hugeSnap), 'utf8')
-  assert.ok(rawBytes > 160_000, `expected raw snapshot > 160 KiB, got ${rawBytes}`)
-  const fitted2 = fitSnapshotToIpcBudget(hugeSnap, 100_000)
-  const fittedBytes = Buffer.byteLength(JSON.stringify(fitted2), 'utf8')
-  assert.ok(fittedBytes <= 100_000, `expected fitted snapshot <= 100 KiB, got ${fittedBytes}`)
-  assert.equal(fitted2.ledger.fetched, 120)
-  assert.equal(fitted2.ledger.reconciled, true)
+  const snap800 = snapshotOf([{ bot: '梅丽', chats: chats800 }])
+  const est800 = estimateIpcPayloadBytes(snap800)
+  assert.ok(est800 <= SNAPSHOT_IPC_MAX_BYTES, `expected 800-chat snapshot <= budget, got ${est800}`)
+  const fitted800 = fitSnapshotToIpcBudget(snap800)
+  assert.equal(fitted800.chats.length, 800)
+  assert.equal(
+    fitted800.chats.filter((c) => Boolean(c.lastAsked)).length,
+    800,
+    '800-chat snapshot within budget must preserve all previews'
+  )
+
+  // 3000 chats exceed 1 MiB even body-free -> Stage 6 enforces hard cap <= SNAPSHOT_IPC_MAX_BYTES with warning & reconciled ledger
+  const chats3000 = Array.from({ length: 3000 }, (_, i) =>
+    rawChat(`c3000-${i}`, {
+      title: `超大规模对话标题记录 ${i}`,
+      lastAsked: '超长问题内容'.repeat(20),
+      lastSaid: '超长回复内容'.repeat(20),
+      home: i === 0,
+      closed: i > 10,
+      lastActivityAt: 1797523500000 - i * 1000
+    })
+  )
+  const snap3000 = snapshotOf([{ bot: '梅丽', chats: chats3000 }])
+  assert.ok(estimateIpcPayloadBytes(snap3000) > SNAPSHOT_IPC_MAX_BYTES)
+  const fitted3000 = fitSnapshotToIpcBudget(snap3000)
+  const est3000 = estimateIpcPayloadBytes(fitted3000)
+  assert.ok(est3000 <= SNAPSHOT_IPC_MAX_BYTES, `expected 3000-chat snapshot <= ${SNAPSHOT_IPC_MAX_BYTES}, got ${est3000}`)
+  assert.equal(fitted3000.ledger.reconciled, true)
+  assert.ok(fitted3000.chats.some((c) => c.id === 'c3000-0'), 'Home chat must be prioritized when truncating')
+  assert.ok(fitted3000.warnings.some((w) => w.includes('3000')), 'truncation must surface a user-visible warning')
 })

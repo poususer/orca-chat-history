@@ -1751,7 +1751,7 @@ export function applyBatchMeta(
   )
 }
 
-export const SNAPSHOT_IPC_MAX_BYTES = 920 * 1024
+export const SNAPSHOT_IPC_MAX_BYTES = 900 * 1024
 
 function utf8ByteLength(text: string): number {
   let bytes = 0
@@ -1768,21 +1768,52 @@ function utf8ByteLength(text: string): number {
 }
 
 /**
- * Guarantee a HistorySnapshot JSON payload stays safely below Orca's 1 MiB IPC response limit.
- * Drops inline avatars first (panel fetches them via chunked history.botAvatar), then trims long snippets if needed.
+ * Estimate IPC payload bytes matching structured-clone / Orca's estimator:
+ * shared object references across `chats`, `groups`, and `unassigned` are counted once.
+ */
+export function estimateIpcPayloadBytes(value: unknown): number {
+  const seen = new Set<object>()
+  const walk = (node: unknown): number => {
+    if (node === null || node === undefined) return 4
+    const t = typeof node
+    if (t === 'string') return utf8ByteLength(node as string) + 2
+    if (t === 'number') return 8
+    if (t === 'boolean') return 4
+    if (t !== 'object') return 8
+    const obj = node as object
+    if (seen.has(obj)) return 8
+    seen.add(obj)
+    if (Array.isArray(obj)) {
+      let total = 16
+      for (let i = 0; i < obj.length; i++) total += 2 + walk(obj[i])
+      return total
+    }
+    let total = 16
+    for (const [k, v] of Object.entries(obj)) {
+      if (v === undefined) continue
+      total += utf8ByteLength(k) + 4 + walk(v)
+    }
+    return total
+  }
+  return walk(value)
+}
+
+/**
+ * Guarantee a HistorySnapshot IPC payload stays safely below Orca's 1 MiB response limit
+ * without prematurely stripping previews when shared chat references already fit within budget.
  */
 export function fitSnapshotToIpcBudget(
   snapshot: HistorySnapshot,
   maxBytes = SNAPSHOT_IPC_MAX_BYTES
 ): HistorySnapshot {
-  if (utf8ByteLength(JSON.stringify(snapshot)) <= maxBytes) return snapshot
+  if (estimateIpcPayloadBytes(snapshot) <= maxBytes) return snapshot
 
-  // Stage 1: drop inline base64 avatars (botAvatarVersions still tells the panel to fetch them per-bot).
+  // Stage 1: drop inline base64 avatars (botAvatarVersions still lets the panel fetch them per-bot).
   const withoutAvatars: HistorySnapshot = { ...snapshot }
   delete withoutAvatars.botAvatars
-  if (utf8ByteLength(JSON.stringify(withoutAvatars)) <= maxBytes) return withoutAvatars
+  if (estimateIpcPayloadBytes(withoutAvatars) <= maxBytes) return withoutAvatars
 
-  const rebuild = (chats: HistoryChat[]): HistorySnapshot =>
+  const rebuild = (chats: HistoryChat[], extraWarnings: readonly string[] = []): HistorySnapshot =>
     composeSnapshot(
       {
         generatedAt: withoutAvatars.generatedAt,
@@ -1795,7 +1826,7 @@ export function fitSnapshotToIpcBudget(
           ? [...withoutAvatars.ignoredProjects]
           : undefined,
         failures: withoutAvatars.failures,
-        warnings: withoutAvatars.warnings
+        warnings: [...withoutAvatars.warnings, ...extraWarnings]
       },
       chats
     )
@@ -1808,26 +1839,61 @@ export function fitSnapshotToIpcBudget(
       lastSaid: clipText(chat.lastSaid, 100)
     }))
   )
-  if (utf8ByteLength(JSON.stringify(clippedSnippets)) <= maxBytes) return clippedSnippets
+  if (estimateIpcPayloadBytes(clippedSnippets) <= maxBytes) return clippedSnippets
 
-  // Stage 3: drop lastSaid / lastAsked bodies on closed/hidden chats, then all chats if still oversized.
+  // Stage 3: drop lastSaid / lastAsked bodies on closed/hidden chats.
   const dropClosedBodies = rebuild(
     deduplicateChats(clippedSnippets).map((chat) =>
       chat.closed || chat.hidden ? { ...chat, lastAsked: null, lastSaid: null } : chat
     )
   )
-  if (utf8ByteLength(JSON.stringify(dropClosedBodies)) <= maxBytes) return dropClosedBodies
+  if (estimateIpcPayloadBytes(dropClosedBodies) <= maxBytes) return dropClosedBodies
 
-  const bodyFree = rebuild(
-    deduplicateChats(dropClosedBodies).map((chat) => ({
-      ...chat,
-      title: clipText(chat.title, 80),
-      lastAsked: null,
-      lastSaid: null,
-      reason: null
-    }))
-  )
-  return bodyFree
+  // Stage 4: drop all preview bodies and trim long titles.
+  const bodyFreeChats = deduplicateChats(dropClosedBodies).map((chat) => ({
+    ...chat,
+    title: clipText(chat.title, 48),
+    lastAsked: null,
+    lastSaid: null,
+    reason: null
+  }))
+  const bodyFree = rebuild(bodyFreeChats)
+  if (estimateIpcPayloadBytes(bodyFree) <= maxBytes) return bodyFree
+
+  // Stage 5: drop redundant raw title strings (displayTitle already holds the rendered title).
+  const compactChats = bodyFreeChats.map((chat) => ({
+    ...chat,
+    title: null,
+    displayTitle: clipChars(chat.displayTitle, 28)
+  }))
+  const compact = rebuild(compactChats)
+  if (estimateIpcPayloadBytes(compact) <= maxBytes) return compact
+
+  // Stage 6: extreme chat count (>~2500 chats) — keep highest-priority/most-recent chats until <= maxBytes.
+  const prioritized = [...compactChats].sort((a, b) => {
+    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1
+    if (a.home !== b.home) return a.home ? -1 : 1
+    if (a.hidden !== b.hidden) return a.hidden ? 1 : -1
+    if (a.closed !== b.closed) return a.closed ? 1 : -1
+    return b.lastActivityAt - a.lastActivityAt || a.key.localeCompare(b.key)
+  })
+  const totalCount = prioritized.length
+  const makeTruncated = (keep: number): HistorySnapshot =>
+    rebuild(prioritized.slice(0, keep), [
+      `历史对话数量较多（共 ${totalCount} 条），为适配侧边栏单次传输上限，已优先保留最近 ${keep} 条`
+    ])
+
+  let lo = 0
+  let hi = prioritized.length
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2)
+    if (estimateIpcPayloadBytes(makeTruncated(mid)) <= maxBytes) {
+      lo = mid
+    } else {
+      hi = mid - 1
+    }
+  }
+  return makeTruncated(lo)
 }
 
 export async function mapWithConcurrency<T, R>(

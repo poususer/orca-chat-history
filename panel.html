@@ -5988,6 +5988,7 @@
               showToast(L().opFail(L().save, res.error))
               return false
             }
+            state.mutationRevision += 1
             if (withUndo) {
               showToast(
                 ignored ? L().ignoreToast(project) : L().restoreProjToast(project),
