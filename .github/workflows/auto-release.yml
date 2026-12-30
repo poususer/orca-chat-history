@@ -1,0 +1,80 @@
+name: Auto Release on Version Bump
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: auto-release-main
+  cancel-in-progress: false
+
+jobs:
+  release-if-bumped:
+    name: Release if Version Bumped
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Detect manifest version & check existing tag
+        id: ver
+        run: |
+          VERSION=$(node --input-type=module <<'EOF'
+          import fs from 'node:fs';
+          const m = JSON.parse(fs.readFileSync('orca-plugin.json', 'utf8'));
+          const v = String(m.version || '').trim();
+          if (m.manifestVersion !== 2 || !m.id || !m.name || !/^\d+\.\d+\.\d+$/.test(v)) {
+            console.error('Invalid orca-plugin.json manifest or semver:', v);
+            process.exit(1);
+          }
+          if (fs.existsSync('package.json')) {
+            const pkgVer = String(JSON.parse(fs.readFileSync('package.json', 'utf8')).version || '').trim();
+            if (pkgVer && pkgVer !== v) {
+              console.error('Version mismatch between orca-plugin.json and package.json:', { manifest: v, package: pkgVer });
+              process.exit(1);
+            }
+          }
+          process.stdout.write(v);
+          EOF
+          )
+          TAG="v${VERSION}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Tag ${TAG} already exists — normal merge without version bump, skipping release."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "New version detected: ${TAG} — proceeding to verify and release."
+          fi
+
+      - name: Verify manifest & panel syntax before tagging
+        if: steps.ver.outputs.exists == 'false'
+        run: |
+          node --input-type=module <<'EOF'
+          import fs from 'node:fs';
+          const html = fs.readFileSync('panel.html', 'utf8');
+          const match = html.match(/<script>([\s\S]*?)<\/script>/);
+          if (!match) throw new Error('Missing inline script in panel.html');
+          new Function(match[1]);
+          console.log('panel.html JS syntax OK');
+          EOF
+
+      - name: Create Git tag & GitHub Release
+        if: steps.ver.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.ver.outputs.tag }}
+        run: |
+          gh release create "$TAG" \
+            --target "${GITHUB_SHA}" \
+            --title "${TAG}" \
+            --generate-notes
